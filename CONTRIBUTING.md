@@ -1,0 +1,88 @@
+# Contributing
+
+Thanks for helping with Velve Auth. These rules apply to people and to coding agents alike. A change that breaks them is not merged.
+
+## Setup
+
+- Node 20.19 or newer (CI uses `.node-version`), and pnpm 10 (`corepack enable`).
+- `pnpm install`
+- Tests need PostgreSQL 14 or newer. Point `VELVE_TEST_DATABASE_URL` at an empty database you may write to, for example `postgres://velve:velve@localhost:5432/velve_test`.
+- One test signs in through a real OIDC provider. Start it with `./tools/start-dex.sh` (needs Docker, serves on port 5556).
+
+## Commands
+
+```
+pnpm build        tsdown, ESM and .d.mts
+pnpm typecheck    tsc --noEmit, strict
+pnpm lint         biome check, warnings are errors
+pnpm format       biome check --write
+pnpm test         the blocking test tier
+pnpm test:nightly adds the slow statistical cases
+pnpm test:release the cases that run before a release
+pnpm knip         dead code and unused exports
+pnpm gate         everything CI runs, in CI's order
+```
+
+The `check:*` scripts are part of the gate: `check:reviewable`, `check:session-owner`, `check:lock-order`, `check:token-after-lock`, `check:egress`, `check:decision-refs`, `check:sql-collapse`. `publint` and `attw` check the published package. Run `pnpm gate` before you open a pull request.
+
+## Scope
+
+The library answers one question: who is signed in. No roles, permissions, organisations, teams or profile data. A request for any of those is declined.
+
+## Code style
+
+- Code must read without comments. Name a function for what it does. A comment that explains what the code does is a defect: rename or split instead.
+- A comment says what must hold, in one lower-case sentence with no full stop, written `//like this`. At the end it may cite one identifier in parentheses, `(S-FIX-6)` for a security requirement or `(E-233)` for a decision, only when the code is the way it is because of that entry. Every cited `S-`, `E-` or `L-` id must have a line in `docs/decisions.md`; `pnpm check:decision-refs` fails otherwise.
+- No `any` in the public surface, no `@ts-ignore`, no `console.log`, no dead code, no unused exports.
+- Named exports only, no default export.
+- Errors carry a stable code. What a caller may learn from an error is decided in `src/core/http/error-map.ts` and nowhere else.
+
+## Technical constraints
+
+- Pure TypeScript, ESM only. No WASM on the required path (`hash-wasm` is an optional accelerator). No native bindings, `postinstall` or downloaders.
+- Nothing on the required path uses `node:fs`, `node:worker_threads` or `node:child_process`. Use Web standards: `globalThis.crypto` and `fetch`.
+- PostgreSQL 14 or newer, hand-written SQL, no ORM or query builder. The driver is a parameter, never an import.
+- Keys come from a `KeyProvider`, never from `process.env` inside the core.
+- A transaction that writes more than one user-owned table locks the account row first with `FOR NO KEY UPDATE`, through `src/core/db/lock.ts`, the only file that writes a row lock. `check:lock-order` and `check:token-after-lock` enforce the order.
+- There are exactly six core dependencies: `@noble/hashes`, `@noble/ciphers`, `bcryptjs`, `otpauth`, `@simplewebauthn/server`, `jose`. Adding another needs a decision recorded in `docs/decisions.md`.
+
+## Changes
+
+- Never work on `main`. Use a branch per change and open a pull request.
+- Conventional Commits with a scope and an imperative English subject: `fix(oauth): reject a reused state`. Say what changed and why. One self-contained change per commit.
+- Every change comes with tests for the behaviour it adds or fixes. For a security requirement, write the failing test first.
+- Update the documentation in `docs/` in the same change, and `docs/decisions.md` when you decide something worth keeping.
+- Write in English everywhere.
+
+## Secrets
+
+Never commit a key, token or password, and never read or print `.env` files. Add a missing variable's name to `.env.example` and say so. Tests generate their own keys.
+
+## Publishing a version
+
+Maintainers only. A push to `main` that raises the version publishes it through `.github/workflows/publish.yml`. This is the manual fallback, run from a clean checkout of `origin/main` with an npm login. The first block checks and tags, the second publishes.
+
+```sh
+unset READY \
+  && git switch main && git fetch origin main && git merge --ff-only origin/main \
+  && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" \
+  && test -z "$(git status --porcelain)" \
+  && npm whoami \
+  && pnpm install --frozen-lockfile && pnpm build \
+  && VERSION=$(node -p 'require("./package.json").version') \
+  && DIST_TAG=$(pnpm run --silent release-dist-tag) \
+  && pnpm check:release-tag "v$VERSION" "$DIST_TAG" \
+  && pnpm check:release-tier "$(git rev-parse HEAD)" \
+  && npm publish --dry-run --access public --tag "$DIST_TAG" \
+  && git tag -s "v$VERSION" -m "v$VERSION" \
+  && READY="v$VERSION"
+```
+
+```sh
+test "${READY:-}" = "v$VERSION" \
+  && npm publish --access public --tag "$DIST_TAG" \
+  && git push origin "v$VERSION" \
+  && pnpm check:published-version "$DIST_TAG"
+```
+
+If the publish fails, delete the local tag with `git tag -d "v$VERSION"` before running the first block again.
