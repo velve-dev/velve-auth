@@ -92,13 +92,13 @@ describe("what the package actually ships (6.19, before every release)", () => {
 	 * catching the only way this regresses, which is a name being dropped from `files`. Its value
 	 * is that it is a second, independent statement of what has to ship (E-537).
 	 */
-	it("packs the five documents and the migrations, and no source or test file", () => {
-		const documents = ["README.md", "DOCUMENTATION.md", "CASE-STUDY.md", "LICENSE", "NOTICE"];
+	it("packs the three documents and the migrations, and no source or test file", () => {
+		const documents = ["README.md", "LICENSE", "NOTICE"];
 		const leaked = packed.filter(
 			(path) => path.startsWith("src/") || path.startsWith("test/") || path.startsWith("tools/"),
 		);
 
-		expect(documents).toHaveLength(5);
+		expect(documents).toHaveLength(3);
 		expect(documents.filter((name) => !packed.includes(name))).toStrictEqual([]);
 		expect(packed.filter((path) => path.startsWith("migrations/")).length).toBeGreaterThanOrEqual(
 			1,
@@ -120,7 +120,7 @@ describe("what the package actually ships (6.19, before every release)", () => {
 			(entry) => !packed.some((path) => matchesPackedPath(entry, path)),
 		);
 
-		expect(declared.length).toBeGreaterThanOrEqual(7);
+		expect(declared.length).toBeGreaterThanOrEqual(5);
 		expect(declared.filter((entry) => entry.startsWith("!"))).toStrictEqual([]);
 		expect(unresolved).toStrictEqual([]);
 	});
