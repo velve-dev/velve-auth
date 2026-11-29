@@ -5,8 +5,7 @@ on:
     branches: ['**']
   pull_request:
     branches: [main]
-  # A tag ref matches neither trigger above, so release.yml calls this workflow rather than
-  # copying it.
+  # release.yml calls this workflow for a tag.
   workflow_call:
 
 permissions:
@@ -19,14 +18,7 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    # Three legs and not six. The runtime dimension and the server dimension have never produced
-    # a failure that needed a pair of them: E-1197 is a server difference alone, and the node
-    # floor is a runtime one, so a cross product buys coverage of an interaction with no instance
-    # behind it at three times the cost. What each leg is for: 16 on both node versions is the
-    # surface every measurement in DOCUMENTATION.md and docs/decisions/log.md was taken against and is
-    # kept whole; the third leg is §7's stated minimum server under the stated minimum runtime,
-    # which is the promise nothing checked. Both dimensions stay separately covered, so a failure
-    # on the third leg alone localises to the server by elimination (E-1501).
+    # Both Node versions on PostgreSQL 16, and the minimum Node on the minimum PostgreSQL.
     strategy:
       fail-fast: false
       matrix:
@@ -59,8 +51,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Called from release.yml the ref is a tag and the checkout is detached, so the base the
-      # tests resolve is fetched by name, on the tag path only.
+      # On a tag the checkout is detached, so main is fetched by name for the tests.
       - name: Fetch the base branch
         if: startsWith(github.ref, 'refs/tags/')
         run: git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main

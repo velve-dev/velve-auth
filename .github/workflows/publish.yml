@@ -1,16 +1,13 @@
 name: Publish
 
-# A push to main publishes the version package.json states, unless the registry already has it
-# (E-3540). npm accepts the publish through trusted publishing: it trusts this file, by its name
-# publish.yml, in velve-dev/velve-auth, and takes GitHub's OIDC token as the proof, so no registry
-# credential is stored anywhere. The filename is part of the registration on npmjs.com, so renaming
-# this file stops publishing and nothing in this repository can see that.
+# A push to main publishes the version package.json states, unless npm already has it.
+# npm trusts this file by name through trusted publishing, so no npm credential is stored.
+# Renaming this file stops publishing.
 on:
   push:
     branches: [main]
 
-# One publish at a time, and none cancelled halfway: a second push waits, and finds its version
-# already on the registry when the first one published it (E-3541).
+# One publish at a time; a second push waits.
 concurrency:
   group: publish
   cancel-in-progress: false
@@ -19,10 +16,8 @@ permissions:
   contents: read
 
 jobs:
-  # Whether there is anything to publish is decided first and cheaply, so a merge that raises no
-  # version runs none of the verification below. `npm view` of a version the registry lacks prints
-  # nothing and exits zero, a package it has never seen answers E404, and any other failure fails
-  # this job rather than reading as absent (E-3541).
+  # Decide first whether there is anything to publish. `npm view` prints nothing for a missing
+  # version, answers E404 for an unknown package, and any other failure fails the job.
   decide:
     runs-on: ubuntu-latest
     outputs:
@@ -54,15 +49,13 @@ jobs:
           echo "$NAME@$VERSION published: $PUBLISHED"
           echo "published=$PUBLISHED" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      # `pnpm run`, because `pnpm dist-tag` runs pnpm's own registry query instead (E-1881).
+      # `pnpm run`, because `pnpm dist-tag` runs pnpm's own command.
       - name: Decide the dist-tag from the version
         id: dist_tag
         run: pnpm run release-dist-tag
 
-  # The whole gate and the release tier section 6 puts before every release, on the commit being
-  # published, and the tag about to be cut against the manifest. The gate runs as `pnpm gate`
-  # rather than by calling ci.yml, whose concurrency group a call from here would share with its
-  # own run on the same push, so that one of the two cancelled the other (E-3542).
+  # The whole gate, the release tier and the tag check on the commit being published. The gate
+  # runs as `pnpm gate`, because calling ci.yml would share its concurrency group.
   verify:
     needs: decide
     if: needs.decide.outputs.published == 'false'
@@ -104,8 +97,7 @@ jobs:
     needs: [decide, verify]
     if: needs.decide.outputs.published == 'false'
     runs-on: ubuntu-latest
-    # The OIDC token is what npm trusts in place of a credential, and the tag push is the write to
-    # contents. No other job holds either (E-3540).
+    # Only this job gets the OIDC token for npm and write access for the tag push.
     permissions:
       id-token: write
       contents: write
@@ -119,14 +111,13 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      # Trusted publishing needs npm 11.5.1 or newer, and nothing here pins the npm the Node image
-      # bundles, so the publish runs an npm installed by its exact version (E-3543).
+      # Trusted publishing needs npm 11.5.1 or newer, so an exact npm version is installed.
       - run: npm install --global npm@11.20.0
       - run: npm --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # The tag is cut before the publish, where a refusal still costs nothing, and pushed after it,
-      # so a tag on the remote always names a version that is on the registry (E-2765, E-3543).
+      # The tag is cut before the publish and pushed after it, so a pushed tag always names a
+      # published version.
       - name: Cut the annotated tag
         run: |
           git config user.name "github-actions[bot]"
@@ -134,8 +125,7 @@ jobs:
           git tag --annotate "v$VERSION" --message "v$VERSION"
       - run: npm publish --provenance --access public --tag "$DIST_TAG"
       - run: git push origin "refs/tags/v$VERSION"
-      # npm was still processing 2.0.0 when the check's default of 180 s ran out, so the check
-      # after a publish waits fifteen minutes before it calls the version absent (E-3574).
+      # npm can take minutes to show a new version, so the check waits up to fifteen minutes.
       - name: Check the registry serves the published version
         env:
           VELVE_REGISTRY_DEADLINE_MS: "900000"
