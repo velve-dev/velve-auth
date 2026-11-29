@@ -1,7 +1,7 @@
 {
 	"name": "@velve/auth",
 	"version": "2.0.1",
-	"description": "The European authentication library for TypeScript and PostgreSQL. Answers exactly one question: who is signed in.",
+	"description": "Authentication for TypeScript and PostgreSQL that answers one question: who is signed in.",
 	"license": "Apache-2.0",
 	"author": "Julius Grimm <me@juliusgrimm.dev>",
 	"type": "module",

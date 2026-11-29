@@ -90,7 +90,7 @@ yet that imports such hashes from another provider (see
 
 ## Documentation
 
-About 30 minutes and you know the code.
+The four guides take about 30 minutes to read.
 
 - [Overview](./docs/overview.md)
 - [Architecture](./docs/architecture.md)
@@ -100,8 +100,6 @@ About 30 minutes and you know the code.
 - [Contributing](./CONTRIBUTING.md)
 
 To report a vulnerability, see [SECURITY.md](./SECURITY.md).
-
-The name comes from Velve, a separate project by the same maintainer.
 
 ## Licence
 
