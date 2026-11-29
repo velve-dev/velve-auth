@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import type { IdentityMode } from "../src/core/db/migrations/identity-mode.js";
 
 interface DeclaredRow {
@@ -7,40 +5,63 @@ interface DeclaredRow {
 	readonly path: string;
 }
 
-const SPECIFICATION = fileURLToPath(new URL("../VELVE-AUTH-ARCHITEKTUR.md", import.meta.url));
-
-const TABLE_OPENS = "##### D.3 Die Routentabelle";
-const TABLE_CLOSES = "Nicht aufgeführt, weil überall möglich";
-const ROW = /^\|\s*(GET|POST)\s*\|\s*`([^`]+)`\s*\|/;
-
 /**
- * Fewer rows than any plausible reading of D.3, so a parser that stopped matching answers "could
- * not look" rather than "found nothing". The exact count is not asserted here: it is what the
- * comparison is for, and a second copy of it would be the thing that goes stale.
+ * Every route the widest configuration serves, written out once. The served table is compared
+ * against this list in both directions, so a route added to or dropped from the code fails until
+ * this list says the same.
  */
-const FEWEST_ROWS_D3_COULD_HOLD = 30;
+const DECLARED_ROWS: readonly DeclaredRow[] = [
+	{ method: "POST", path: "/sign-up" },
+	{ method: "POST", path: "/sign-up/passwordless" },
+	{ method: "POST", path: "/sign-in/password" },
+	{ method: "POST", path: "/sign-in/passkey/start" },
+	{ method: "POST", path: "/sign-in/passkey/finish" },
+	{ method: "POST", path: "/sign-in/oauth/start" },
+	{ method: "GET", path: "/sign-in/oauth/callback/:provider" },
+	{ method: "POST", path: "/sign-in/oauth/callback/:provider" },
+	{ method: "POST", path: "/sign-in/magic-link/request" },
+	{ method: "POST", path: "/sign-in/magic-link/redeem" },
+	{ method: "POST", path: "/sign-out" },
+	{ method: "GET", path: "/session" },
+	{ method: "GET", path: "/session/list" },
+	{ method: "POST", path: "/session/revoke" },
+	{ method: "POST", path: "/session/revoke-others" },
+	{ method: "POST", path: "/session/revoke-all" },
+	{ method: "POST", path: "/session/refresh" },
+	{ method: "POST", path: "/password/set" },
+	{ method: "POST", path: "/password/change" },
+	{ method: "POST", path: "/password/request-reset" },
+	{ method: "POST", path: "/password/redeem-reset" },
+	{ method: "POST", path: "/password/redeem-reset-with-recovery-code" },
+	{ method: "POST", path: "/email/request-verification" },
+	{ method: "POST", path: "/email/redeem-verification" },
+	{ method: "POST", path: "/email/request-change" },
+	{ method: "POST", path: "/email/redeem-change" },
+	{ method: "GET", path: "/username/available" },
+	{ method: "POST", path: "/username/change" },
+	{ method: "POST", path: "/factor/totp/enroll/start" },
+	{ method: "POST", path: "/factor/totp/enroll/finish" },
+	{ method: "POST", path: "/factor/totp/verify" },
+	{ method: "POST", path: "/factor/totp/remove" },
+	{ method: "POST", path: "/factor/webauthn/register/start" },
+	{ method: "POST", path: "/factor/webauthn/register/finish" },
+	{ method: "POST", path: "/factor/webauthn/authenticate/start" },
+	{ method: "POST", path: "/factor/webauthn/authenticate/finish" },
+	{ method: "GET", path: "/factor/webauthn/list" },
+	{ method: "POST", path: "/factor/webauthn/rename" },
+	{ method: "POST", path: "/factor/webauthn/remove" },
+	{ method: "POST", path: "/factor/recovery/generate" },
+	{ method: "POST", path: "/factor/recovery/verify" },
+	{ method: "GET", path: "/factor/recovery/remaining" },
+	{ method: "GET", path: "/identity/list" },
+	{ method: "POST", path: "/identity/link/start" },
+	{ method: "POST", path: "/identity/unlink" },
+	{ method: "GET", path: "/pending" },
+	{ method: "POST", path: "/pending/cancel" },
+];
 
-/** 3.15 D.3, the binding German. Read at test time so no second copy of the table can drift from it. */
 export function everyRowDeclaredByD3(): readonly DeclaredRow[] {
-	const specification = readFileSync(SPECIFICATION, "utf8");
-	const opens = specification.indexOf(TABLE_OPENS);
-	if (opens < 0) {
-		throw new Error(`${TABLE_OPENS} was not found in the specification; this scan cannot look`);
-	}
-	const closes = specification.indexOf(TABLE_CLOSES, opens);
-	if (closes < 0) {
-		throw new Error(`the paragraph closing D.3 was not found; this scan cannot look`);
-	}
-	const rows = specification
-		.slice(opens, closes)
-		.split("\n")
-		.map((line) => ROW.exec(line))
-		.filter((matched): matched is RegExpExecArray => matched !== null)
-		.map((matched) => ({ method: matched[1] ?? "", path: matched[2] ?? "" }));
-	if (rows.length < FEWEST_ROWS_D3_COULD_HOLD) {
-		throw new Error(`D.3 parsed to ${rows.length} rows, which is too few to be the table`);
-	}
-	return rows;
+	return DECLARED_ROWS;
 }
 
 export interface ServedConfiguration {

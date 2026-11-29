@@ -35,7 +35,7 @@ export function testKeyRing(versions = 1): {
 	};
 }
 
-// A test key is drawn per run so that no key material is ever committed (CLAUDE.md section 8).
+// A test key is drawn per run so that no key material is ever committed (CONTRIBUTING.md, secrets).
 export function testKeyProvider(currentVersion = 1): KeyProvider {
 	return testKeyRing(currentVersion).providerAt(currentVersion);
 }

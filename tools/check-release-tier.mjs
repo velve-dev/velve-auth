@@ -2,13 +2,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * Architecture 6.19 puts the release tier before every release. The publish runs on the
- * maintainer's machine (E-2760), so this asks GitHub's public REST API whether `release-tier.yml`
- * has a successful run on the exact commit about to be published. The repository is public, so
+ * The release tier must pass before a release. For the manual publish this asks GitHub's
+ * public REST API whether `release-tier.yml` has a successful run on the exact commit about to
+ * be published. The repository is public, so
  * the read needs no token and no credential is involved.
  *
  * Three outcomes, kept apart because a check has to tell found nothing from could not look
- * (CLAUDE.md section 5): a successful run on the commit passes with exit 0, no such run is a
+ * (CONTRIBUTING.md): a successful run on the commit passes with exit 0, no such run is a
  * finding with exit 1, and an API that could not be asked or answered something unreadable is a
  * refusal with exit 2.
  */

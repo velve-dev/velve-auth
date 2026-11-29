@@ -1,23 +1,13 @@
 name: Release
 
-# A tag is the only thing that fires this. There is deliberately no workflow_dispatch: a run
-# started without a tag has no name to compare package.json against, and check:release-tag
-# refuses rather than guessing — so an entry point that cannot be checked is not offered.
-#
-# Nothing here publishes. publish.yml publishes on the push to main that raises the version, and
-# the tag it pushes with the workflow's own token starts no run here; a tag pushed by hand after the
-# manual fallback of docs/working-method.md still does (E-2760, E-3540). What a tag still runs is
-# the verification of the tagged tree: everything ci.yml runs, then the two tiers section 6 puts
-# before a release, then the tag against the manifest. Because it runs after the publish, it
-# reports a published version rather than blocking one. What blocks the publish runs on the
-# maintainer's machine: the release tier's green run on the commit, read from release-tier.yml's
-# run on main, the rehearsal of the publish, and afterwards the registry check (E-2763).
+# Runs on a pushed version tag and checks the tagged tree: the gate, the nightly and
+# release tiers, and the tag against package.json. It publishes nothing; publish.yml does.
+# There is no manual trigger, because a run without a tag has nothing to compare.
 on:
   push:
     tags: ["v*"]
 
-# A run over a tag is the record of that release, so a second tag waits rather than cancelling the
-# first — the opposite of ci.yml, where cancelling a superseded run is the point.
+# A second tag waits instead of cancelling the first.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -26,50 +16,31 @@ permissions:
   contents: read
 
 jobs:
-  # The dist-tag follows from the version rather than being written down: a prerelease goes to
-  # `next` and a stable version takes `latest`. It was the literal `next` until 1.0.0, which would
-  # have published the stable line under the prerelease tag and left `latest` on the first
-  # prerelease for good (E-1777). Decided by the same script the maintainer's machine runs before
-  # the publish, so the tag check here and the publish there read one derivation and not two
-  # copies of it, which is the drift E-1429 called out (E-2766).
-  #
-  # The job id carries an underscore and not a hyphen. `needs.dist-tag.outputs.value` is not a
-  # property access in an Actions expression — it parses as `needs.dist` minus `tag` — so it
-  # evaluates to the empty string, every job stays green, and the value arrives nowhere (E-1880).
+  # The dist-tag follows from the version: `next` for a prerelease, `latest` otherwise.
+  # The job id uses an underscore, because `needs.dist-tag` parses as a subtraction.
   dist_tag:
     runs-on: ubuntu-latest
     outputs:
       value: ${{ steps.decide.outputs.value }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # `pnpm run <script>` and not `pnpm <script>`: pnpm prefers its own subcommand over a package
-      # script of the same name and says nothing, so `pnpm dist-tag` ran pnpm's registry query and
-      # the tool never executed (E-1881). The script is named so it collides with nothing either.
-      #
-      # The step writes $GITHUB_OUTPUT from inside the tool, so a refusal is this step's exit
-      # status. `echo "value=$(pnpm dist-tag)"` would exit zero on a refusal and pass an empty
-      # tag to the check, which is the hazard CLAUDE.md section 5 names.
+      # `pnpm run`, because `pnpm dist-tag` runs pnpm's own command. The tool writes
+      # $GITHUB_OUTPUT itself, so a refusal fails this step.
       - name: Decide the dist-tag from the version
         id: decide
         run: pnpm run release-dist-tag
 
-  # ci.yml is called rather than copied, so "the whole gate" is the same definition and not a
-  # second one that drifts — and its attribution job runs on the tag, which it would not
-  # otherwise, because a tag ref matches neither of ci.yml's own triggers. A release that skips
-  # a check the ordinary pull request runs is worse than no workflow (E-1429).
+  # The same gate as ci.yml, called on the tag.
   ci:
     uses: ./.github/workflows/ci.yml
 
-  # Section 6 puts the statistical cases on a nightly schedule and three further cases before
-  # every release. The release tier has already passed on this commit before the publish, on its
-  # push to main; both tiers run again here over the tagged tree, so the nightly one is run on the
-  # released commit too and the record of the release holds both (E-2764).
+  # Both slow tiers run again over the tagged commit.
   tiers:
     needs: ci
     runs-on: ubuntu-latest
@@ -90,21 +61,18 @@ jobs:
     env:
       VELVE_TEST_DATABASE_URL: postgres://velve:velve@localhost:5432/velve_test
     steps:
-      # A case of the unit project reads commits by name, which a shallow checkout does not
-      # hold (E-3572).
-      - uses: actions/checkout@v4
+      # Some tests read commits by name, so the checkout needs the full history.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # The tiers run the whole suite, the acceptance case included, so the provider has to be
-      # here as well as in the gate — it was in one and not the other, and the release found it
-      # (E-1906).
+      # The OAuth acceptance test fails without a running provider.
       - name: Start the provider the acceptance case signs in through
         run: ./tools/start-dex.sh
 
@@ -113,21 +81,16 @@ jobs:
       - name: Release tier
         run: pnpm test:release
 
-  # A tag saying one version over a tree saying another publishes the wrong artefact under the
-  # right name, and nothing else in this repository reads the version at all.
-  #
-  # No rehearsal of the publish follows the check. The tag arrives after the version is on the
-  # registry, and the npm this workflow runs refuses a dry run over a version already published,
-  # so the rehearsal runs on the maintainer's machine before the publish instead (E-2762).
+  # The tag must name the version package.json states.
   version:
     needs: [tiers, dist_tag]
     runs-on: ubuntu-latest
     env:
       DIST_TAG: ${{ needs.dist_tag.outputs.value }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
           cache: pnpm

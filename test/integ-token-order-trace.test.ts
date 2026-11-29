@@ -7,7 +7,7 @@ import { configFor, requestTo } from "./auth-fixtures.js";
 import { dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 
 /**
- * CLAUDE.md section 7 orders `velve.one_time_token` before `velve.user` everywhere: no transaction
+ * CONTRIBUTING.md orders `velve.one_time_token` before `velve.user` everywhere: no transaction
  * that takes the account row touches the token table afterwards. `check:token-after-lock` reads
  * one file at a time, and a flow that issues a session takes the account lock in the session
  * repository, a file away from where it mints. This traces every statement of every transaction
@@ -101,7 +101,7 @@ afterAll(async () => {
 	await migrated.connection.close();
 });
 
-describe("velve.one_time_token before velve.user, at READ COMMITTED, in every flow that mints or redeems and issues (CLAUDE.md section 7)", () => {
+describe("velve.one_time_token before velve.user, at READ COMMITTED, in every flow that mints or redeems and issues (CONTRIBUTING.md)", () => {
 	const ADDRESS = "order@example.com";
 	const PASSWORD = "correct-horse-battery-staple";
 	let cookie: string;
