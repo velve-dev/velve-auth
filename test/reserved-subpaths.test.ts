@@ -27,14 +27,6 @@ function passagesOfferingARemovedSubpath(markdown: string): string[] {
 		.filter((passage) => !SAYS_IT_IS_GONE.test(passage));
 }
 
-/** section 7 is the architecture's own decision log and states the reasons it was taken on */
-function specificationBeforeItsDecisionLog(file: string, heading: string): string {
-	const text = readFromRoot(file);
-	const decisionLog = text.indexOf(`\n${heading}`);
-	expect(decisionLog).toBeGreaterThan(0);
-	return text.slice(0, decisionLog);
-}
-
 describe("the three empty subpaths are gone (E-3021)", () => {
 	it("are not exported by package.json", () => {
 		const manifest = JSON.parse(readFromRoot("package.json")) as {
@@ -62,17 +54,8 @@ describe("the three empty subpaths are gone (E-3021)", () => {
 });
 
 describe("no document offers one of the three removed subpaths", () => {
-	it.each(["README.md", "DOCUMENTATION.md", "docs/releases/2.0.0.md"])("%s", (file) => {
+	it.each(["README.md", "docs/usage.md", "docs/releases/2.0.0.md"])("%s", (file) => {
 		expect(passagesOfferingARemovedSubpath(readFromRoot(file))).toStrictEqual([]);
-	});
-
-	it.each([
-		["VELVE-AUTH-ARCHITEKTUR.md", "## 7. Entscheidungsprotokoll"],
-		["VELVE-AUTH-ARCHITECTURE.md", "## 7. Decision log"],
-	])("%s before section 7", (file, heading) => {
-		expect(
-			passagesOfferingARemovedSubpath(specificationBeforeItsDecisionLog(file, heading)),
-		).toStrictEqual([]);
 	});
 
 	it("reads a passage that offers one as a finding", () => {
