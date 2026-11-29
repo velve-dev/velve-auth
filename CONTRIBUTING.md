@@ -43,7 +43,9 @@ The library answers one question: who is signed in. No roles, permissions, organ
 - Nothing on the required path uses `node:fs`, `node:worker_threads` or `node:child_process`. Use Web standards: `globalThis.crypto` and `fetch`.
 - PostgreSQL 14 or newer, hand-written SQL, no ORM or query builder. The driver is a parameter, never an import.
 - Keys come from a `KeyProvider`, never from `process.env` inside the core.
-- A transaction that writes more than one user-owned table locks the account row first with `FOR NO KEY UPDATE`, through `src/core/db/lock.ts`, the only file that writes a row lock. `check:lock-order` and `check:token-after-lock` enforce the order.
+- A transaction that writes more than one user-owned table locks the account row first with `FOR NO KEY UPDATE`, through `src/core/db/lock.ts`, the only file that writes a row lock. `check:lock-order` enforces this.
+- A redemption learns its account by consuming a row of `one_time_token`, `pending_authentication`, `oauth_flow` or `webauthn_challenge`, so it consumes that row first and locks the account after.
+- `velve.one_time_token` comes before `velve.user` in every transaction: tokens are minted in a transaction of their own, and no transaction that holds the account lock touches that table. The one exception is sign-up, which mints the `email_verify` token in the transaction that creates the account row; no other transaction can see that row yet. `check:token-after-lock` enforces this.
 - There are exactly six core dependencies: `@noble/hashes`, `@noble/ciphers`, `bcryptjs`, `otpauth`, `@simplewebauthn/server`, `jose`. Adding another needs a decision recorded in `docs/decisions.md`.
 
 ## Changes
@@ -52,6 +54,8 @@ The library answers one question: who is signed in. No roles, permissions, organ
 - Conventional Commits with a scope and an imperative English subject: `fix(oauth): reject a reused state`. Say what changed and why. One self-contained change per commit.
 - Every change comes with tests for the behaviour it adds or fixes. For a security requirement, write the failing test first.
 - Update the documentation in `docs/` in the same change, and `docs/decisions.md` when you decide something worth keeping.
+- A new decision takes the next free number above the highest `E-` id in `docs/decisions.md` and adds one line there in the form `- **E-<number>** — <the rule, in one present-tense sentence>`.
+- A check must tell "found nothing" from "found a fault" and from "could not read its input". Before you trust a new check, plant a fault and show that it fails.
 - Write in English everywhere.
 
 ## Secrets
