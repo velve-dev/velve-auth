@@ -22,7 +22,11 @@ up outside the database and keep every version stored rows still use.
 
 - A session token is 32 random bytes from `crypto.getRandomValues`.
 - The cookie is `__Host-velve_session` (or your `__Host-` name) with `HttpOnly`,
-  `Secure`, `SameSite=Lax`, `Path=/` and no `Domain`. No option turns these off.
+  `Secure`, `Path=/` and no `Domain`. No option turns these off. `SameSite` is
+  `Lax` by default; `session.cookie.sameSite: "strict"` makes it `Strict`.
+- Two more cookies exist: `__Host-velve_pending` between password and second
+  factor (five minutes, same attributes), and `__Host-velve_oauth_state` during
+  an OAuth flow (`Lax`, or `SameSite=None` for a provider that posts its answer).
 - Two cookies of the same name in one request are refused.
 - Every sign-in, second factor, password change and newly linked identity
   creates a new session row and deletes the old one in the same transaction.
@@ -35,7 +39,11 @@ up outside the database and keep every version stored rows still use.
 
 - Every route except the two OAuth callbacks compares the `Origin` header with
   `origins` by exact equality. A server method takes `origin` for the same check.
-- No `GET` route changes state.
+- A reading route called without an `Origin` header passes when
+  `Sec-Fetch-Site` is `same-origin`, a header no page can set.
+- The only `GET` route that changes state is the OAuth callback
+  `GET /sign-in/oauth/callback/:provider`. It consumes the flow and issues a
+  session, and the one-time `state` protects it.
 - A redirect target is a path on your own site. A full URL, `//host` or a scheme
   is refused.
 
@@ -54,8 +62,9 @@ request body.
   identifier, so known and unknown names count alike.
 - `X-Forwarded-For` is read only behind `trustedProxies`.
 - The password length (8 characters to 4096 bytes) is checked before any lookup.
-  At most four key derivations run at once; a request that waits five seconds
-  is refused with `rate_limited`.
+  At most `min(4, hardware concurrency)` key derivations run at once, and
+  `password.concurrentHashLimit` can lower that. A request that waits five
+  seconds is refused with `rate_limited`.
 - Sign-in runs the same queries and one Argon2id verification whether or not
   the account exists, using a dummy hash for an unknown name, and answers
   `invalid_credentials` for every kind of failure.
