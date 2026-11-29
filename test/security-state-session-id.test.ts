@@ -1,5 +1,4 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPasswordProvenance } from "../src/core/flows/credential.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
@@ -66,22 +65,5 @@ describe("premise: L-12 against a writer who renames the confirming caller's ses
 
 	it("a writer who gives that session row the id set_by_session_id names keeps the password", async () => {
 		expect(await firstConfirmationKeepsThePassword(true)).toStrictEqual({ passwordDeleted: false });
-	});
-});
-
-const german = readFileSync(new URL("../VELVE-AUTH-ARCHITEKTUR.md", import.meta.url), "utf8");
-
-describe("3.18 point 3 and the ninth INTEG requirement against a renamed session row", () => {
-	it("bind the session id under the token mac or name it among the unbound columns", () => {
-		const requirement =
-			german
-				.split("\n")
-				.find((line) => line.startsWith(`- **${["S", "INTEG", "9"].join("-")}:**`)) ?? "";
-		const point3 = german.split("\n").find((line) => line.startsWith("**3. Geschlüsselte")) ?? "";
-		const limits = german.split("\n").find((line) => line.startsWith("**Die Grenzen.**")) ?? "";
-		const namesTheId = /`session\.id`|Sitzungs-ID|ID der Sitzung/;
-		expect(namesTheId.test(requirement) || namesTheId.test(point3) || namesTheId.test(limits)).toBe(
-			true,
-		);
 	});
 });

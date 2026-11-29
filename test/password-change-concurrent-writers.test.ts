@@ -18,7 +18,7 @@ import { drawTestPassword } from "./password-fixtures.js";
  *
  * This file drives the writers E-2701 relies on — a mailed reset against a held set and a held
  * change — and the result field both routes return: `revokedOtherSessionsCount` is the number of
- * sessions the change revoked besides the caller's (3.15 B.4, DOCUMENTATION.md `SetPasswordResult`),
+ * sessions the change revoked besides the caller's (3.15 B.4, `SetPasswordResult` in src/core/flows/results.ts),
  * so a session signed in or signed out while the call waits for the account row has to be counted
  * as it stands under the lock, the way both resets already count it.
  *

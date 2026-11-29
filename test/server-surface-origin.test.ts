@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	createPendingAuthenticationService,
@@ -16,88 +14,67 @@ const TOKEN_KEYS = testKeyProvider();
 /**
  * S-CSRF-1 on the instance itself rather than on server methods rebuilt from the route table: every
  * leaf method the widest mount carries is called with a foreign origin, with `origin: null` and with
- * no origin at all. Which methods may skip the check is read out of 3.15 B.9 — the rows whose caller
- * is `server` and the rows without a rate limit — and out of B's `AuthInternals`, never from the
+ * no origin at all. Which methods may skip the check is written out here — the methods only the
+ * server calls, the methods without a rate limit and the two OAuth callbacks — never read from the
  * code, so a method the code wrongly leaves unchecked cannot exempt itself (E-2831).
  */
 
-const SPECIFICATION = fileURLToPath(new URL("../VELVE-AUTH-ARCHITEKTUR.md", import.meta.url));
 const FOREIGN_ORIGIN = "https://evil.example.com";
 
-const B9_OPENS = "##### B.9 Vorbedingungen je Methode";
-const B9_CLOSES = "`session.resolve` und `pending.resolve` sind nicht ratenbegrenzt";
-const INTERNALS_OPENS = "interface AuthInternals {";
-const SURFACE_OPENS = "interface AuthSurface<M extends IdentityMode> {";
-const EXEMPT_ROUTES_SENTENCE = /Routen mit `exempt`, und das sind `([^`]+)` und `([^`]+)`/;
-const COUNT_SENTENCE = /`AuthSurface` hat (\d+) Methoden im Modus `username_email`/;
-
-/** the instance's HTTP environment, which `toWebHandler` reads and B does not list (E-2831) */
-const ENVIRONMENT_NOT_A_NAMESPACE = "http";
-
-function specification(): string {
-	return readFileSync(SPECIFICATION, "utf8");
-}
-
-function between(text: string, opens: string, closes: string): string {
-	const start = text.indexOf(opens);
-	const end = text.indexOf(closes, start + opens.length);
-	if (start < 0 || end < 0) {
-		throw new Error(`"${opens}" … "${closes}" was not found in the specification`);
-	}
-	return text.slice(start + opens.length, end);
-}
-
-/** `session.resolve`, `resolveFromHeaders` names `session.resolveFromHeaders`, as B.9 abbreviates */
-function qualifiedNamesIn(cell: string): readonly string[] {
-	const names: string[] = [];
-	let namespace = "";
-	for (const [, name = ""] of cell.matchAll(/`([A-Za-z.]+)`/g)) {
-		if (name.includes(".")) {
-			namespace = name.slice(0, name.lastIndexOf("."));
-			names.push(name);
-		} else {
-			names.push(namespace === "" ? name : `${namespace}.${name}`);
-		}
-	}
-	return names;
-}
-
-/** B.9's rows with caller `server` or without a rate limit, the only methods S-CSRF-1 does not reach */
-function exemptByB9(): ReadonlySet<string> {
-	const exempt = new Set<string>();
-	for (const line of between(specification(), B9_OPENS, B9_CLOSES).split("\n")) {
-		const cells = line.split("|").map((cell) => cell.trim());
-		const [, methods = "", caller = "", , limit = ""] = cells;
-		if (caller === "server" || limit === "**nein**") {
-			for (const name of qualifiedNamesIn(methods)) {
-				exempt.add(name);
-			}
-		}
-	}
-	return exempt;
-}
+/** the methods whose caller is the server or that carry no rate limit, and the two callbacks */
+const EXEMPT_FROM_THE_ORIGIN_CHECK: readonly string[] = [
+	"maintenance.sweep",
+	"pending.resolve",
+	"pending.resolveFromHeaders",
+	"session.resolve",
+	"signIn.oauth.callback",
+	"signIn.oauth.callbackFormPost",
+	"session.resolveFromHeaders",
+	"user.delete",
+	"user.disable",
+	"user.enable",
+	"user.findByEmail",
+	"user.findById",
+	"user.findByUsername",
+];
 
 /** the two callbacks T-CSRF-1 names as the whole of `originCheck: "exempt"` */
-function exemptFromTheOriginCheck(): readonly string[] {
-	const matched = EXEMPT_ROUTES_SENTENCE.exec(specification());
-	if (matched === null) {
-		throw new Error("T-CSRF-1's sentence naming the exempt routes was not found");
-	}
-	return [matched[1] ?? "", matched[2] ?? ""];
-}
+const CALLBACKS_EXEMPT_FROM_THE_ORIGIN_CHECK: readonly string[] = [
+	"signIn.oauth.callback",
+	"signIn.oauth.callbackFormPost",
+];
 
-function membersOfInterface(opens: string): readonly string[] {
-	const body = between(specification(), opens, "\n}");
-	return [...body.matchAll(/^\s*(?:readonly\s+)?([A-Za-z]+)[(:]/gm)].map(([, name = ""]) => name);
-}
+/** the members of `AuthInternals`, which are not methods a caller reaches through a route */
+const INTERNALS: readonly string[] = [
+	"routes",
+	"identityMode",
+	"errorCodes",
+	"maintenance",
+	"weakenings",
+	"migrate",
+	"close",
+];
 
-function surfaceMethodCountInUsernameEmail(): number {
-	const matched = COUNT_SENTENCE.exec(specification());
-	if (matched === null) {
-		throw new Error("B's sentence counting the methods of AuthSurface was not found");
-	}
-	return Number(matched[1]);
-}
+/** the namespaces of `AuthSurface` */
+const SURFACE: readonly string[] = [
+	"signUp",
+	"signIn",
+	"signOut",
+	"session",
+	"user",
+	"password",
+	"factor",
+	"identity",
+	"pending",
+	"email",
+	"username",
+];
+
+/** how many methods `AuthSurface` has in mode `username_email` */
+const SURFACE_METHODS_IN_USERNAME_EMAIL = 55;
+
+/** the instance's HTTP environment, which `toWebHandler` reads and is no namespace (E-2831) */
+const ENVIRONMENT_NOT_A_NAMESPACE = "http";
 
 type Leaf = readonly [path: string, method: (input: unknown) => Promise<unknown>];
 
@@ -131,11 +108,11 @@ beforeAll(async () => {
 	widest = await mountWidest("serversurface");
 	const account = await signUpOn(widest);
 	sessionToken = account.sessionCookie.slice(DEFAULT_COOKIE_NAMES.session.length + 1);
-	const internals = new Set(membersOfInterface(INTERNALS_OPENS));
+	const internals = new Set(INTERNALS);
 	surfaceLeaves = Object.entries(widest.auth)
 		.filter(([name]) => !internals.has(name) && name !== ENVIRONMENT_NOT_A_NAMESPACE)
 		.flatMap(([name, node]) => leavesUnder(node, name));
-	exempt = new Set([...exemptByB9(), ...exemptFromTheOriginCheck()]);
+	exempt = new Set(EXEMPT_FROM_THE_ORIGIN_CHECK);
 }, 120_000);
 
 afterAll(async () => {
@@ -143,41 +120,21 @@ afterAll(async () => {
 });
 
 describe("every state-changing method on the instance checks the origin (S-CSRF-1, 3.11)", () => {
-	it("reads its exemptions from B.9 and finds the methods the specification names", () => {
-		expect([...exempt].sort()).toStrictEqual(
-			[
-				"maintenance.sweep",
-				"pending.resolve",
-				"pending.resolveFromHeaders",
-				"session.resolve",
-				"signIn.oauth.callback",
-				"signIn.oauth.callbackFormPost",
-				"session.resolveFromHeaders",
-				"user.delete",
-				"user.disable",
-				"user.enable",
-				"user.findByEmail",
-				"user.findById",
-				"user.findByUsername",
-			].sort(),
-		);
-	});
-
-	it("walks every method of AuthSurface that B counts for username_email", () => {
-		const declared = new Set(membersOfInterface(SURFACE_OPENS));
+	it("walks every method of AuthSurface in username_email", () => {
+		const declared = new Set(SURFACE);
 		const outside = Object.keys(widest.auth).filter(
 			(name) =>
-				!declared.has(name) &&
-				!membersOfInterface(INTERNALS_OPENS).includes(name) &&
-				name !== ENVIRONMENT_NOT_A_NAMESPACE,
+				!declared.has(name) && !INTERNALS.includes(name) && name !== ENVIRONMENT_NOT_A_NAMESPACE,
 		);
 
 		expect(outside).toStrictEqual([]);
-		expect(surfaceLeaves).toHaveLength(surfaceMethodCountInUsernameEmail());
+		expect(surfaceLeaves).toHaveLength(SURFACE_METHODS_IN_USERNAME_EMAIL);
 	});
 
 	it("never refuses either callback for its origin, as T-CSRF-1 exempts exactly those two", async () => {
-		const callbacks = surfaceLeaves.filter(([path]) => exemptFromTheOriginCheck().includes(path));
+		const callbacks = surfaceLeaves.filter(([path]) =>
+			CALLBACKS_EXEMPT_FROM_THE_ORIGIN_CHECK.includes(path),
+		);
 		const codes = await Promise.all(
 			callbacks.map(([, method]) => codeOf(method({ origin: FOREIGN_ORIGIN }))),
 		);
@@ -190,7 +147,7 @@ describe("every state-changing method on the instance checks the origin (S-CSRF-
 		["a foreign origin", { origin: FOREIGN_ORIGIN }],
 		["origin null", { origin: null }],
 		["no origin field", {}],
-	])("refuses %s on every method B.9 does not exempt", async (_label, originFields) => {
+	])("refuses %s on every method not exempted above", async (_label, originFields) => {
 		const checked = surfaceLeaves.filter(([path]) => !exempt.has(path));
 		const answers = await Promise.all(
 			checked.map(async ([path, method]) => {

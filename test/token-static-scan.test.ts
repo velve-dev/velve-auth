@@ -338,7 +338,7 @@ describe("an account identifier is not a token (S-RAND-6)", () => {
 	});
 });
 
-// The reference in DOCUMENTATION.md names these types; this is what makes the names binding.
+// The exported names of these types are what makes them binding.
 describe("the exported types describe the functions they name", () => {
 	it("shapes the repository and the two operations over it", () => {
 		expectTypeOf<
