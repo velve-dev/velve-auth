@@ -23,7 +23,7 @@ pnpm knip         dead code and unused exports
 pnpm gate         everything CI runs, in CI's order
 ```
 
-The `check:*` scripts are part of the gate: `check:reviewable`, `check:session-owner`, `check:lock-order`, `check:token-after-lock`, `check:egress`, `check:decision-refs`, `check:sql-collapse`. `publint` and `attw` check the published package. Run `pnpm gate` before you open a pull request.
+The `check:*` scripts are part of the gate; [architecture](docs/architecture.md#tools) lists them. Run `pnpm gate` before you open a pull request.
 
 ## Scope
 

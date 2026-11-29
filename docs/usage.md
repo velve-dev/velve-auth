@@ -177,6 +177,12 @@ A passkey sign-in uses `client.signIn.passkey.start({})` and `finish`. During a
 pending sign-in, `client.factor.recovery.verify({ code })` replaces the TOTP
 code.
 
+A user who lost the password can reset it with a recovery code, without email:
+`client.password.redeemResetWithRecoveryCode({ username, recoveryCode, newPassword })`,
+with the sign-in field of your mode in place of `username`. It spends the code,
+sets the password, ends the account's sessions and signs the caller in. An
+unknown account and a wrong code both answer `invalid_recovery_code`.
+
 ## OAuth
 
 ```ts
@@ -192,6 +198,62 @@ returns `authorizationUrl`; send the browser there. The provider calls back to
 `callbackBaseUrl/google`, and the handler signs the user in and redirects to
 `redirectPath`, which must be a path on your site.
 
+A signed-in user manages linked providers with `client.identity.list`,
+`client.identity.link.start({ provider, redirectPath })` and
+`client.identity.unlink({ identityId })`, with a fresh session. A link takes the
+same round trip as a sign-in, adds the identity to the current account and
+replaces the session. An identity linked anywhere already answers
+`identity_already_linked`. A sign-in joins an existing account automatically
+only for a provider in `trustedProviders` that reports the address verified,
+when the local address is confirmed.
+
+An account always keeps one way in: a password, a passkey or a linked identity.
+Removing the last one answers `last_sign_in_method`. A confirmed address and
+recovery codes do not count.
+
+## Usernames
+
+In modes `"username"` and `"username_email"`, `identity.username` sets the
+rules. A name is trimmed and NFKC-normalised, shown as entered and compared in a
+case-folded form. By default the folded form must match `/^[a-z0-9_-]+$/` and be
+3 to 32 characters long, and `reservedNames` is empty. A pattern that does not
+match the whole name, or uses a refused flag, is a start error.
+`client.username.isAvailable({ username })` answers only whether a name is free
+and why not, with its own rate limit. `client.username.change({ newUsername })`
+needs a fresh session.
+
+## Plugins
+
+A plugin (`VelvePlugin`) has an `id` and can add:
+
+- `routes` named `<id>.…` under `/x/<id>/`. They always run the origin check
+  and cannot replace a core route.
+- `migrations` that create tables named `<id>_…`. `migrate()` applies them after
+  the core migrations.
+- `hooks`: `beforeSignIn`, `afterSignIn`, `beforeUserCreate`,
+  `afterUserCreate`, `beforeSessionCreate`, `afterSessionCreate` and
+  `beforeSessionRevoke`. A hook refuses by throwing and never replaces a response.
+- `errorCodes` named `<id>.…`, `rateLimitRules` for its routes, `dependsOn` and
+  a `securityStateAnchor`.
+
+Hooks and routes get a frozen context: read-only repositories, `log`, and
+`ownTables.query(sql, params)`, limited to the plugin's own tables. That limit
+is a guardrail, not a sandbox. For a database boundary set either
+`pluginDatabaseRole` (plugin SQL runs under `SET LOCAL ROLE`) or
+`pluginDatabase` (a driver that logs in as a role without rights on the core
+tables). Any name conflict is a start error.
+
+## Errors
+
+Every refusal has a stable code. `src/core/http/error-map.ts` lists each code
+with its HTTP status and message, and is the only place that decides what a
+caller sees. The body is `{ "error": { "code": "...", "message": "..." } }`;
+`rate_limited` (429) adds `retryAfterSeconds` and a `Retry-After` header. Bad
+input is 400, a failed credential 401, a refused origin or a stale session 403,
+a conflict 409 and an unexpected fault `internal_error` (500). Each route declares the codes it can return, and the
+client narrows `error.code` to them. A plugin code is `<id>.…` with its own
+4xx or 5xx status.
+
 ## Migrating password hashes from another provider
 
 The library verifies `argon2id`, `argon2i`, `argon2d`, `bcrypt`, `scrypt`,
@@ -200,13 +262,10 @@ creates Argon2id. After a successful sign-in with an older hash it rehashes in
 the background, after the answer is sent. `password.acceptLegacy` lists the
 legacy schemes still accepted, all seven by default.
 
-The schema has the columns an import needs: `user.imported_from`,
-`imported_at`, `velve.import_mapping` and `velve.password_reset_required`. There
-is no import function in this version, though, and no supported way to write a
-foreign hash into `velve.password_credential`: the stored value is encrypted
-under the root key and covered by the account's seal, so a row written by hand
-does not verify. Until an import step exists, existing accounts cannot be
-carried over with their passwords.
+The schema has columns for an import (`user.imported_from`, `imported_at`,
+`velve.import_mapping`, `velve.password_reset_required`), but there is no import
+step yet. A hash written into `velve.password_credential` by hand does not
+verify, because the stored value is encrypted and sealed.
 
 ## Maintenance
 

@@ -5,9 +5,9 @@ answers one question: who is signed in. It runs inside your application's
 process, keeps its data in your PostgreSQL database, and talks to nothing else
 except the OAuth providers you configure.
 
-Read the four files in this order: this one, [architecture](architecture.md),
-[usage](usage.md) and [security](security.md). [decisions](decisions.md) is a
-lookup index for the identifiers you meet in code comments.
+Read [architecture](architecture.md), [usage](usage.md) and
+[security](security.md) next. [decisions](decisions.md) explains the ids in code
+comments.
 
 ## What it does
 
@@ -26,12 +26,10 @@ lookup index for the identifiers you meet in code comments.
 
 ## What it does not do
 
-No roles, permissions, organisations, teams or profile data. It is not an
-identity provider (no OIDC provider, SAML or SCIM). It supports PostgreSQL only,
-without an ORM. It does not send email: you get a `send` callback and deliver
-the message yourself. It sets no CORS headers and has no hosted service or admin
-interface. Keep roles in your own tables, keyed on the user id this library
-returns.
+No roles, permissions, organisations, teams or profile data: keep those in your
+own tables, keyed on the user id. No identity provider (OIDC, SAML, SCIM), no
+database but PostgreSQL, no email delivery, no CORS headers and no hosted
+service.
 
 ## Core terms
 
@@ -41,26 +39,18 @@ optional username, and timestamps such as `email_verified_at` and
 `"username"` or `"username_email"`. A database CHECK constraint and the
 TypeScript type of the instance both follow the mode.
 
-**Session.** One row in `velve.session`. The browser holds a random 32-byte
-token in a cookie; the database stores only its SHA-256 hash. A session has an
-idle deadline (7 days by default) and an absolute deadline (30 days). Every
-request resolves the session with one query, so a revoked session or a disabled
-account stops working on the next request.
+**Session.** One row in `velve.session`, found by the SHA-256 of the random
+token in the cookie. It has an idle deadline (7 days by default) and an absolute
+one (30 days), and every request reads it from the database.
 
-**Actor.** A branded value that proves who is acting. Code can only get one from
-a resolved session, a redeemed one-time token or a consumed OAuth flow. Every
-repository method that touches a user's rows takes an actor, and the owner
-check is part of the SQL `WHERE` clause.
+**Actor.** A branded value that proves who is acting. See
+[the actor principle](security.md#the-actor-principle).
 
-**Hash families.** The library hashes for three reasons and keeps them apart:
-
-- Passwords: Argon2id, stored as a PHC string that is then encrypted. Legacy
-  schemes (bcrypt, scrypt, PBKDF2, Argon2i/d, Firebase scrypt) are verified,
-  never created.
-- Lookup tokens: SHA-256 of a random token, for sessions, one-time tokens,
-  pending authentications, WebAuthn challenges and OAuth state.
-- Keyed values: HMAC-SHA256 under a purpose key, for recovery codes, the
-  per-account rate counter, the account seal and the token bindings.
+**Hash families.** Passwords use Argon2id, stored as an encrypted PHC string;
+legacy schemes are only verified. Lookup tokens (sessions, one-time tokens,
+pending authentications, challenges, OAuth state) are stored as SHA-256. Keyed
+values (recovery codes, the account rate key, the seal, token bindings) are
+HMAC-SHA256 under a purpose key.
 
 **Pending authentication.** The state between a correct password and the second
 factor: a row in `velve.pending_authentication` with its own token in its own
@@ -72,16 +62,11 @@ email verification, address change, password reset or magic link. It has a
 purpose and an expiry, and a single `DELETE … RETURNING` consumes it, so it
 works once.
 
-**Security state and seal.** Each account has a row in `velve.security_state`
-holding an HMAC, the seal, over everything that lets someone in: address,
-password, TOTP, passkeys, identities, recovery codes, the disabled flag and a
-session epoch. Every change recomputes the seal, and every sign-in checks it.
-Someone who can write to the database but has no root key cannot add a way in
-without breaking the seal.
+**Security state and seal.** One HMAC per account in `velve.security_state`
+over every way into the account. See [security](security.md#the-sealed-security-state).
 
-**Key provider.** The object that hands out keys. The default,
-`rootKeyProvider`, derives eight purpose keys from one root key with
-HKDF-SHA256. Keys are versioned, so the root key can be rotated.
+**Key provider.** Hands out keys. `rootKeyProvider` derives eight versioned
+purpose keys from one root key with HKDF-SHA256.
 
 ## A password sign-in
 

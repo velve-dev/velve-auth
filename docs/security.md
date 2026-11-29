@@ -31,8 +31,6 @@ up outside the database and keep every version stored rows still use.
 - Every sign-in, second factor, password change and newly linked identity
   creates a new session row and deletes the old one in the same transaction.
 - A password change or reset ends every other session of the account.
-- Every request reads the session from the database, so revocation and disabling
-  take effect at once.
 - Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
 
 ## Origins and redirects
@@ -71,8 +69,7 @@ request body.
 - Sign-up with a taken address answers like a new sign-up and emails the owner
   a sign-in link instead. Reset and change requests answer the same for unknown
   addresses.
-- `src/core/http/error-map.ts` alone decides what a caller learns. The real
-  reason goes to your `log`.
+- The real reason of a refusal goes only to your `log`.
 
 ## The sealed security state
 
@@ -80,15 +77,12 @@ The threat is someone who can write to the `velve` schema but does not have the
 root key. Unprotected, they could add their own password, passkey or address to
 an account, or revive a revoked session.
 
-- Each account has a seal: an HMAC under the `state-mac` key over its address,
+- Each account has a seal: an HMAC under `state-mac` over its address,
   password, TOTP, passkeys, identities, recovery codes, disabled flag and
-  session epoch.
-- A legitimate change checks the seal, writes, recomputes the seal and raises
-  its version in one transaction under the account lock.
-- Sign-in, factor checks, session resolution and token redemption check the seal
-  before using anything it covers.
-- Every session, one-time token, pending authentication and WebAuthn challenge
-  carries a MAC under `token-mac` binding its hash to owner and purpose.
+  session epoch. Every change checks and recomputes it under the account lock,
+  and every sign-in, factor check, session resolution and redemption checks it.
+- Session, one-time token, pending and challenge rows carry a MAC under
+  `token-mac` that binds their hash to owner and purpose.
 - A broken seal answers like an ordinary failure and calls
   `securityState.alarm`. Only `maintenance.resealSecurityState` accepts it again.
 - An account holds at most 20 passkeys and 10 identities by default.
@@ -117,12 +111,8 @@ time and no audit log. [overview](overview.md) lists the rest.
 
 ## The ignored advisory
 
-`package.json` sets `pnpm.auditConfig.ignoreGhsas` to `GHSA-vfj7-8cjw-p6xm`, a
-high-severity stack exhaustion in `braces` through deeply nested patterns, in
-versions up to 3.0.3. `braces` reaches this repository only as a development
-dependency (`knip`, `fast-glob`, `micromatch`), and `pnpm audit --prod` finds
-nothing. No fixed version exists to upgrade to, and the patterns it expands here
-are globs the repository writes itself. `test/audit-exception.test.ts` fails if
-`braces` becomes reachable from what ships or no installed version is inside the
-advisory's range any more, so the exception ends with its reason. The setting
-ships in the published `package.json` but does nothing for a consumer.
+`package.json` ignores advisory `GHSA-vfj7-8cjw-p6xm`, a stack exhaustion in
+`braces` up to 3.0.3. `braces` is only a development dependency, no fixed
+version exists, and the patterns it expands here are the repository's own globs.
+`test/audit-exception.test.ts` fails once `braces` reaches what ships or leaves
+the advisory's range. The setting does nothing for a consumer.

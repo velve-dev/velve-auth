@@ -35,46 +35,31 @@ copy of the route table.
 
 ### `src/core`
 
-- `auth`: assembles the instance: configuration types, start checks, the
-  session and user routes, the server-method tree, reported weakenings and the
-  maintenance calls.
-- `db`: the `Driver` interface, `Actor`, branded ids, identifier checks, the
-  account row lock, the migration runner and the schema status check.
-- `db/migrations`: the core migrations as TypeScript strings.
-- `db/repositories`: the session and one-time-token repositories and a generic
-  repository for user-owned rows.
-- `factor`: the second-factor and passkey routes.
-- `factor/pending`: the state between password and second factor: its token,
-  row, attempt limit and completion into a session.
-- `factor/totp`: TOTP secrets, code checks and the guard that accepts a time
-  step only once.
-- `factor/recovery`: recovery codes, stored as HMACs and usable once.
-- `factor/webauthn`: passkey registration and authentication over
-  `@simplewebauthn/server`, with credential and challenge storage.
+- `auth`: assembles the instance: configuration, start checks, session and user
+  routes, server methods, weakenings and maintenance.
+- `db`: the `Driver` interface, `Actor`, branded ids, the account row lock, the
+  migrations and their runner, and the session and token repositories.
+- `factor`: second-factor and passkey routes, with `pending` (the state before
+  the second factor), `totp`, `recovery` and `webauthn` below it.
 - `flows`: sign-up, address verification and change, magic link, password reset
   and writing a password.
 - `http`: route declarations, validators, router, cookies, origin check,
   redirects, the pipeline, `toWebHandler`, server methods and the error map.
-- `identity`: the three identity modes, normalisation of email and username,
-  user lookup, and the rule that the last sign-in method stays.
-- `keys`: `KeyProvider`, `rootKeyProvider`, HKDF, AES-256-GCM envelopes bound
-  to their row, HMAC helpers and constant-time comparison.
-- `limit`: the token-bucket rate limiter in `velve.rate_bucket`, bucket keys,
-  client address resolution and the per-route flood counter.
-- `net`: IP address parsing and network prefixes.
-- `oauth`: providers, authorization URLs with PKCE, the flow table, code
-  exchange, ID token and userinfo claims, linking, and the one module that makes
-  outbound requests.
-- `password`: Argon2id, the legacy verifiers, PHC parsing, the length policy,
-  the KDF semaphore, the encrypted credential, rehashing and the password routes.
-- `plugin`: registration and start checks, hooks, plugin migrations and tables,
-  and plugin SQL under its own database role.
-- `security-state`: the seal's encoding, computing and verifying it, reading it
-  with its components, alarms, the optional anchor and the credential limits.
-- `session`: session tokens, issue, resolution, refresh, revocation, freshness,
-  configuration and stored metadata.
-- `token`: random bytes, secret and one-time tokens, and the token MAC that
-  binds a stored hash to its owner and purpose.
+- `identity`: the identity modes, email and username normalisation, user lookup
+  and the last-sign-in-method rule.
+- `keys`: `KeyProvider`, HKDF, bound AES-256-GCM envelopes, HMAC and
+  constant-time comparison.
+- `limit` and `net`: the token-bucket rate limiter, client addresses and
+  network prefixes.
+- `oauth`: providers, PKCE, the flow table, code exchange, claims, linking, and
+  the one module that makes outbound requests.
+- `password`: Argon2id, legacy verifiers, the length policy, the KDF semaphore,
+  the encrypted credential, rehashing and the password routes.
+- `plugin`: registration, hooks, plugin migrations and tables, and the plugin
+  database role.
+- `security-state`: the seal, its alarms, the optional anchor and the limits.
+- `session`: tokens, issue, resolution, revocation, freshness and metadata.
+- `token`: random bytes, one-time tokens and the token MAC.
 
 ## How the parts work together
 
@@ -89,12 +74,10 @@ cookies, runs the pipeline and returns JSON with the cookies to set. An internal
 error is translated in `src/core/http/error-map.ts`, the only place that decides
 what a caller learns.
 
-**Writing account data.** A transaction that writes more than one user-owned
-table first locks the account row (`FOR NO KEY UPDATE`, written only in
-`src/core/db/lock.ts`). It checks the seal, makes the change, computes the new
-seal and raises its version, all at `READ COMMITTED`. A redemption is the
-exception: it consumes its token row first, because only that row names the
-account.
+**Writing account data.** A transaction that writes several user-owned tables
+locks the account row first, checks the seal, makes the change and reseals, at
+`READ COMMITTED`. [CONTRIBUTING](../CONTRIBUTING.md#technical-constraints) gives
+the lock order.
 
 **Reading a session.** One query reads the session, user and seal rows by token
 hash and checks both deadlines, the token MAC and the session epoch.
@@ -113,17 +96,43 @@ hash and checks both deadlines, the token MAC and the session epoch.
 
 ## `migrations/`
 
-The SQL the runner executes, as plain files to read: the initial schema, the
-identity-mode constraint in three variants, the security-state table and the
-token MAC columns. A test checks each file against the TypeScript migration.
-`auth.migrate()` applies them; the files are for review.
+The SQL the runner executes, as plain files for review. A test checks each file
+against its TypeScript migration.
 
 ## `test/`
 
-About 460 test files run with Vitest against a real PostgreSQL. A file name
-starts with the area it tests (`session-`, `oauth-`, `security-state-` and so
-on). `pnpm test` runs the `unit` project and then `concurrency` (`*-race`,
-`*-concurrency`, one file at a time). `pnpm test:release` runs
-`*.release.test.ts`. `test/dex` configures the Dex provider for the OAuth
-acceptance case, and `test/__snapshots__` holds the committed copy of the
+About 450 Vitest files run against a real PostgreSQL, named by area
+(`session-`, `oauth-` and so on). `pnpm test` runs the `unit` project, then the
+`*-race` and `*-concurrency` files one at a time. `pnpm test:release` runs
+`*.release.test.ts`. `test/__snapshots__` holds the committed copy of the
 shipped type declarations.
+
+## `tools/`
+
+The static checks in the gate, each a `check-*.mjs` script:
+
+- `check:reviewable`: no tracked text file contains a NUL byte that hides it
+  from review.
+- `check:session-owner`: no SQL updates `velve.session.user_id`.
+- `check:lock-order`: every row lock is `FOR NO KEY UPDATE` on `velve.user`,
+  written in `src/core/db/lock.ts`.
+- `check:token-after-lock`: no transaction reaches `velve.one_time_token` after
+  taking the account lock.
+- `check:egress`: only `src/core/oauth/outbound.ts` makes outbound requests.
+- `check:decision-refs`: every cited `S-`, `E-` or `L-` id has a line in
+  `docs/decisions.md`.
+- `check:sql-collapse`: no `--` comment swallows the rest of a statement.
+
+`check:release-tag`, `check:release-tier`, `check:published-version` and
+`dist-tag.mjs` serve the release. `start-dex.sh` starts the OIDC provider the
+tests sign in through.
+
+## `.github/workflows`
+
+- `ci.yml`: the gate on every push and pull request, on three Node and
+  PostgreSQL pairs.
+- `nightly.yml`: the statistical tests and a dependency audit, every night.
+- `release-tier.yml`: the slow release cases on every push to `main` and nightly.
+- `release.yml`: on a version tag, the gate, both slow tiers and the tag check.
+- `publish.yml`: on a push to `main` that raises the version, the gate and the
+  release tier, then the npm publish and the tag.
