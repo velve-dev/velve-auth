@@ -20,8 +20,9 @@ magic links, OAuth sign-in and server-side sessions.
 
 - TypeScript applications on PostgreSQL that want their users in their own
   database, with no hosted authentication service in between.
-- Projects moving away from another provider. Existing password hashes are
-  verified as they are and replaced with Argon2id on the next sign-in.
+- Projects with bcrypt, scrypt, PBKDF2 or Firebase scrypt hashes. The library
+  verifies them and rehashes them to Argon2id on sign-in. There is no step yet
+  that imports them from another provider.
 - Teams that want passkeys, a second factor and sessions without building them.
 
 ## Who it's not for
@@ -70,8 +71,10 @@ export const POST = handler;
 
 ## Password hashes it verifies
 
-New passwords are always hashed with Argon2id. These families are verified, so
-imported hashes keep working until they are rehashed:
+New passwords are always hashed with Argon2id. These legacy families are
+verified and rehashed to Argon2id after a successful sign-in. There is no step
+yet that imports such hashes from another provider (see
+[Usage](./docs/usage.md#migrating-password-hashes-from-another-provider)):
 
 - Argon2 (`argon2id`, `argon2i`, `argon2d`)
 - bcrypt

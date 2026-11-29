@@ -16,8 +16,9 @@ lookup index for the identifiers you meet in code comments.
 - A second factor after the password: TOTP, a passkey or a recovery code.
 - Database sessions in a `__Host-` cookie, with an idle and an absolute deadline.
 - Email confirmation, address change, password reset and password change.
-- Verification of password hashes from other systems, upgraded to Argon2id on
-  the next sign-in.
+- Verifiers for legacy password hashes (bcrypt, scrypt, PBKDF2, Firebase
+  scrypt, older Argon2), rehashed to Argon2id on sign-in. There is no import
+  step for them yet.
 - An HTTP handler for the Web `Request`/`Response` API, a server method for
   every route, and a typed browser client built from the same route table.
 - Plugins that add routes, tables and hooks without write access to the core
