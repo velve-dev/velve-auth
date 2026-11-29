@@ -164,7 +164,7 @@ describe("the release tier has passed over the published commit before the publi
 
 /**
  * `git tag -s` needs a signing key, which a maintainer's machine may not have configured. Run after
- * the publish, its refusal leaves a published version without the tag DOCUMENTATION.md names as
+ * the publish, its refusal leaves a published version without the tag CONTRIBUTING.md names as
  * what ties it to its source, and without the registry check that follows it.
  */
 describe("the signed tag exists before the version is published", () => {

@@ -9,7 +9,7 @@ const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
  * `velve.session` with no marker passed at exit 0 (E-1609). */
 const ROW_LOCK = /\bFOR\s+(NO\s+KEY\s+UPDATE|KEY\s+SHARE|UPDATE|SHARE)\b/gi;
 
-/** CLAUDE.md §7: `FOR NO KEY UPDATE` is the one mode this library takes, because it is the strongest
+/** CONTRIBUTING.md: `FOR NO KEY UPDATE` is the one mode this library takes, because it is the strongest
  * that does not conflict with the `FOR KEY SHARE` a foreign key takes on `velve.user` for every
  * insert of a user-owned row. A stronger mode turns that implicit acquisition into an edge no reader
  * sees in the SQL, which is what one of the two reproduced deadlocks was made of (E-1601, E-1604). */
@@ -21,8 +21,8 @@ const THE_FILE_THAT_WRITES_THE_LOCK = "src/core/db/lock.ts";
 
 const SOURCE = /\.(m?[jt]sx?|c[jt]s|sql)$/;
 
-/** This scan and the step that runs it have to name the modes they refuse, the way CLAUDE.md §4
- * exempts the attribution check from its own rule. Nothing under `tools/` writes SQL. */
+/** This scan and the step that runs it name the modes they refuse, so `tools/` is not
+ * scanned. Nothing under `tools/` writes SQL. */
 const THE_CHECK_ITSELF = /^tools\//;
 
 /** Every repository builds its table name from the configured schema, so a scan cannot read which

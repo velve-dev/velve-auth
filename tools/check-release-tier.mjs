@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * the read needs no token and no credential is involved.
  *
  * Three outcomes, kept apart because a check has to tell found nothing from could not look
- * (CLAUDE.md section 5): a successful run on the commit passes with exit 0, no such run is a
+ * (CONTRIBUTING.md): a successful run on the commit passes with exit 0, no such run is a
  * finding with exit 1, and an API that could not be asked or answered something unreadable is a
  * refusal with exit 2.
  */
