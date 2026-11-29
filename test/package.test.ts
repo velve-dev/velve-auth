@@ -47,9 +47,7 @@ describe("package manifest", () => {
 		}
 	});
 
-	it("publishes the documents the readme links to", () => {
-		expect(manifest.files).toContain("README.md");
-		expect(manifest.files).toContain("DOCUMENTATION.md");
-		expect(manifest.files).toContain("CASE-STUDY.md");
+	it("publishes the build, the migrations, the readme and the licence files", () => {
+		expect(manifest.files).toStrictEqual(["dist", "migrations", "README.md", "LICENSE", "NOTICE"]);
 	});
 });
