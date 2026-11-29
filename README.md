@@ -40,7 +40,7 @@ Requires Node 20.19 or newer, PostgreSQL 14 or newer, and a PostgreSQL driver
 you supply.
 
 ```sh
-pnpm add @velve/auth
+pnpm add @velve/auth pg
 ```
 
 ## Example
