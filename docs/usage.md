@@ -54,7 +54,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 | `recoveryCodes` | 10 codes in groups of 5 | required in mode `"username"` |
 | `session` | idle `7d`, absolute `30d`, freshness `15m` | deadlines, `cookieName` (starts with `__Host-`), `cookie.sameSite` |
 | `password` | Argon2id m=19456, t=2, p=1 | parameters (only upward), `acceptLegacy`, `minimumLength`, `validate`, `concurrentHashLimit` |
-| `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts |
+| `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts; [security](security.md#rate-limits-and-enumeration-resistance) says how the account bucket is kept |
 | `trustedProxies` | none | CIDR ranges whose `X-Forwarded-For` is believed |
 | `webauthn` | off | `relyingPartyId`, `relyingPartyName`, `origins`, `userVerification` |
 | `oauth` | off | `providers`, `callbackBaseUrl`, `trustedProviders`, `storeTokens` |

@@ -103,9 +103,11 @@ describe("the recovery-code reset refuses rather than locks, and refills for the
 			[`account|${ROUTE_NAME}|`],
 		);
 
-		expect(rows).toHaveLength(1);
+		expect(rows).toHaveLength(2);
 		for (const fragment of ["rightful", "owner", "example", "@"]) {
-			expect(rows[0]?.bucket_key).not.toContain(fragment);
+			for (const row of rows) {
+				expect(row.bucket_key).not.toContain(fragment);
+			}
 		}
 	});
 });

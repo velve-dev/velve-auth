@@ -4,7 +4,7 @@ import { cookiePolicyOf, type HttpEnvironment, type LogLevel } from "./environme
 import { ConcealedError, toVisibleFailure, VelveError } from "./error-map.js";
 import { assertOriginAllowed, isSameOriginRead } from "./origin.js";
 import { type FailureScope, type ProofOfWorkGuard, proofOfWorkGuardOf } from "./proof-of-work.js";
-import type { BucketRule, RateLimitScope } from "./rate-limit.js";
+import { accountCeilingOf, type BucketRule, type RateLimitScope } from "./rate-limit.js";
 import {
 	invocationOf,
 	isReadingRoute,
@@ -134,6 +134,30 @@ async function spendProofOfWorkAfterFailures(
 	}
 }
 
+//anyone may name an account here, so the owner's address keeps a bucket no stranger draws (S-RATE-12)
+async function consumeAccountBuckets(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+	rule: BucketRule,
+	accountIdentifier: string,
+): Promise<void> {
+	if (route.caller !== "anonymous") {
+		await consumeBucket(environment, route.name, rule, { kind: "account", accountIdentifier });
+		return;
+	}
+	await consumeBucket(environment, route.name, rule, {
+		kind: "account_and_address",
+		accountIdentifier,
+		ipAddress: call.ipAddress,
+	});
+	//the ceiling is drawn only once the caller's own bucket admitted the attempt (E-3856)
+	await consumeBucket(environment, route.name, accountCeilingOf(rule), {
+		kind: "account",
+		accountIdentifier,
+	});
+}
+
 //the account key is the normalised identifier, formed before the user is resolved (E-116)
 function createAccountBucket(
 	route: RouteMetadata,
@@ -150,10 +174,7 @@ function createAccountBucket(
 			}
 			const rule = route.rateLimit.perAccount;
 			if (rule !== "none") {
-				await consumeBucket(environment, route.name, rule, {
-					kind: "account",
-					accountIdentifier: normalisedIdentifier,
-				});
+				await consumeAccountBuckets(route, call, environment, rule, normalisedIdentifier);
 			}
 		},
 		wasConsumed: () => consumedFor !== null,

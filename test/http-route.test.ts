@@ -169,6 +169,7 @@ describe("server method", () => {
 		expect(rateLimitRequests.map((request) => request.routeName)).toEqual([
 			"test.signIn",
 			"test.signIn",
+			"test.signIn",
 		]);
 	});
 

@@ -24,9 +24,24 @@ export interface RateLimitRule {
 	readonly perAccount: BucketRule | "none";
 }
 
+//an account across every address may spend what twenty addresses may (E-3856)
+const ACCOUNT_CEILING_IN_ADDRESSES = 20;
+
+export function accountCeilingOf(rule: BucketRule): BucketRule {
+	return {
+		capacity: rule.capacity * ACCOUNT_CEILING_IN_ADDRESSES,
+		refillPerSecond: rule.refillPerSecond * ACCOUNT_CEILING_IN_ADDRESSES,
+	};
+}
+
 export type RateLimitScope =
 	| { readonly kind: "ip_address"; readonly ipAddress: string | null }
-	| { readonly kind: "account"; readonly accountIdentifier: string };
+	| { readonly kind: "account"; readonly accountIdentifier: string }
+	| {
+			readonly kind: "account_and_address";
+			readonly accountIdentifier: string;
+			readonly ipAddress: string | null;
+	  };
 
 export interface RateLimitRequest {
 	readonly routeName: string;

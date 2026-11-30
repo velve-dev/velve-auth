@@ -233,6 +233,11 @@ describe("web handler", () => {
 
 		expect(rateLimitRequests.map((request) => request.scope)).toEqual([
 			{ kind: "ip_address", ipAddress: "192.0.2.1" },
+			{
+				kind: "account_and_address",
+				accountIdentifier: "someone@example.com",
+				ipAddress: "192.0.2.1",
+			},
 			{ kind: "account", accountIdentifier: "someone@example.com" },
 		]);
 	});

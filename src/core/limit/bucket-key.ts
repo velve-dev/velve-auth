@@ -13,10 +13,14 @@ const FIELD_SEPARATOR = "|";
 
 const utf8 = new TextEncoder();
 
-export function addressBucketKey(routeName: string, ipAddress: string | null): string {
+function addressNetworkOf(ipAddress: string | null): string {
 	const network =
 		ipAddress === null ? null : ipAddressNetwork(ipAddress, RATE_LIMIT_PREFIX_LENGTHS);
-	return ["ip", routeName, network ?? ADDRESS_UNRESOLVED].join(FIELD_SEPARATOR);
+	return network ?? ADDRESS_UNRESOLVED;
+}
+
+export function addressBucketKey(routeName: string, ipAddress: string | null): string {
+	return ["ip", routeName, addressNetworkOf(ipAddress)].join(FIELD_SEPARATOR);
 }
 
 //an account identifier must never reach the rate bucket table in the clear (S-RATE-7)
@@ -28,6 +32,19 @@ export async function accountBucketKey(
 	const pepper = await keys.current("token-pepper");
 	const digest = await crypto.subtle.sign("HMAC", pepper.key, utf8.encode(normalisedIdentifier));
 	return ["account", routeName, encodeBase64Url(new Uint8Array(digest))].join(FIELD_SEPARATOR);
+}
+
+//a stranger who names an account counts in a bucket of their own address and never in the owner's (S-RATE-12)
+export async function accountAndAddressBucketKey(
+	keys: KeyProvider,
+	routeName: string,
+	normalisedIdentifier: string,
+	ipAddress: string | null,
+): Promise<string> {
+	return [
+		await accountBucketKey(keys, routeName, normalisedIdentifier),
+		addressNetworkOf(ipAddress),
+	].join(FIELD_SEPARATOR);
 }
 
 //a failure counter lives beside the rate buckets under a key no rate bucket can carry (E-3667)

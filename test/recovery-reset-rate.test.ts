@@ -124,7 +124,7 @@ describe("the recovery-code reset counts one account however it is spelled (S-RA
 				"rate_limited",
 			]);
 			expect(outcomes.map((outcome) => outcome.derived)).toEqual([1, 1, 0]);
-			expect((await accountBucketsOfRoute()) - bucketsBefore).toBe(1);
+			expect((await accountBucketsOfRoute()) - bucketsBefore).toBe(2);
 		},
 	);
 });

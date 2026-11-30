@@ -125,13 +125,15 @@ describe("T-RATE-7 — the account counter refuses, and never delays or locks (S
 
 		const keys = (await readBuckets(open.connection, open.schema)).map((row) => row.bucket_key);
 
-		expect(keys).toHaveLength(1);
+		expect(keys).toHaveLength(2);
 		for (const fragment of ["owner", "Owner", "example", "Example", "@"]) {
-			expect(keys[0]).not.toContain(fragment);
+			for (const key of keys) {
+				expect(key).not.toContain(fragment);
+			}
 		}
 	});
 
-	it("counts a normalised identifier on one bucket however it was typed", async () => {
+	it("counts a normalised identifier on the same buckets however it was typed", async () => {
 		const open = await openAccountHarness();
 
 		for (const identifier of ["owner@example.com", "OWNER@EXAMPLE.COM", "  owner@example.com  "]) {
@@ -139,9 +141,11 @@ describe("T-RATE-7 — the account counter refuses, and never delays or locks (S
 		}
 
 		const keys = (await readBuckets(open.connection, open.schema)).map((row) => row.bucket_key);
-		expect(keys).toHaveLength(1);
+		expect(keys).toHaveLength(2);
 	});
 });
+
+const CEILING = ACCOUNT.capacity * 20;
 
 async function openAddressedHarness(): Promise<Harness> {
 	harness = await openLimitHarness({
@@ -160,6 +164,32 @@ async function attemptFrom(open: Harness, address: string, password = "wrong-hor
 	request.headers.set("x-test-client", address);
 	return open.handle(request);
 }
+
+describe("the account counter keeps each address apart and still bounds the account", () => {
+	it("admits the owner's address after another address was refused on the same account", async () => {
+		const open = await openAddressedHarness();
+		for (let attempt = 0; attempt < ACCOUNT.capacity + 10; attempt += 1) {
+			await attemptFrom(open, "198.51.100.7");
+		}
+
+		expect((await attemptFrom(open, "198.51.100.7")).status).toBe(429);
+		const owner = await attemptFrom(open, "203.0.113.5", "correct-horse");
+		expect(await owner.json()).toEqual({ signedIn: true });
+	});
+
+	it("admits no more than the account ceiling across many addresses", async () => {
+		const open = await openAddressedHarness();
+		let admitted = 0;
+		for (let network = 0; network < CEILING / ACCOUNT.capacity + 10; network += 1) {
+			for (let attempt = 0; attempt < ACCOUNT.capacity; attempt += 1) {
+				const answer = await attemptFrom(open, `2001:db8:${network.toString(16)}::1`);
+				admitted += answer.status === 200 ? 1 : 0;
+			}
+		}
+
+		expect(admitted).toBe(CEILING);
+	}, 60_000);
+});
 
 describe("a refused attempt takes no token", () => {
 	it("lets the next token arrive on time however many attempts were refused", async () => {

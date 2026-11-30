@@ -7,7 +7,7 @@ import type {
 	RateLimitRequest,
 } from "../http/rate-limit.js";
 import type { KeyProvider } from "../keys/provider.js";
-import { accountBucketKey, addressBucketKey } from "./bucket-key.js";
+import { accountAndAddressBucketKey, accountBucketKey, addressBucketKey } from "./bucket-key.js";
 import { createRouteFloodCounter, type RouteFloodWatch } from "./route-flood.js";
 import { createTokenBucketStore } from "./token-bucket-store.js";
 
@@ -60,10 +60,19 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 	const floodCounter = watch === undefined ? null : createRouteFloodCounter(watch);
 
 	async function bucketKeyFor(request: RateLimitRequest): Promise<string> {
-		if (request.scope.kind === "ip_address") {
-			return addressBucketKey(request.routeName, request.scope.ipAddress);
+		const { scope } = request;
+		if (scope.kind === "ip_address") {
+			return addressBucketKey(request.routeName, scope.ipAddress);
 		}
-		return accountBucketKey(options.keys, request.routeName, request.scope.accountIdentifier);
+		if (scope.kind === "account_and_address") {
+			return accountAndAddressBucketKey(
+				options.keys,
+				request.routeName,
+				scope.accountIdentifier,
+				scope.ipAddress,
+			);
+		}
+		return accountBucketKey(options.keys, request.routeName, scope.accountIdentifier);
 	}
 
 	return {

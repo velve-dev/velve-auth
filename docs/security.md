@@ -58,6 +58,11 @@ request body.
 - Each route has a token bucket per client address (IPv6 per `/64`) and, where
   an account is named, per account. The account key is an HMAC of the normalised
   identifier, so known and unknown names count alike.
+- On a route anyone may call (sign-in, sign-up, reset and magic-link requests,
+  recovery-code reset, passkey recovery), the account bucket is kept per account
+  and client address, so a stranger who names an account spends their own
+  tokens and not the owner's. Across all addresses the account has a ceiling of
+  twenty such buckets: 100 attempts, then one every 15 seconds, by default.
 - A refused request takes no token.
 - `toWebHandler` refuses to start without `connectionAddress`. A request it
   gives no address for shares one bucket per route with every other such
@@ -98,26 +103,22 @@ older state that was valid at the time.
 ## What the library does not do
 
 No deliberate account lockout, no minimum response time and no audit log.
-[overview](overview.md) lists the rest. The per-account rate limit can still
-act as a lockout; see the first known limitation below.
+[overview](overview.md) lists the rest. The per-account ceiling can still act
+as a lockout; see the first known limitation below.
 
 ## Known limitations
 
-Both are planned to change in 3.0.0; see the [roadmap](../ROADMAP.md).
+The second is planned to change in 3.0.0; see the [roadmap](../ROADMAP.md).
 
 ### Password sign-in can be blocked for one account
 
-`POST /sign-in/password` spends a token from the per-account bucket before it
-looks anything up. That bucket is keyed on the normalised email address or
-username alone, not on the client address. By default it holds 5 tokens and
-refills one every 300 seconds.
-
-Anyone who knows an account's email address or username can empty the bucket
-with five attempts, from any number of addresses, and keep it empty with one
-more attempt every five minutes. Meanwhile the owner's own password sign-ins
-answer `rate_limited`, even with the correct password. In effect it is a soft
-lockout that an attacker controls. Other routes count in buckets of their own,
-so a passkey, a magic link or an OAuth provider, where enabled, still signs the
+Each address has its own account bucket on `POST /sign-in/password`, so one
+address cannot block the owner. The account's ceiling across all addresses
+still can be emptied: by default someone who sends from twenty or more
+networks (IPv4 addresses or IPv6 `/64`s) at one attempt every five minutes each
+keeps it empty, and the owner's password sign-ins then answer `rate_limited`,
+even with the correct password. Other routes count in buckets of their own, so
+a passkey, a magic link or an OAuth provider, where enabled, still signs the
 owner in.
 
 ### Microsoft sign-in accepts every tenant

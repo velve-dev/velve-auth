@@ -152,7 +152,9 @@ describe("the rate limiter lies in front of plugin code (S-CSRF-6)", () => {
 	it("counts the direct server call against the same bucket", async () => {
 		reached.length = 0;
 
-		await expect(serverMethodOf("demo.scarce")({ origin: TEST_ORIGIN, ipAddress: "192.0.2.1" })).rejects.toMatchObject({
+		await expect(
+			serverMethodOf("demo.scarce")({ origin: TEST_ORIGIN, ipAddress: "192.0.2.1" }),
+		).rejects.toMatchObject({
 			code: "rate_limited",
 		});
 

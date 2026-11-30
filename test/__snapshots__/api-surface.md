@@ -1876,6 +1876,10 @@ type RateLimitScope = {
 } | {
   readonly accountIdentifier: string;
   readonly kind: "account";
+} | {
+  readonly accountIdentifier: string;
+  readonly ipAddress: string | null;
+  readonly kind: "account_and_address";
 };
 interface RateLimitRequest {
   readonly routeName: string;
