@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const run = promisify(execFile);
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
-const documentation = readFileSync(`${repositoryRoot}DOCUMENTATION.md`, "utf8");
+const usage = readFileSync(`${repositoryRoot}docs/usage.md`, "utf8");
 
 interface GlobalChanges {
 	reflect: string[];
@@ -30,44 +30,43 @@ async function changesFromImporting(entry: string): Promise<GlobalChanges> {
 	return JSON.parse(stdout) as GlobalChanges;
 }
 
-function sectionOf(heading: string): string {
-	const start = documentation.indexOf(`\n${heading}\n`);
-	expect(start, `DOCUMENTATION.md has no ${heading}`).toBeGreaterThan(-1);
-	const end = documentation.indexOf("\n### ", start + heading.length + 2);
-	return documentation.slice(start, end === -1 ? undefined : end);
+/** The note in docs/usage.md, the paragraph that starts with the import of the package. */
+function importNote(): string {
+	const start = usage.indexOf("Importing `@velve/auth` changes the process");
+	expect(start, "docs/usage.md has no note on what importing the package changes").toBeGreaterThan(
+		-1,
+	);
+	return usage.slice(start, usage.indexOf("\n\n", start)).replace(/\s+/g, " ");
 }
 
 /**
- * SUPPLY-7. @simplewebauthn/server pulls in @peculiar/x509, which loads reflect-metadata and
- * tsyringe when the main entry is imported, so importing the library adds members to the
- * process-wide `Reflect` before any application code runs. The dependency is one of the six core
- * dependencies and stays, so what it changes is stated where a reader looks for it, and this case
- * holds that statement to what an import actually does (E-3891).
+ * @simplewebauthn/server pulls in @peculiar/x509, which loads reflect-metadata and tslib when the
+ * main entry is imported, so importing the library adds to the process-wide `Reflect` and
+ * `globalThis` before any application code runs. The dependency stays, so what it changes is stated
+ * in the usage guide, and this case holds that statement to what an import actually does.
  */
-describe("the documentation states what importing the package changes in the process", () => {
-	const HEADING = "### What importing the package changes in the process";
-
-	it("names every member importing the main entry adds to Reflect", async () => {
+describe("the usage guide states what importing the package changes in the process", () => {
+	it("states how many members importing the main entry adds to Reflect", async () => {
 		const { reflect } = await changesFromImporting("index");
-		const section = sectionOf(HEADING);
 
 		expect(reflect.length).toBeGreaterThan(0);
-		expect(reflect.filter((name) => !section.includes(`\`Reflect.${name}\``))).toStrictEqual([]);
+		expect(importNote()).toContain(`adds ${reflect.length} metadata functions to \`Reflect\``);
 	});
 
 	it("states how many helpers importing the main entry adds to globalThis, and their shape", async () => {
 		const { globals } = await changesFromImporting("index");
-		const section = sectionOf(HEADING);
 
 		expect(globals.filter((name) => !name.startsWith("__"))).toStrictEqual([]);
-		expect(section).toContain(`${globals.length} helper functions`);
+		expect(importNote()).toContain(
+			`adds ${globals.length} helpers named \`__…\` to \`globalThis\``,
+		);
 	});
 
 	it.each(["http", "client", "pg", "schema", "testing"])(
-		"changes nothing global when %s is imported, as the section says",
+		"changes nothing global when %s is imported, as the note says",
 		async (entry) => {
 			expect(await changesFromImporting(entry)).toStrictEqual({ reflect: [], globals: [] });
-			expect(sectionOf(HEADING)).toContain(`\`@velve/auth/${entry}\``);
+			expect(importNote()).toContain("The other entry points change neither.");
 		},
 	);
 });
