@@ -98,7 +98,7 @@ audited. [Security](./docs/security.md) describes what it protects against and
 its known limitations, [CHANGELOG.md](./CHANGELOG.md) what changed, and
 [ROADMAP.md](./ROADMAP.md) what comes next.
 
-- Current version: 2.0.1.
+- Current version: 2.0.2.
 - The documented API follows semver. Nothing in it changes shape without a new major version.
 
 Velve itself is not a company yet. It is research and development for now, and

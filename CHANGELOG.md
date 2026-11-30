@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-11-30
+
 Documentation only. No change to the code, the schema or the configuration.
 
 ### Changed
@@ -107,7 +109,8 @@ downgrade.
 First stable release. The prereleases `1.0.0-next.1` and `1.0.0-next.2`
 (2026-09-11) came before it.
 
-[Unreleased]: https://github.com/velve-dev/velve-auth/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/velve-dev/velve-auth/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/velve-dev/velve-auth/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/velve-dev/velve-auth/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/velve-dev/velve-auth/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/velve-dev/velve-auth/compare/v1.0.0...v1.1.0

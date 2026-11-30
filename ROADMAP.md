@@ -28,9 +28,6 @@ installation from starting or change how it answers.
 
 ## Release housekeeping
 
-- Publish 2.0.2 with the documentation and packaging fixes. The 2.0.1 tarball
-  on npm also contains `DOCUMENTATION.md` and `CASE-STUDY.md`; the current
-  `files` list in `package.json` already leaves them out.
 - Deprecate the 1.x versions on npm and point to 2.x, since 2.0.0 was a
   security release.
 - Remove the `next` dist-tag, which still points at `1.0.0-next.2`.
