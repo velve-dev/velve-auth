@@ -17,9 +17,10 @@ magic links, OAuth sign-in and server-side sessions.
 
 - TypeScript applications on PostgreSQL that want their users in their own
   database, with no hosted authentication service in between.
-- Projects with bcrypt, scrypt, PBKDF2 or Firebase scrypt hashes. The library
-  verifies them and rehashes them to Argon2id on sign-in. There is no step yet
-  that imports them from another provider.
+- New projects, or projects starting their user table fresh. Moving existing
+  users in from another provider is not supported yet: the library can verify
+  bcrypt, scrypt, PBKDF2 and Firebase scrypt hashes, but there is no import
+  step, and a hash written into the database by hand does not verify.
 - Teams that want passkeys, a second factor and sessions without building them.
 
 ## Who it's not for
