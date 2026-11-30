@@ -64,7 +64,14 @@ Never commit a key, token or password, and never read or print `.env` files. Add
 
 ## Publishing a version
 
-Maintainers only. A push to `main` that raises the version publishes it through `.github/workflows/publish.yml`. This is the manual fallback, run from a clean checkout of `origin/main` with an npm login. The first block checks and tags, the second publishes.
+Maintainers only. A push to `main` that raises the version publishes it through `.github/workflows/publish.yml`. npm trusts that file by name, so two settings outside the repository keep a branch from publishing, and both must stay set:
+
+- GitHub, Settings → Environments: the environment `npm-publish`, with deployment branches limited to `main` alone and no secrets.
+- npmjs.com, the package's Trusted Publisher entry (`velve-dev` / `velve-auth` / `publish.yml`): Environment name `npm-publish`; and under Publishing access, "Require two-factor authentication and disallow tokens".
+
+After a stable release that follows a prerelease, remove the dist-tag left behind with `npm dist-tag rm @velve/auth next`; the check after the publish warns about it.
+
+What follows is the manual fallback, run from a clean checkout of `origin/main` with an npm login. The first block checks and tags, the second publishes.
 
 ```sh
 unset READY \

@@ -135,4 +135,6 @@ tests sign in through.
 - `release-tier.yml`: the slow release cases on every push to `main` and nightly.
 - `release.yml`: on a version tag, the gate, both slow tiers and the tag check.
 - `publish.yml`: on a push to `main` that raises the version, the gate and the
-  release tier, then the npm publish and the tag.
+  release tier, which pack the tarball; then a job in the `npm-publish`
+  environment that holds only the OIDC token publishes that tarball, and a job
+  that holds only `contents: write` and runs no action writes the tag.

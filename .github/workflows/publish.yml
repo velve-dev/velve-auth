@@ -6,7 +6,7 @@ name: Publish
 # credential is stored anywhere. The filename is part of the registration on npmjs.com, so renaming
 # this file stops publishing and nothing in this repository can see that. The registration also
 # names the deployment environment npm-publish, which the repository restricts to main, so a run of
-# this file on any other ref is refused a token npm accepts (E-3885).
+# this file on any other ref is refused a token npm accepts.
 on:
   push:
     branches: [main]
@@ -106,7 +106,7 @@ jobs:
       - run: pnpm gate
       - run: pnpm test:release
       # The tarball is packed here, from the tree the gate and the release tier just ran over, and
-      # handed to the publish job as it is; that job installs, builds and packs nothing (E-3887).
+      # handed to the publish job as it is; that job installs, builds and packs nothing.
       - run: mkdir -p "$RUNNER_TEMP/package"
       - run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/package"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -119,23 +119,21 @@ jobs:
   # The environment is what npm and GitHub hold the publish to: npm accepts the token only from a
   # job in npm-publish, and GitHub lets only main deploy to it. The ref condition says the same thing
   # in this file, where a reviewer reads it, and is not what enforces it, because a branch can edit
-  # this file and not those settings (E-3885).
+  # this file and not those settings.
   publish:
     needs: [decide, verify]
     if: github.ref == 'refs/heads/main' && needs.decide.outputs.published == 'false'
     runs-on: ubuntu-latest
     environment: npm-publish
-    # The OIDC token is what npm trusts in place of a credential, and the tag push is the write to
-    # contents. No other job holds either (E-3540).
+    # The OIDC token is what npm trusts in place of a credential, and no other job holds it (E-3540).
+    # This job can write nothing to the repository.
     permissions:
       id-token: write
-      contents: write
     env:
       VERSION: ${{ needs.decide.outputs.version }}
       DIST_TAG: ${{ needs.decide.outputs.dist_tag }}
     # Every step here can mint the token npm accepts, so no step runs code from a dependency: the
-    # tarball arrives from the verify job, the checkout keeps no credential, and the one step that
-    # pushes is the only one handed the repository token (E-3887).
+    # tarball arrives from the verify job and nothing is installed or built.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -143,31 +141,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
-      # Trusted publishing needs npm 11.5.1 or newer, and nothing here pins the npm the Node image
-      # bundles, so the publish runs an npm installed by its exact version (E-3543).
-      - run: npm install --global npm@11.20.0
-      - run: npm --version
+      # Trusted publishing needs npm 11.5.1 or newer. Every Node 26 release bundles one, and this
+      # step refuses the publish if the Node in .node-version ever brings an older npm.
+      - name: Require an npm that supports trusted publishing
+        run: node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(Number(a * 1e6 + b * 1e3 + c < 11005001))' "$(npm --version)"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package
           path: ${{ runner.temp }}/package
-      # The tag is cut before the publish, where a refusal still costs nothing, and pushed after it,
-      # so a tag on the remote always names a version that is on the registry (E-2765, E-3543).
-      - name: Cut the annotated tag
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag --annotate "v$VERSION" --message "v$VERSION"
       - run: npm publish "$RUNNER_TEMP/package/velve-auth-$VERSION.tgz" --ignore-scripts --provenance --access public --tag "$DIST_TAG"
-      # The repository token reaches git through the environment of this one command, as the header
-      # actions/checkout would otherwise have left in .git/config for every later step (E-3887).
-      - name: Push the tag
-        env:
-          REPOSITORY_TOKEN: ${{ github.token }}
-        run: |
-          BASIC=$(printf 'x-access-token:%s' "$REPOSITORY_TOKEN" | base64 --wrap=0)
-          echo "::add-mask::$BASIC"
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $BASIC" git push origin "refs/tags/v$VERSION"
       # npm was still processing 2.0.0 when the check's default of 180 s ran out, so the check
       # after a publish waits fifteen minutes before it calls the version absent (E-3574). It is the
       # script check:published-version names, run by node so that no pnpm is installed here.
@@ -175,3 +157,22 @@ jobs:
         env:
           VELVE_REGISTRY_DEADLINE_MS: "900000"
         run: node tools/check-published-version.mjs "$DIST_TAG"
+
+  # The tag is written after the publish, so a tag on the remote always names a version that is on
+  # the registry. This job alone can write to the repository, it holds no OIDC token, and it runs no
+  # action, so the write token reaches only the two API calls that create the annotated tag.
+  tag:
+    needs: [decide, publish]
+    if: github.ref == 'refs/heads/main' && needs.decide.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.decide.outputs.version }}
+    steps:
+      - name: Tag the published commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG_OBJECT=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="v$VERSION" -f message="v$VERSION" -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$TAG_OBJECT"

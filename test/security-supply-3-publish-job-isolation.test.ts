@@ -77,14 +77,14 @@ describe("the job that can publish runs no dependency code", () => {
 		expect(publishJob).not.toMatch(/^\s+cache:/m);
 	});
 
-	/** The repository token is named once in the job, in the environment of the step that pushes the
-	 * tag, so no other step of the job is handed it. */
-	it("hands the repository token to the tag push and to no other step", () => {
-		const steps = publishJob.split(/\n(?= {6}- )/);
-		const holding = steps.filter((step) => /github\.token|GITHUB_TOKEN|secrets\./.test(step));
+	/** The job that can publish is handed no repository token at all; the tag is written by a job of
+	 * its own that runs no action, so the write token reaches only the API calls that make the tag. */
+	it("hands the repository token only to the tag job, which runs no action", () => {
+		const tagJob = jobRegion(publish, "tag");
 
-		expect(holding).toHaveLength(1);
-		expect(holding[0]).toContain('git push origin "refs/tags/v$VERSION"');
+		expect(publishJob).not.toMatch(/github\.token|GITHUB_TOKEN|secrets\./);
+		expect(tagJob).toMatch(/github\.token/);
+		expect(tagJob).not.toMatch(/^\s+(?:- )?uses:/m);
 	});
 });
 
