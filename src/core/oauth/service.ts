@@ -16,6 +16,7 @@ import { type OAuthResponseDelivery, oauthStateCookieFor } from "../http/cookies
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RedirectPath } from "../http/redirect.js";
 import { identityColumns } from "../identity/columns.js";
+import { normaliseEmail } from "../identity/normalise.js";
 import { removeSignInMethod } from "../identity/sign-in-methods.js";
 import {
 	decryptBound,
@@ -321,11 +322,24 @@ export function createOAuthService(input: {
 		};
 	}
 
+	//an address another account holds is linked only from that account's session and nothing is asked first (S-LINK-2)
+	async function refuseAnAddressAnotherAccountHolds(
+		users: ReturnType<typeof createUserRepository>,
+		address: string | null,
+	): Promise<void> {
+		const normalised = address === null ? null : normaliseEmail(address);
+		if (normalised?.accepted === true && (await users.findUserByEmail(normalised.value)) !== null) {
+			throw new VelveError("identity_link_required");
+		}
+	}
+
 	async function createAccountFor(
 		transaction: Driver,
 		provider: ResolvedProvider,
 		account: ProviderAccount,
 	): Promise<User> {
+		const users = createUserRepository({ driver: transaction, schema });
+		await refuseAnAddressAnotherAccountHolds(users, account.email);
 		//the application names the username a provider cannot, and nothing is invented (E-1900)
 		const contributed = await services.oauth?.identifiersForNewAccount?.({
 			provider: provider.id,
@@ -340,14 +354,6 @@ export function createOAuthService(input: {
 			throw new VelveError(
 				columns.rejection.identifier === "email" ? "oauth_provider_error" : "oauth_flow_invalid",
 			);
-		}
-		const users = createUserRepository({ driver: transaction, schema });
-		//an address another account holds is linked only from that account's session (S-LINK-2)
-		if (
-			columns.value.email !== null &&
-			(await users.findUserByEmail(columns.value.email)) !== null
-		) {
-			throw new VelveError("identity_link_required");
 		}
 		//a hook must see the uncommitted account and not ask the pool for a connection (E-2797)
 		const hooks = hooksOnTheTransaction(services.pluginRuntime.hooks, transaction);
