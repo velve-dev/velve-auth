@@ -43,6 +43,9 @@ you supply.
 pnpm add @velve/auth pg
 ```
 
+Add the optional peer dependency `hash-wasm` (`^4.12.0`) for faster Argon2
+with identical results: `pnpm add hash-wasm`.
+
 ## Example
 
 ```ts
