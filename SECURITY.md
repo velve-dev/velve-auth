@@ -15,8 +15,18 @@ Please include:
 - steps or code that reproduce the problem, and
 - what an attacker can do with it.
 
-You will get an answer as soon as possible. There is no fixed response time.
+You will get a first response within 7 days. It confirms that the report
+arrived and says what happens next.
 
 ## Supported versions
 
 Only the latest major version receives security fixes.
+
+| Version | Supported |
+|---|---|
+| 2.x | Yes |
+| 1.x | No |
+
+2.0.0 was a security release, and every 1.x installation should upgrade. See
+[CHANGELOG.md](./CHANGELOG.md#200---2026-10-11) for what it fixed and how to
+migrate.
