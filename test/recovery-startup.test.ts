@@ -34,7 +34,7 @@ describe("T-DEFAULT-4: identity username without recovery codes is a start error
 		}
 	});
 
-	it("carries a machine-readable code (CLAUDE.md section 3)", () => {
+	it("carries a machine-readable code (CONTRIBUTING.md, code style)", () => {
 		expect(new RecoveryCodesRequiredError("username").code).toBe("recovery_codes_required");
 	});
 

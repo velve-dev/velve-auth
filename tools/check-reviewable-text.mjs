@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /** A NUL byte makes git classify a file as binary: `git grep -I` skips it and a diff
- * shows only "Bin", so the file escapes both halves of the attribution scan and human
+ * shows only "Bin", so the file escapes text searches and human
  * review at once. CI refuses it; running the same check here means an author finds out
  * while writing rather than at the merge gate. */
 const NOT_TEXT = /^assets\//;
@@ -28,7 +28,7 @@ const offenders = trackedTextFiles().filter((path) =>
 );
 
 if (offenders.length > 0) {
-	console.error("A NUL byte hides a file from review and from the attribution scan.");
+	console.error("A NUL byte hides a file from review and from text searches.");
 	for (const path of offenders) console.error(`  ${path} — write it as \\u0000 instead`);
 	process.exit(1);
 }

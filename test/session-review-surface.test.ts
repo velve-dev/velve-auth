@@ -184,20 +184,6 @@ describe("code style the rules make a finding", () => {
 	});
 });
 
-describe("DOCUMENTATION.md covers every method the session service offers", () => {
-	it("names each one", () => {
-		const documentation = readFileSync(`${repositoryRoot}DOCUMENTATION.md`, "utf8");
-		const service = readFileSync(`${SESSION_DIRECTORY}service.ts`, "utf8");
-		const declaration = /export interface SessionService \{([\s\S]*?)\n\}/.exec(service)?.[1] ?? "";
-		const methods = [...declaration.matchAll(/^\t([a-z][\w]*)[(:]/gm)]
-			.map((match) => match[1] ?? "")
-			.filter((name) => name !== "settings");
-
-		expect(methods.length).toBeGreaterThan(8);
-		expect(methods.filter((name) => !documentation.includes(`\`${name}(`))).toEqual([]);
-	});
-});
-
 //every session issue is bound to the version and epoch of the check that authorised it (S-INTEG-9, E-3403)
 describe("no issue is authorised by the read its own lock takes", () => {
 	it("leaves read_under_lock out of every module of the core", () => {

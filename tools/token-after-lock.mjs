@@ -6,7 +6,7 @@ import { withoutComments } from "./source-text.mjs";
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /**
- * CLAUDE.md §7: `velve.one_time_token` is ordered **before** `velve.user` everywhere. Four redeem
+ * CONTRIBUTING.md: `velve.one_time_token` is ordered **before** `velve.user` everywhere. Four redeem
  * flows consume a token row to learn which account they act for, so they cannot lock the account
  * first; what keeps that safe is that no transaction takes the account row and *then* touches the
  * token table. E-1616 found that invariant held by a reading and by nothing else — the cycle it
