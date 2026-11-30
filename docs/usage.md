@@ -72,15 +72,22 @@ An option set weaker than its default is reported at start and listed in
 ```ts
 import { toWebHandler } from "@velve/auth/http";
 
-const handler = toWebHandler(auth, { basePath: "/api/auth" });
+const handler = toWebHandler(auth, {
+  basePath: "/api/auth",
+  connectionAddress: (request) => clientAddressOf(request), // the socket address your runtime reports
+});
 export const GET = handler;
 export const POST = handler;
 ```
 
 It takes a Web `Request` and returns a `Response`, and serves every route your
-configuration enables, such as `POST /sign-in/password` or `GET /session`. Pass
-`connectionAddress` when your runtime knows the client address, so per-address
-limits work.
+configuration enables, such as `POST /sign-in/password` or `GET /session`.
+
+`connectionAddress` returns the address the connection came from, which a Web
+`Request` does not carry, so your runtime or adapter has to supply it. Pass it,
+so per-address limits work: without it, every request shares one bucket per
+route. Behind a proxy it returns the proxy's address, and `trustedProxies` then
+decides whether `X-Forwarded-For` is read.
 
 ## Who is signed in
 
