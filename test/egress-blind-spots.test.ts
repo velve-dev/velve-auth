@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { egressIn, scanEgress } from "../tools/egress.mjs";
 
 /**
- * Security review, area http: `pnpm check:egress` is the only thing that holds README's promise
+ * `pnpm check:egress` is the only thing that holds README's promise
  * that nothing outside the provider seam reaches the network. Each planted line below sends a
  * request from an ordinary core module with no literal URL beside it, and the check must name it.
  * A `node:`-prefixed import is refused under src/core by test/keys-static-scan.test.ts; the bare

@@ -45,7 +45,7 @@ async function auditOfEveryDependencyKind(): Promise<AuditReport> {
  * new advisory against the build tools that run in the publish job would land in an already red job.
  *
  * It is a case of the release tier and not of `pnpm test`: the advisory database changes without
- * this repository changing, which E-1841 keeps out of the blocking gate, and the release tier is
+ * this repository changing, which should not turn the blocking gate red, and the release tier is
  * what runs over the commit before it is published.
  */
 describe("the lock file resolves no dependency with an open advisory", () => {

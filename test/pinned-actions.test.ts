@@ -41,7 +41,7 @@ describe("every action a workflow runs is pinned to a commit", () => {
 
 	/** GitHub's own actions are pinned as well: their tags move like anyone else's, and the publish
 	 * job runs them. The trailing comment names the release the hash was resolved from, so a reader
-	 * and an update tool can tell which one is pinned (E-3886). */
+	 * and an update tool can tell which one is pinned. */
 	it("pins every action in every workflow, GitHub's own included, and names the release beside it", () => {
 		const unpinned = readdirSync(workflowDirectory).flatMap((name) =>
 			[...readFileSync(`${workflowDirectory}/${name}`, "utf8").matchAll(/^\s+(?:- )?uses: (.+)$/gm)]

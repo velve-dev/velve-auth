@@ -88,8 +88,8 @@ describe("the job that can publish runs no dependency code", () => {
 	});
 });
 
-/** Every checkout in every workflow drops its credential: no job but the publish pushes, and that
- * one pushes with a token handed to the single step that needs it (E-3887). */
+/** Every checkout in every workflow drops its credential: no job pushes with git, and the tag is
+ * written through the GitHub API by a job that checks nothing out. */
 describe("no checkout keeps its token for later steps", () => {
 	const workflows = readdirSync(`${repositoryRoot}.github/workflows`);
 

@@ -85,7 +85,7 @@ describe("latest naming any prerelease is the finding, not latest naming this on
 	});
 
 	/** The registry this case first held left `next` on 1.0.0-next.2 below a stable `latest`, which
-	 * is the state E-3890 refuses; a `next` ahead of `latest` keeps what the case is about. */
+	 * is the state the check warns about; a `next` ahead of `latest` keeps what the case is about. */
 	it("passes a stable release that takes latest", async () => {
 		const url = await registryWhere("1.0.0", { next: "1.1.0-next.1", latest: "1.0.0" });
 

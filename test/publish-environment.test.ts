@@ -31,7 +31,7 @@ describe("the publish job can only run for the reviewed branch", () => {
 	});
 
 	/** The name is the one the npm registration and the repository's protection rule both carry, and
-	 * docs/working-method.md tells the maintainer to set both under it (E-3885). */
+	 * CONTRIBUTING.md tells the maintainer to set both under it. */
 	it("names npm-publish, and states the main-only rule in the file a reviewer reads", () => {
 		const region = jobRegion(publish, "publish").replace(/^\s*#.*$/gm, "");
 
