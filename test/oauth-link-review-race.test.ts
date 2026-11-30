@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { VelveAuthConfig } from "../src/core/auth/config.js";
 import type { Driver } from "../src/core/db/driver.js";
+import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth } from "../src/index.js";
 import { TEST_ORIGIN, testKeyProvider } from "./auth-fixtures.js";
@@ -95,8 +96,18 @@ function callbackFor(started: Started): Request {
 	);
 }
 
+function sessionCookieOf(answer: Response): string | undefined {
+	return answer.headers
+		.getSetCookie()
+		.find(
+			(header) =>
+				header.startsWith(`${DEFAULT_COOKIE_NAMES.session}=`) &&
+				!header.startsWith(`${DEFAULT_COOKIE_NAMES.session}=;`),
+		);
+}
+
 describe("two sign-ups through one new provider identity at the same time", () => {
-	it("does not tell the losing callback to link an identity that is already linked", async () => {
+	it("signs the losing callback in as a sign-in without a race does", async () => {
 		const winnerFlow = await startFlow(first);
 		const loserFlow = await startFlow(second);
 		const pidOfSecond = await backendPidOf(secondConnection);
@@ -113,7 +124,7 @@ describe("two sign-ups through one new provider identity at the same time", () =
 
 		expect(won.status).toBe(302);
 		expect(withoutARace.status).toBe(302);
-		const body = (await lost.json()) as { error?: { code?: string } };
-		expect(body.error?.code).not.toBe("identity_link_required");
+		expect(lost.status).toBe(withoutARace.status);
+		expect(sessionCookieOf(lost)).toBeDefined();
 	});
 });
