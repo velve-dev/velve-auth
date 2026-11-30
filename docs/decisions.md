@@ -774,3 +774,4 @@ that states the rule.
 - **E-3857** — A refused draw takes no token: it stores the refilled level less one, which the next draw adds back.
 - **E-3858** — `toWebHandler` refuses to start without a `connectionAddress` function and has no option for a shared bucket; a request it gives no readable address for counts in the shared bucket, and the first is logged.
 - **E-3860** — A port, or the brackets around an IPv6 address, is removed before an address is read, and the handler logs once that it saw one.
+- **E-3861** — A server call to a route with an account bucket refuses with `ip_address_required` unless its `ipAddress` reads as an IP address.

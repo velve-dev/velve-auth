@@ -416,6 +416,7 @@ describe("a check is spent once (S-FIX-8)", () => {
 		const pendingToken = await redeemHeldBack(account.email);
 		interception.act = async () => {
 			await auth.factor.recovery.generate({
+				ipAddress: "192.0.2.1",
 				sessionToken: account.sessionToken,
 				origin: TEST_ORIGIN,
 			});
@@ -501,6 +502,7 @@ describe("plugins at the completion (3.11)", () => {
 		fired.length = 0;
 
 		const held = await auth.password.redeemReset({
+			ipAddress: "192.0.2.1",
 			token,
 			newPassword: REPLACEMENT,
 			origin: TEST_ORIGIN,
@@ -510,6 +512,7 @@ describe("plugins at the completion (3.11)", () => {
 			throw new Error(`the reset answered ${held.status}`);
 		}
 		const completed = await auth.factor.totp.verify({
+			ipAddress: "192.0.2.1",
 			code: codeAt(secret),
 			pendingToken: held.pendingToken,
 			origin: TEST_ORIGIN,

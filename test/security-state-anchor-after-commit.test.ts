@@ -118,6 +118,7 @@ describe("a reset redeemed inside the redemption's own transaction", () => {
 		const mounted = mount();
 		const email = `${randomBytes(6).toString("hex")}@example.com`;
 		const signedUp = await mounted.auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -144,6 +145,7 @@ describe("a reset redeemed inside the redemption's own transaction", () => {
 		const mounted = mount();
 		const email = `${randomBytes(6).toString("hex")}@example.com`;
 		const signedUp = await mounted.auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -159,7 +161,12 @@ describe("a reset redeemed inside the redemption's own transaction", () => {
 		let status: string;
 		try {
 			status = (
-				await mounted.auth.signIn.password({ email, password: PASSWORD, origin: TEST_ORIGIN })
+				await mounted.auth.signIn.password({
+					ipAddress: "192.0.2.1",
+					email,
+					password: PASSWORD,
+					origin: TEST_ORIGIN,
+				})
 			).status;
 		} catch (error) {
 			status = (error as { code?: string }).code ?? "thrown";
@@ -269,6 +276,7 @@ describe("the anchor's place on a consuming path: after the consumption, before 
 		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 		const email = `${randomBytes(6).toString("hex")}@example.com`;
 		const signedUp = await auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,

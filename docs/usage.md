@@ -131,12 +131,18 @@ token. The sign-in field is `emailOrUsername` in mode `"username_email"` and
 
 Every route is also a method on the instance, taking the same input plus
 `origin` (required), `sessionToken`, `pendingToken`, `ipAddress` and
-`userAgent`. Origin check and rate limits run as over HTTP; pass `ipAddress`,
-or every call shares one bucket per route. The result carries `sessionToken`,
-and setting the cookie is then up to you.
+`userAgent`. Origin check and rate limits run as over HTTP. A route with an
+account bucket needs `ipAddress`, the client's IP address, and refuses without
+it (`ip_address_required`). The result carries `sessionToken`, and setting the
+cookie is then up to you.
 
 ```ts
-await auth.signIn.password({ email, password, origin: request.headers.get("Origin") });
+await auth.signIn.password({
+  email,
+  password,
+  origin: request.headers.get("Origin"),
+  ipAddress: clientAddressOf(request), // your helper, as for connectionAddress
+});
 ```
 
 `auth.user.findById`, `findByEmail`, `findByUsername`, `disable`, `enable` and

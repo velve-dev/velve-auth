@@ -73,9 +73,9 @@ describe("ordering — S-CSRF-1, 3.11 last bullet", () => {
 		const signIn = createServerMethod(signInRoute, environment);
 
 		for (const origin of [FOREIGN_ORIGIN, null, "https://evil.com", "app.example.com"]) {
-			await expect(signIn({ identifier: "someone@example.com", origin })).rejects.toThrow(
-				new VelveError("origin_not_allowed"),
-			);
+			await expect(
+				signIn({ ipAddress: "192.0.2.1", identifier: "someone@example.com", origin }),
+			).rejects.toThrow(new VelveError("origin_not_allowed"));
 		}
 		expect(rateLimitRequests).toEqual([]);
 	});
@@ -213,18 +213,22 @@ describe("server method surface", () => {
 		const method = createServerMethod(observedRoute, environment);
 
 		await expect(
-			method({ value: "x", origin: ALLOWED_ORIGIN, sessionToken: "abc" }),
+			method({ ipAddress: "192.0.2.1", value: "x", origin: ALLOWED_ORIGIN, sessionToken: "abc" }),
 		).resolves.toEqual({ echoed: "x" });
-		await expect(method({ value: "x", origin: ALLOWED_ORIGIN })).rejects.toThrow();
+		await expect(
+			method({ ipAddress: "192.0.2.1", value: "x", origin: ALLOWED_ORIGIN }),
+		).rejects.toThrow();
 	});
 
 	it("gives the caller a mapped VelveError and never a raw internal reason", async () => {
 		const { environment } = createHarness();
 		const method = createServerMethod(observedRoute, environment);
 
-		const cause = await method({ value: "x", origin: ALLOWED_ORIGIN }).catch(
-			(failure: unknown) => failure,
-		);
+		const cause = await method({
+			ipAddress: "192.0.2.1",
+			value: "x",
+			origin: ALLOWED_ORIGIN,
+		}).catch((failure: unknown) => failure);
 
 		expect(cause).toBeInstanceOf(VelveError);
 		expect((cause as VelveError).code).toBe("session_required");
@@ -235,7 +239,9 @@ describe("server method surface", () => {
 		const { environment, logs } = createHarness();
 		const method = createServerMethod(observedRoute, environment);
 
-		await method({ value: "x", origin: ALLOWED_ORIGIN }).catch(() => undefined);
+		await method({ ipAddress: "192.0.2.1", value: "x", origin: ALLOWED_ORIGIN }).catch(
+			() => undefined,
+		);
 
 		expect(logs.map((entry) => entry.fields)).toEqual([
 			{ route: "test.observed", reason: "cookie_absent" },

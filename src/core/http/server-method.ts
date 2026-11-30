@@ -1,6 +1,8 @@
+import { withoutPort } from "../limit/client-address.js";
+import { canonicalIpAddress } from "../net/ip-address.js";
 import { writtenSolution } from "../pow/work.js";
 import type { HttpEnvironment } from "./environment.js";
-import type { VelveErrorCode } from "./error-map.js";
+import { VelveError, type VelveErrorCode } from "./error-map.js";
 import { runRoute, toLoggedFailure } from "./pipeline.js";
 import type { AnyRoute, Route, RouteMetadata, RunnableRoute, ServerCallFields } from "./route.js";
 
@@ -33,6 +35,19 @@ function declaresInputField(route: RouteMetadata, field: string): boolean {
 	return Array.isArray(input?.fields) && input.fields.includes(field);
 }
 
+//an account bucket keyed on a shared address would let one caller refuse every other (E-3861)
+function clientAddressOf(
+	route: RouteMetadata,
+	ipAddress: string | null | undefined,
+): string | null {
+	const address = typeof ipAddress === "string" ? withoutPort(ipAddress) : null;
+	const readable = address !== null && canonicalIpAddress(address) !== null;
+	if (route.rateLimit.perAccount !== "none" && !readable) {
+		throw new VelveError("ip_address_required");
+	}
+	return address;
+}
+
 async function callRoute<Output>(
 	route: RunnableRoute<Output>,
 	environment: HttpEnvironment,
@@ -49,13 +64,14 @@ async function callRoute<Output>(
 	} = input;
 	const { proofOfWork, routeInput } = splitProofOfWork(route, callInput, environment);
 	try {
+		const clientAddress = clientAddressOf(route, ipAddress);
 		const outcome = await runRoute(
 			route,
 			{
 				origin,
 				//a server call is never a same-origin read and always compares its origin (E-2390)
 				fetchSite: null,
-				ipAddress: ipAddress ?? null,
+				ipAddress: clientAddress,
 				userAgent: userAgent ?? null,
 				proofOfWork: presentedSolution(proofOfWork),
 				readCallerTokens: () => ({

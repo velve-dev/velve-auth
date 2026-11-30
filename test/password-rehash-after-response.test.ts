@@ -154,6 +154,7 @@ describe("S-TIM-5 — the rehash starts only once the sign-in has been answered"
 		const account = await accountBehindTheKeyRing();
 
 		const result = await auth.signIn.password({
+			ipAddress: "192.0.2.1",
 			email: account.email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
