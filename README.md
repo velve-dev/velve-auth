@@ -92,9 +92,20 @@ yet that imports such hashes from another provider (see
 
 ## Status
 
+Velve Auth is young and has few users so far. It has not been independently
+audited. [Security](./docs/security.md) describes what it protects against and
+its known limitations, and [CHANGELOG.md](./CHANGELOG.md) what changed.
+
 - Current version: 2.0.1.
 - The documented API follows semver. Nothing in it changes shape without a new major version.
-- This is a young project with few users so far. See [CHANGELOG.md](./CHANGELOG.md).
+
+Velve itself is not a company yet. It is research and development for now, and
+the launch comes later.
+
+Support and feedback help a lot at this stage. Open an
+[issue](https://github.com/velve-dev/velve-auth/issues) or write to
+[hello@velve.dev](mailto:hello@velve.dev). We are also always looking for people
+who want to work on Velve for the long term, so if that is you, get in touch.
 
 ## Documentation
 
