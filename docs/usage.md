@@ -205,14 +205,23 @@ returns `authorizationUrl`; send the browser there. The provider calls back to
 `callbackBaseUrl/google`, and the handler signs the user in and redirects to
 `redirectPath`, which must be a path on your site.
 
+A generic OIDC provider (one with a `jwksUri`) needs `issuer`, the value from its
+discovery document; without it the start fails with `oauth_provider_issuer_missing`.
+For `microsoft` the ID token's `iss` must be the issuer its own `tid` names.
+
 A signed-in user manages linked providers with `client.identity.list`,
 `client.identity.link.start({ provider, redirectPath })` and
 `client.identity.unlink({ identityId })`, with a fresh session. A link takes the
 same round trip as a sign-in, adds the identity to the current account and
 replaces the session. An identity linked anywhere already answers
-`identity_already_linked`. A sign-in joins an existing account automatically
-only for a provider in `trustedProviders` that reports the address verified,
-when the local address is confirmed.
+`identity_already_linked`.
+
+A sign-in never joins an existing account. When a new provider identity reports
+an address an account already has, the callback answers `identity_link_required`
+(409) and writes nothing; show "sign in to your account and link this provider
+there", and the person links it with `identity.link.start` from a signed-in
+session. `trustedProviders` only decides whether a verified address counts as
+confirmed for an account the sign-in creates.
 
 An account always keeps one way in: a password, a passkey or a linked identity.
 Removing the last one answers `last_sign_in_method`. A confirmed address and
