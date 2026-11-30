@@ -80,7 +80,7 @@ describe("a stranger who names an account cannot block its owner", () => {
 
 	it("counts an account that exists and one that does not alike from one address", async () => {
 		const attempt = (email: string) => () =>
-			from("198.51.100.20", "/sign-in/password", { email, password: "wrong-password-1" });
+			from("100.64.0.20", "/sign-in/password", { email, password: "wrong-password-1" });
 
 		const known = await statusesOf(ACCOUNT_CAPACITY + 1, attempt(OWNER));
 		const unknown = await statusesOf(ACCOUNT_CAPACITY + 1, attempt("nobody@example.com"));

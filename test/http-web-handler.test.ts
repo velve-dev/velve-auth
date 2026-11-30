@@ -238,7 +238,6 @@ describe("web handler", () => {
 				accountIdentifier: "someone@example.com",
 				ipAddress: "192.0.2.1",
 			},
-			{ kind: "account", accountIdentifier: "someone@example.com" },
 		]);
 	});
 

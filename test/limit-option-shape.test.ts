@@ -23,6 +23,7 @@ const REVIEWED_MEMBERS: Readonly<Record<string, string>> = {
 	driver: "the database the one statement runs on",
 	ceiling: "the count a failure counter stops at, so it is forgotten within a bounded time",
 	draw: "take one token and report the level that is left",
+	giveBack: "return one token a draw took, never above the capacity",
 	failures: "the decayed count a failure counter read returns",
 	highestOf:
 		"the most failures any counter of one sign-in holds, which decides whether a proof is asked",

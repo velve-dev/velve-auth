@@ -14,8 +14,14 @@ interface TokenBucketDraw {
 	readonly observedAt: Date;
 }
 
+interface TokenBucketReturn {
+	readonly bucketKey: string;
+	readonly capacity: number;
+}
+
 interface TokenBucketStore {
 	draw(input: TokenBucketDraw): Promise<number>;
+	giveBack(input: TokenBucketReturn): Promise<void>;
 }
 
 export class RateBucketUnwritten extends Error {
@@ -51,6 +57,11 @@ SET tokens = LEAST($2, GREATEST(0, ${storedLevel}
     expires_at = $5::timestamptz + make_interval(secs => $3::double precision)
 RETURNING tokens`;
 
+	const giveBackStatement = `UPDATE ${table}
+/* no owner predicate: S-RATE-7 — a rate bucket is keyed by a digest and has no owner column */
+SET tokens = LEAST($2, ${storedLevel} + 1)
+WHERE bucket_key = $1`;
+
 	return {
 		async draw(input) {
 			const [row] = await options.driver.query<{ tokens: unknown }>(drawStatement, [
@@ -64,6 +75,10 @@ RETURNING tokens`;
 				throw new RateBucketUnwritten();
 			}
 			return tokensOf(row.tokens);
+		},
+
+		async giveBack(input) {
+			await options.driver.query(giveBackStatement, [input.bucketKey, input.capacity]);
 		},
 	};
 }

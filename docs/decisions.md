@@ -57,7 +57,7 @@ that states the rule.
 - **S-RATE-6** — A counter advances in one `INSERT … ON CONFLICT … DO UPDATE … RETURNING` statement.
 - **S-RATE-7** — The account counter key is `HMAC(token-pepper, normalised identifier)`, not the account id.
 - **S-RATE-8** — The per-route counter only raises the alarm and refuses no request.
-- **S-RATE-12** — On a route anyone may call, the account bucket is keyed on the account and the client address, so a stranger who names an account cannot spend its owner's tokens.
+- **S-RATE-12** — On a route anyone may call, the account bucket is keyed on the account and the client network (IPv4 `/24`, IPv6 `/48`), so a stranger who names an account cannot spend its owner's tokens.
 - **S-COOKIE-1** — The session cookie has the configured `__Host-` name and carries `HttpOnly`, `Secure`, `SameSite=Lax` by default and `Path=/`.
 - **S-COOKIE-2** — No option turns off `HttpOnly` or `Secure` or adds a `Domain` to the session cookie.
 - **S-COOKIE-3** — The pending cookie `__Host-velve_pending` lives 5 minutes and has the session cookie's attributes.
@@ -770,6 +770,6 @@ that states the rule.
 - **E-3572** — Every job that runs the unit tests checks out the whole history.
 - **E-3574** — The registry check after a publish waits up to fifteen minutes.
 - **E-3600** — A rehash of the verified password keeps the components version.
-- **E-3856** — Beside the account-and-address bucket, an anonymous route keeps a ceiling per account of twenty times the account bucket, drawn only after the caller's own bucket admitted the attempt.
+- **E-3856** — Beside the account-and-network bucket, an anonymous route keeps a ceiling per account of twenty times the account bucket, drawn only after the caller's own bucket admitted the attempt, and a request the ceiling refuses gives the caller's token back.
 - **E-3857** — A refused draw takes no token: it stores the refilled level less one, which the next draw adds back.
 - **E-3858** — `toWebHandler` refuses to start without a `connectionAddress` function and has no option for a shared bucket; a request it gives no address for counts in the shared bucket, and the first is logged.

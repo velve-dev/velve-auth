@@ -60,10 +60,13 @@ request body.
   identifier, so known and unknown names count alike.
 - On a route anyone may call (sign-in, sign-up, reset and magic-link requests,
   recovery-code reset, passkey recovery), the account bucket is kept per account
-  and client address, so a stranger who names an account spends their own
-  tokens and not the owner's. Across all addresses the account has a ceiling of
-  twenty such buckets: 100 attempts, then one every 15 seconds, by default.
-- A refused request takes no token.
+  and client network (IPv4 `/24`, IPv6 `/48`), so a stranger who names an
+  account spends their own tokens and not the owner's. Across all networks the
+  account has a ceiling of twenty such buckets: 100 attempts, then one every 15
+  seconds, by default.
+- A refused request takes no token, from either bucket.
+- With `rateLimit.proofOfWork` configured, a sign-in after repeated failures
+  for the account or the address also asks for a solved proof of work.
 - `toWebHandler` refuses to start without `connectionAddress`. A request it
   gives no address for shares one bucket per route with every other such
   request.
@@ -112,14 +115,16 @@ The second is planned to change in 3.0.0; see the [roadmap](../ROADMAP.md).
 
 ### Password sign-in can be blocked for one account
 
-Each address has its own account bucket on `POST /sign-in/password`, so one
-address cannot block the owner. The account's ceiling across all addresses
-still can be emptied: by default someone who sends from twenty or more
-networks (IPv4 addresses or IPv6 `/64`s) at one attempt every five minutes each
-keeps it empty, and the owner's password sign-ins then answer `rate_limited`,
-even with the correct password. Other routes count in buckets of their own, so
-a passkey, a magic link or an OAuth provider, where enabled, still signs the
-owner in.
+Each network has its own account bucket on `POST /sign-in/password`, so one
+network cannot block the owner. Two ways remain. Someone in the owner's own
+`/24` or `/48`, such as a shared office or carrier NAT, shares the owner's
+bucket. And the account's ceiling across all networks can be emptied: by
+default someone who controls twenty or more `/24`s or `/48`s and sends one
+attempt every five minutes from each keeps it empty, and the owner's password
+sign-ins then answer `rate_limited`, even with the correct password. A proof of
+work, where configured, makes each of those attempts cost the sender. Other
+routes count in buckets of their own, so a passkey, a magic link or an OAuth
+provider, where enabled, still signs the owner in.
 
 ### Microsoft sign-in accepts every tenant
 

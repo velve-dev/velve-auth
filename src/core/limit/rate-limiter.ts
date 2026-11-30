@@ -5,6 +5,7 @@ import type {
 	RateLimitDecision,
 	RateLimiter,
 	RateLimitRequest,
+	RateLimitScope,
 } from "../http/rate-limit.js";
 import type { KeyProvider } from "../keys/provider.js";
 import { accountAndAddressBucketKey, accountBucketKey, addressBucketKey } from "./bucket-key.js";
@@ -54,25 +55,72 @@ function decisionFor(tokens: number, rule: BucketRule): RateLimitDecision {
 	return retryAfterSeconds === null ? { allowed: false } : { allowed: false, retryAfterSeconds };
 }
 
+//an account across every address may spend what twenty address networks may (E-3856)
+const ACCOUNT_CEILING_IN_NETWORKS = 20;
+
+function accountCeilingOf(rule: BucketRule): BucketRule {
+	return {
+		capacity: rule.capacity * ACCOUNT_CEILING_IN_NETWORKS,
+		refillPerSecond: rule.refillPerSecond * ACCOUNT_CEILING_IN_NETWORKS,
+	};
+}
+
 export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 	const store = createTokenBucketStore({ driver: options.driver, schema: options.schema });
 	const watch = options.config?.routeFlood;
 	const floodCounter = watch === undefined ? null : createRouteFloodCounter(watch);
 
-	async function bucketKeyFor(request: RateLimitRequest): Promise<string> {
-		const { scope } = request;
-		if (scope.kind === "ip_address") {
-			return addressBucketKey(request.routeName, scope.ipAddress);
+	async function bucketKeyFor(routeName: string, scope: RateLimitScope): Promise<string> {
+		switch (scope.kind) {
+			case "ip_address":
+				return addressBucketKey(routeName, scope.ipAddress);
+			case "account_and_address":
+				return accountAndAddressBucketKey(
+					options.keys,
+					routeName,
+					scope.accountIdentifier,
+					scope.ipAddress,
+				);
+			case "account":
+				return accountBucketKey(options.keys, routeName, scope.accountIdentifier);
 		}
-		if (scope.kind === "account_and_address") {
-			return accountAndAddressBucketKey(
-				options.keys,
-				request.routeName,
-				scope.accountIdentifier,
-				scope.ipAddress,
-			);
+	}
+
+	async function draw(
+		bucketKey: string,
+		rule: BucketRule,
+		observedAt: Date,
+	): Promise<RateLimitDecision> {
+		const tokens = await store.draw({
+			bucketKey,
+			capacity: rule.capacity,
+			refillPerSecond: rule.refillPerSecond,
+			lifetimeInSeconds: bucketLifetimeInSeconds(rule),
+			observedAt,
+		});
+		return decisionFor(tokens, rule);
+	}
+
+	//a request the ceiling refuses gives the caller's own token back, so a refusal takes none (E-3856)
+	async function drawOwnThenCeiling(
+		request: RateLimitRequest,
+		accountIdentifier: string,
+		observedAt: Date,
+	): Promise<RateLimitDecision> {
+		const ownKey = await bucketKeyFor(request.routeName, request.scope);
+		const own = await draw(ownKey, request.rule, observedAt);
+		if (!own.allowed) {
+			return own;
 		}
-		return accountBucketKey(options.keys, request.routeName, scope.accountIdentifier);
+		const ceilingKey = await bucketKeyFor(request.routeName, {
+			kind: "account",
+			accountIdentifier,
+		});
+		const ceiling = await draw(ceilingKey, accountCeilingOf(request.rule), observedAt);
+		if (!ceiling.allowed) {
+			await store.giveBack({ bucketKey: ownKey, capacity: request.rule.capacity });
+		}
+		return ceiling;
 	}
 
 	return {
@@ -81,15 +129,10 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 			if (request.scope.kind === "ip_address") {
 				floodCounter?.observe(request.routeName, observedAt);
 			}
-
-			const tokens = await store.draw({
-				bucketKey: await bucketKeyFor(request),
-				capacity: request.rule.capacity,
-				refillPerSecond: request.rule.refillPerSecond,
-				lifetimeInSeconds: bucketLifetimeInSeconds(request.rule),
-				observedAt,
-			});
-			return decisionFor(tokens, request.rule);
+			if (request.scope.kind === "account_and_address") {
+				return drawOwnThenCeiling(request, request.scope.accountIdentifier, observedAt);
+			}
+			return draw(await bucketKeyFor(request.routeName, request.scope), request.rule, observedAt);
 		},
 	};
 }
