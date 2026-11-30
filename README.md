@@ -6,11 +6,8 @@ Authentication for TypeScript and PostgreSQL that answers one question: who is s
 
 [![CI](https://github.com/velve-dev/velve-auth/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/velve-dev/velve-auth/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/@velve/auth)](https://www.npmjs.com/package/@velve/auth)
-[![npm downloads](https://img.shields.io/npm/dm/@velve/auth)](https://www.npmjs.com/package/@velve/auth)
 [![licence](https://img.shields.io/npm/l/@velve/auth)](./LICENSE)
 [![node](https://img.shields.io/node/v/@velve/auth)](./package.json)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
-[![npm provenance](https://img.shields.io/badge/npm-provenance-0b7285)](https://www.npmjs.com/package/@velve/auth#provenance)
 
 The library runs in your application's process and keeps your users in your own
 PostgreSQL database. It covers passwords, passkeys, TOTP, recovery codes,
