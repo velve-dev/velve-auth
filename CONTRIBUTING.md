@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping with Velve Auth. These rules apply to people and to coding agents alike. A change that breaks them is not merged.
+Thanks for helping with Velve Auth. A change that breaks these rules is not merged.
 
 ## Setup
 

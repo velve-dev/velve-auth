@@ -6,11 +6,8 @@ Authentication for TypeScript and PostgreSQL that answers one question: who is s
 
 [![CI](https://github.com/velve-dev/velve-auth/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/velve-dev/velve-auth/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/@velve/auth)](https://www.npmjs.com/package/@velve/auth)
-[![npm downloads](https://img.shields.io/npm/dm/@velve/auth)](https://www.npmjs.com/package/@velve/auth)
 [![licence](https://img.shields.io/npm/l/@velve/auth)](./LICENSE)
 [![node](https://img.shields.io/node/v/@velve/auth)](./package.json)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
-[![npm provenance](https://img.shields.io/badge/npm-provenance-0b7285)](https://www.npmjs.com/package/@velve/auth#provenance)
 
 The library runs in your application's process and keeps your users in your own
 PostgreSQL database. It covers passwords, passkeys, TOTP, recovery codes,
@@ -20,9 +17,10 @@ magic links, OAuth sign-in and server-side sessions.
 
 - TypeScript applications on PostgreSQL that want their users in their own
   database, with no hosted authentication service in between.
-- Projects with bcrypt, scrypt, PBKDF2 or Firebase scrypt hashes. The library
-  verifies them and rehashes them to Argon2id on sign-in. There is no step yet
-  that imports them from another provider.
+- New projects, or projects starting their user table fresh. Moving existing
+  users in from another provider is not supported yet: the library can verify
+  bcrypt, scrypt, PBKDF2 and Firebase scrypt hashes, but there is no import
+  step, and a hash written into the database by hand does not verify.
 - Teams that want passkeys, a second factor and sessions without building them.
 
 ## Who it's not for
@@ -42,6 +40,9 @@ you supply.
 ```sh
 pnpm add @velve/auth pg
 ```
+
+Add the optional peer dependency `hash-wasm` (`^4.12.0`) for faster Argon2
+with identical results: `pnpm add hash-wasm`.
 
 ## Example
 
@@ -63,11 +64,19 @@ const auth = createVelveAuth({
 
 await auth.migrate();
 
-const handler = toWebHandler(auth, { basePath: "/api/auth" });
+const handler = toWebHandler(auth, {
+  basePath: "/api/auth",
+  connectionAddress: (request) => clientAddressOf(request), // your helper: the socket address your runtime reports
+});
 
 export const GET = handler;
 export const POST = handler;
 ```
+
+Pass `connectionAddress` so each client gets its own rate-limit bucket. Without
+it, every request shares one bucket per route, and one busy client can get every
+other client rate-limited on that route. `clientAddressOf` stands for your own
+code. Behind a proxy, list the proxy in `trustedProxies`.
 
 ## Password hashes it verifies
 
@@ -84,13 +93,26 @@ yet that imports such hashes from another provider (see
 
 ## Status
 
-- Current version: 2.0.1.
+Velve Auth is young and has few users so far. It has not been independently
+audited. [Security](./docs/security.md) describes what it protects against and
+its known limitations, [CHANGELOG.md](./CHANGELOG.md) what changed, and
+[ROADMAP.md](./ROADMAP.md) what comes next.
+
+- Current version: 2.0.2.
 - The documented API follows semver. Nothing in it changes shape without a new major version.
-- This is a young project with few users so far. See [CHANGELOG.md](./CHANGELOG.md).
+
+Velve itself is not a company yet. It is research and development for now, and
+the launch comes later.
+
+Support and feedback help a lot at this stage. Open an
+[issue](https://github.com/velve-dev/velve-auth/issues) or write to
+[hello@velve.dev](mailto:hello@velve.dev). We are also always looking for people
+who want to work on Velve for the long term, so if that is you, get in touch.
 
 ## Documentation
 
-The four guides take about 30 minutes to read.
+Four guides, about 20 minutes to read together, plus the decision log that
+explains the ids in code comments:
 
 - [Overview](./docs/overview.md)
 - [Architecture](./docs/architecture.md)
