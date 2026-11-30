@@ -1882,6 +1882,7 @@ type RateLimitScope = {
   readonly kind: "account_and_address";
 } | {
   readonly address: string;
+  readonly ipAddress: string | null;
   readonly kind: "mail_recipient";
 };
 interface RateLimitRequest {

@@ -7,9 +7,11 @@ import { normalisedAnswer, postTo } from "./flows-fixtures.js";
 
 const KNOWN = "inbox@example.com";
 const UNKNOWN = "nobody@example.com";
-const MAILS_PER_RECIPIENT = 5;
-const REQUESTS = 12;
+const MAILS_PER_NETWORK = 5;
+const MAILS_PER_RECIPIENT = MAILS_PER_NETWORK * 4;
+const REQUESTS = MAILS_PER_RECIPIENT + 5;
 const MAILING_ROUTES = ["/password/request-reset", "/sign-in/magic-link/request"] as const;
+const PASSWORD = "correct-horse-battery-staple";
 
 const clock = createTestClock();
 let mounted: MountedAuth;
@@ -21,11 +23,7 @@ beforeAll(async () => {
 		connectionAddress: (request) => request.headers.get("x-test-client"),
 	});
 	const created = await handler(
-		postTo(
-			"/sign-up",
-			{ email: KNOWN, password: "correct-horse-battery-staple" },
-			{ "x-test-client": "203.0.113.5" },
-		),
+		postTo("/sign-up", { email: KNOWN, password: PASSWORD }, { "x-test-client": "203.0.113.5" }),
 	);
 	expect(created.status).toBe(200);
 	clock.advanceBy(24 * 3600 * 1000);
@@ -54,7 +52,7 @@ function mailsTo(email: string): number {
 }
 
 describe("one inbox gets a bounded number of mails however many networks name it", () => {
-	it("mails a known and an unknown address alike, and answers every request the same", async () => {
+	it("mails a known and an unknown address alike up to the ceiling, and answers every request the same", async () => {
 		const known = await requestMailsFor(KNOWN);
 		const unknown = await requestMailsFor(UNKNOWN);
 
@@ -64,13 +62,42 @@ describe("one inbox gets a bounded number of mails however many networks name it
 		expect(known[0]?.startsWith("204")).toBe(true);
 	});
 
-	it("mails again once the recipient's bucket has refilled", async () => {
-		clock.advanceBy(300 * 1000);
+	it("mails again once the recipient's ceiling has refilled", async () => {
+		clock.advanceBy(75 * 1000);
 
 		await handler(
 			postTo("/password/request-reset", { email: KNOWN }, { "x-test-client": "100.64.1.1" }),
 		);
 
 		expect(mailsTo(KNOWN)).toBe(MAILS_PER_RECIPIENT + 1);
+	});
+});
+
+describe("one network gets a bounded number of mails to one inbox", () => {
+	it("holds back the confirmation of a new account and the notice to an owner alike", async () => {
+		clock.advanceBy(24 * 3600 * 1000);
+		const network = "198.18.7";
+		for (const email of [KNOWN, "fresh@example.com"]) {
+			for (let request = 0; request < MAILS_PER_NETWORK; request += 1) {
+				await handler(
+					postTo("/password/request-reset", { email }, { "x-test-client": `${network}.1` }),
+				);
+			}
+		}
+		mounted.email.clear();
+
+		const taken = await handler(
+			postTo("/sign-up", { email: KNOWN, password: PASSWORD }, { "x-test-client": `${network}.2` }),
+		);
+		const free = await handler(
+			postTo(
+				"/sign-up",
+				{ email: "fresh@example.com", password: PASSWORD },
+				{ "x-test-client": `${network}.2` },
+			),
+		);
+
+		expect([taken.status, free.status]).toEqual([200, 200]);
+		expect(mounted.email.count).toBe(0);
 	});
 });

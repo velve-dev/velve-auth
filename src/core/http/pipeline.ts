@@ -241,6 +241,7 @@ function warnOnUnconsumedAccountBucket(
 //one inbox takes a bounded number of mails however many networks name it, counted like an account (E-3859)
 async function admitsMailTo(
 	route: RouteMetadata,
+	call: RouteCall,
 	environment: HttpEnvironment,
 	normalisedAddress: string,
 ): Promise<boolean> {
@@ -251,7 +252,7 @@ async function admitsMailTo(
 	const decision = await environment.rateLimiter.consume({
 		routeName: route.name,
 		rule,
-		scope: { kind: "mail_recipient", address: normalisedAddress },
+		scope: { kind: "mail_recipient", address: normalisedAddress, ipAddress: call.ipAddress },
 	});
 	return decision.allowed;
 }
@@ -288,7 +289,7 @@ async function createRequestContext(
 		cookies,
 		plugin: environment.pluginContextOf(route),
 		enforceAccountRateLimit: accountBucket.consume,
-		admitsMailTo: (normalisedAddress) => admitsMailTo(route, environment, normalisedAddress),
+		admitsMailTo: (normalisedAddress) => admitsMailTo(route, call, environment, normalisedAddress),
 	};
 	deferredByContext.set(context, deferred);
 	return context;

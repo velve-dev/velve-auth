@@ -57,12 +57,24 @@ export async function accountAndAddressBucketKey(
 	].join(FIELD_SEPARATOR);
 }
 
-//one recipient's bucket is shared by every route that mails the address a caller names (E-3859)
-export async function mailRecipientBucketKey(
+//one recipient's ceiling is shared by every route that mails the address a caller names (E-3859)
+export async function mailCeilingBucketKey(
 	keys: KeyProvider,
 	normalisedAddress: string,
 ): Promise<string> {
 	return ["mail", await identifierDigest(keys, normalisedAddress)].join(FIELD_SEPARATOR);
+}
+
+//a stranger who names an inbox spends the bucket of their own network and never the owner's (E-3859)
+export async function mailRecipientBucketKey(
+	keys: KeyProvider,
+	normalisedAddress: string,
+	ipAddress: string | null,
+): Promise<string> {
+	return [
+		await mailCeilingBucketKey(keys, normalisedAddress),
+		addressNetworkOf(ipAddress, ACCOUNT_NETWORK_PREFIX_LENGTHS),
+	].join(FIELD_SEPARATOR);
 }
 
 //a failure counter lives beside the rate buckets under a key no rate bucket can carry (E-3667)

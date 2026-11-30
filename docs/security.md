@@ -66,9 +66,11 @@ request body.
   seconds, by default.
 - A refused request takes no token, from either bucket.
 - Every route that mails an address the caller names (reset, magic link,
-  passkey recovery, sign-up of a taken address) shares one bucket per
-  recipient, of the account bucket's size. A request it refuses sends nothing
-  and answers exactly like one it admits.
+  passkey recovery, sign-up) shares one mail bucket per recipient and client
+  network, of the account bucket's size, under a ceiling per recipient of four
+  such buckets: 20 mails, then one every 75 seconds, by default. A request it
+  refuses sends nothing and answers exactly like one it admits; sign-up then
+  sends neither the confirmation nor the notice to an existing owner.
 - With `rateLimit.proofOfWork` configured, a sign-in after repeated failures
   for the account or the address also asks for a solved proof of work.
 - `toWebHandler` refuses to start without `connectionAddress`, and a server
@@ -130,8 +132,15 @@ default someone who controls twenty or more `/24`s or `/48`s and sends one
 attempt every five minutes from each keeps it empty, and the owner's password
 sign-ins then answer `rate_limited`, even with the correct password. A proof of
 work, where configured, makes each of those attempts cost the sender. Other
-routes count in buckets of their own, so a passkey, a magic link or an OAuth
-provider, where enabled, still signs the owner in.
+routes count in buckets of their own, so a passkey or an OAuth provider, where
+enabled, still signs the owner in.
+
+The mails to one address are bounded the same way. A stranger in one network
+spends only that network's mail bucket. From four or more networks they can
+empty the address's ceiling, and while it stays empty no reset, magic link,
+passkey recovery or sign-up mail reaches that address, the owner's own
+requests included; the answers still read as sent. Flooding the inbox stays
+bounded by the same ceiling.
 
 ### Microsoft sign-in accepts every tenant
 

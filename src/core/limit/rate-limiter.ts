@@ -12,6 +12,7 @@ import {
 	accountAndAddressBucketKey,
 	accountBucketKey,
 	addressBucketKey,
+	mailCeilingBucketKey,
 	mailRecipientBucketKey,
 } from "./bucket-key.js";
 import { createRouteFloodCounter, type RouteFloodWatch } from "./route-flood.js";
@@ -60,13 +61,21 @@ function decisionFor(tokens: number, rule: BucketRule): RateLimitDecision {
 	return retryAfterSeconds === null ? { allowed: false } : { allowed: false, retryAfterSeconds };
 }
 
-//an account across every address may spend what twenty address networks may (E-3856)
+//an account across every network may spend what twenty networks may (E-3856)
 const ACCOUNT_CEILING_IN_NETWORKS = 20;
 
-function accountCeilingOf(rule: BucketRule): BucketRule {
+//an inbox across every network takes what four networks may send it (E-3859)
+const MAIL_CEILING_IN_NETWORKS = 4;
+
+interface Ceiling {
+	readonly bucketKey: string;
+	readonly rule: BucketRule;
+}
+
+function ceilingOf(rule: BucketRule, networks: number): BucketRule {
 	return {
-		capacity: rule.capacity * ACCOUNT_CEILING_IN_NETWORKS,
-		refillPerSecond: rule.refillPerSecond * ACCOUNT_CEILING_IN_NETWORKS,
+		capacity: rule.capacity * networks,
+		refillPerSecond: rule.refillPerSecond * networks,
 	};
 }
 
@@ -87,7 +96,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 					scope.ipAddress,
 				);
 			case "mail_recipient":
-				return mailRecipientBucketKey(options.keys, scope.address);
+				return mailRecipientBucketKey(options.keys, scope.address, scope.ipAddress);
 			case "account":
 				return accountBucketKey(options.keys, routeName, scope.accountIdentifier);
 		}
@@ -111,7 +120,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 	//a request the ceiling refuses gives the caller's own token back, so a refusal takes none (E-3856)
 	async function drawOwnThenCeiling(
 		request: RateLimitRequest,
-		accountIdentifier: string,
+		ceiling: Ceiling,
 		observedAt: Date,
 	): Promise<RateLimitDecision> {
 		const ownKey = await bucketKeyFor(request.routeName, request.scope);
@@ -119,15 +128,28 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 		if (!own.allowed) {
 			return own;
 		}
-		const ceilingKey = await bucketKeyFor(request.routeName, {
-			kind: "account",
-			accountIdentifier,
-		});
-		const ceiling = await draw(ceilingKey, accountCeilingOf(request.rule), observedAt);
-		if (!ceiling.allowed) {
+		const shared = await draw(ceiling.bucketKey, ceiling.rule, observedAt);
+		if (!shared.allowed) {
 			await store.giveBack({ bucketKey: ownKey, capacity: request.rule.capacity });
 		}
-		return ceiling;
+		return shared;
+	}
+
+	async function ceilingOver(request: RateLimitRequest): Promise<Ceiling | null> {
+		const { scope } = request;
+		if (scope.kind === "account_and_address") {
+			return {
+				bucketKey: await accountBucketKey(options.keys, request.routeName, scope.accountIdentifier),
+				rule: ceilingOf(request.rule, ACCOUNT_CEILING_IN_NETWORKS),
+			};
+		}
+		if (scope.kind === "mail_recipient") {
+			return {
+				bucketKey: await mailCeilingBucketKey(options.keys, scope.address),
+				rule: ceilingOf(request.rule, MAIL_CEILING_IN_NETWORKS),
+			};
+		}
+		return null;
 	}
 
 	return {
@@ -136,8 +158,9 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 			if (request.scope.kind === "ip_address") {
 				floodCounter?.observe(request.routeName, observedAt);
 			}
-			if (request.scope.kind === "account_and_address") {
-				return drawOwnThenCeiling(request, request.scope.accountIdentifier, observedAt);
+			const ceiling = await ceilingOver(request);
+			if (ceiling !== null) {
+				return drawOwnThenCeiling(request, ceiling, observedAt);
 			}
 			return draw(await bucketKeyFor(request.routeName, request.scope), request.rule, observedAt);
 		},

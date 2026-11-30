@@ -175,6 +175,12 @@ The other redeem calls are `client.email.redeemVerification`,
 `client.email.redeemChange` and `client.signIn.magicLink.redeem`, each taking
 `{ token }`.
 
+Each address takes a limited number of mails from one network (5, then one
+every 5 minutes, by default) and four times that from all networks together.
+A request over the limit sends nothing and answers as if it had. That includes
+sign-up: the new account is created and signed in, but gets no confirmation
+mail; the user asks for it again later with `client.email.requestVerification`.
+
 ## Factors
 
 Enrolling or removing a factor needs a fresh session, one that signed in within

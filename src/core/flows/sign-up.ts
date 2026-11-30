@@ -245,17 +245,17 @@ async function announce(
 	registration: Registration,
 	address: string | null,
 	occupancy: AddressOccupancy,
-	noticeAdmitted: boolean,
+	mailAdmitted: boolean,
 ): Promise<void> {
 	//the cover mints an artefact too and keeps both branches the same length (E-627)
 	const minted = registration.artefact;
-	if (flow.email === undefined || address === null || minted === null) {
+	if (flow.email === undefined || address === null || minted === null || !mailAdmitted) {
 		return;
 	}
 	const { driver, schema, keys } = flow.environment.services;
 	const mailer = { driver, schema, keys, email: flow.email };
 	if (occupancy.kind === "taken") {
-		if (occupancy.owner !== null && noticeAdmitted) {
+		if (occupancy.owner !== null) {
 			await sendOrUndo(mailer, null, noticeOf(occupancy.owner, address));
 		}
 		return;
@@ -401,8 +401,8 @@ export async function signUp(
 		await addressOwner(environment, columns.email),
 	);
 	context.cookies.setSession(attempted.registration.result.sessionToken);
-	//both branches draw the recipient's mail bucket, and only the notice to an owner may be held back (E-3859)
-	const noticeAdmitted = columns.email === null || (await context.admitsMailTo(columns.email));
-	await announce(flow, attempted.registration, columns.email, attempted.occupancy, noticeAdmitted);
+	//both branches draw the recipient's mail bucket, and an empty one holds back either message (E-3859)
+	const mailAdmitted = columns.email === null || (await context.admitsMailTo(columns.email));
+	await announce(flow, attempted.registration, columns.email, attempted.occupancy, mailAdmitted);
 	return attempted.registration.result;
 }
