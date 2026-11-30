@@ -814,7 +814,7 @@ that states the rule.
 - **E-3735** — The recovery switch keeps the epoch and revokes no session.
 - **E-3747** — Turning recovery off ends every pending authentication of the account.
 - **E-3761** — Passkey recovery is off unless `webauthn.recovery` names its waiting period.
-- **E-3762** — The mailed recovery code is a one-time token of a fifth purpose that lives fifteen minutes.
+- **E-3762** — The mailed recovery link is a one-time token of a fifth purpose that lives fifteen minutes.
 - **E-3763** — The new generation and the held passkey are appended to the encoding only when present.
 - **E-3764** — The waiting period is asked once and clamped to zero to thirty days.
 - **E-3765** — The registration challenge of a recovery names its account and is removed by its hash.
