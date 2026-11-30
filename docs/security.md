@@ -99,7 +99,7 @@ act as a lockout; see the first known limitation below.
 
 ## Known limitations
 
-Both are planned to change in 3.0.0.
+Both are planned to change in 3.0.0; see the [roadmap](../ROADMAP.md).
 
 ### Password sign-in can be blocked for one account
 
