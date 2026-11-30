@@ -132,7 +132,7 @@ beforeAll(async () => {
 			},
 		}),
 	);
-	rawHandler = toWebHandler(auth);
+	rawHandler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }, 60_000);
 
 afterAll(async () => {

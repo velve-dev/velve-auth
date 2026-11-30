@@ -67,7 +67,11 @@ describe("the recovery-code reset counts one account however it is spelled (S-RA
 				},
 			}),
 		);
-		mount = { connection, schema, handler: toWebHandler(auth) };
+		mount = {
+			connection,
+			schema,
+			handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		};
 
 		const created = await mount.handler(
 			postTo("/sign-up", { email: "present@example.com", password: NEW_PASSWORD }),

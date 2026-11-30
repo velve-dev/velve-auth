@@ -442,7 +442,7 @@ describe("the switch against changes running beside it (S-INTEG-11, S-INTEG-3)",
 				},
 			}),
 		);
-		handler = toWebHandler(pooled);
+		handler = toWebHandler(pooled, { connectionAddress: () => "192.0.2.1" });
 	});
 
 	afterAll(async () => {

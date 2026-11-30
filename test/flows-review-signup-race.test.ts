@@ -43,6 +43,7 @@ async function openRacers(
 				},
 				email: { send: () => Promise.resolve() },
 			} as VelveAuthConfig<IdentityMode>),
+			{ connectionAddress: () => "192.0.2.1" },
 		),
 	);
 	return { connections, handlers, schema: migrated.schema };

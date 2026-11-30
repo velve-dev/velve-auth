@@ -127,7 +127,14 @@ export async function mountWidest(
 		},
 		recoveryCodes: { count: 10, groupSize: 5 },
 	});
-	return { auth, handler: toWebHandler(auth), connection, schema, provider, email };
+	return {
+		auth,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		connection,
+		schema,
+		provider,
+		email,
+	};
 }
 
 interface StartedFlow {

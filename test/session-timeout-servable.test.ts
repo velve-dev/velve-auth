@@ -40,6 +40,7 @@ async function outcomeOf(absoluteTimeout: Duration, address: string): Promise<Ou
 	try {
 		handler = toWebHandler(
 			createVelveAuth(configFor({ database: connection, schema, session: { absoluteTimeout } })),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 	} catch (error) {
 		if (error instanceof InvalidSessionConfigError) {

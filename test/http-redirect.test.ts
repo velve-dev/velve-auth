@@ -58,7 +58,10 @@ const unmarkedRoute = defineRoute({
 describe("redirects", () => {
 	it("answers with 302, the path and the session cookie", async () => {
 		const { environment } = createHarness({ routes: [redirectingRoute] });
-		const response = await toWebHandler({ http: environment })(requestTo("/test/redirecting"));
+		const response = await toWebHandler(
+			{ http: environment },
+			{ connectionAddress: () => "192.0.2.1" },
+		)(requestTo("/test/redirecting"));
 
 		expect(response.status).toBe(302);
 		expect(response.headers.get("Location")).toBe("/app/welcome");
@@ -71,7 +74,10 @@ describe("redirects", () => {
 
 	it("puts no token into the Location value", async () => {
 		const { environment } = createHarness({ routes: [redirectingRoute] });
-		const response = await toWebHandler({ http: environment })(requestTo("/test/redirecting"));
+		const response = await toWebHandler(
+			{ http: environment },
+			{ connectionAddress: () => "192.0.2.1" },
+		)(requestTo("/test/redirecting"));
 
 		expect(response.headers.get("Location")).not.toContain("session-token-value");
 	});
@@ -98,7 +104,10 @@ describe("redirects", () => {
 
 	it("reads no redirect out of a route that was not marked to answer with one", async () => {
 		const { environment } = createHarness({ routes: [unmarkedRoute] });
-		const response = await toWebHandler({ http: environment })(requestTo("/test/unmarked"));
+		const response = await toWebHandler(
+			{ http: environment },
+			{ connectionAddress: () => "192.0.2.1" },
+		)(requestTo("/test/unmarked"));
 
 		expect(readRedirectPath(unmarkedRoute, { redirectToPath: "/app/welcome" })).toBeNull();
 		expect(response.status).toBe(200);

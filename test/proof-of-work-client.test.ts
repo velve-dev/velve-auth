@@ -35,7 +35,7 @@ interface Sent {
 }
 
 function browserFor(mounted: MountedAuth) {
-	const handler = toWebHandler(mounted.auth);
+	const handler = toWebHandler(mounted.auth, { connectionAddress: () => "192.0.2.1" });
 	const sent: Sent[] = [];
 	const fetch: typeof globalThis.fetch = async (url, init) => {
 		const headers = new Headers(init?.headers);

@@ -105,6 +105,7 @@ beforeAll(async () => {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 	semaphore = captured.semaphores[0] as KdfSemaphore;
 

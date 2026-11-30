@@ -58,6 +58,9 @@ request body.
 - Each route has a token bucket per client address (IPv6 per `/64`) and, where
   an account is named, per account. The account key is an HMAC of the normalised
   identifier, so known and unknown names count alike.
+- `toWebHandler` refuses to start without `connectionAddress`. A request it
+  gives no address for shares one bucket per route with every other such
+  request.
 - `X-Forwarded-For` is read only behind `trustedProxies`.
 - The password length (8 characters to 4096 bytes) is checked before any lookup.
   At most `min(4, hardware concurrency)` key derivations run at once, and

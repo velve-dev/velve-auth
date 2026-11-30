@@ -80,7 +80,7 @@ describe("the console fallback is a start-time line and never a request-time one
 		const auth = createVelveAuth(
 			configFor({ database: refusingDriver, trustedProxies: ["10.0.0.0/8"] }),
 		);
-		const handler = toWebHandler(auth);
+		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 		const atStart = warn.mock.calls.length;
 
 		for (let attempt = 0; attempt < 5; attempt += 1) {

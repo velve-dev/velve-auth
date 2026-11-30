@@ -83,10 +83,12 @@ export const POST = handler;
 It takes a Web `Request` and returns a `Response`, and serves every route your
 configuration enables, such as `POST /sign-in/password` or `GET /session`.
 
-`connectionAddress` returns the address the connection came from, which a Web
-`Request` does not carry, so your runtime or adapter has to supply it. Pass it,
-so per-address limits work: without it, every request shares one bucket per
-route. Behind a proxy it returns the proxy's address, and `trustedProxies` then
+`connectionAddress` is required: it returns the client's IP address as your
+platform gives it, usually the socket's remote address, which a Web `Request`
+does not carry. `toWebHandler` refuses to start without it
+(`connection_address_missing`). A request it returns `null` for shares one
+bucket per route with every other such request, and the first one is logged.
+Behind a proxy it returns the proxy's address, and `trustedProxies` then
 decides whether `X-Forwarded-For` is read.
 
 ## Who is signed in
@@ -128,8 +130,9 @@ token. The sign-in field is `emailOrUsername` in mode `"username_email"` and
 
 Every route is also a method on the instance, taking the same input plus
 `origin` (required), `sessionToken`, `pendingToken`, `ipAddress` and
-`userAgent`. Origin check and rate limits run as over HTTP. The result carries
-`sessionToken`, and setting the cookie is then up to you.
+`userAgent`. Origin check and rate limits run as over HTTP; pass `ipAddress`,
+or every call shares one bucket per route. The result carries `sessionToken`,
+and setting the cookie is then up to you.
 
 ```ts
 await auth.signIn.password({ email, password, origin: request.headers.get("Origin") });

@@ -141,15 +141,16 @@ export async function openLimitHarness(options: HarnessOptions): Promise<Harness
 	);
 	const routes = testRoutes(options);
 	const environment = testHttpEnvironment(routes, limiter, clock);
-	const handlerOptions =
-		options.connectionAddress === undefined ? {} : { connectionAddress: options.connectionAddress };
 
 	return {
 		connection: migrated.connection,
 		schema: migrated.schema,
 		clock,
 		limiter,
-		handle: toWebHandler({ http: environment }, handlerOptions),
+		handle: toWebHandler(
+			{ http: environment },
+			{ connectionAddress: options.connectionAddress ?? (() => null) },
+		),
 		close: async () => {
 			await dropSchema(migrated.connection, migrated.schema);
 			await migrated.connection.close();

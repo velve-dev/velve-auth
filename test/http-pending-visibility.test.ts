@@ -60,7 +60,10 @@ const unrelatedRoute = defineRoute({
 const ROUTES: readonly AnyRoute[] = [reportingRoute, verifyingRoute, unrelatedRoute];
 
 function handlerFor(): (request: Request) => Promise<Response> {
-	return toWebHandler({ http: createHarness({ routes: ROUTES }).environment });
+	return toWebHandler(
+		{ http: createHarness({ routes: ROUTES }).environment },
+		{ connectionAddress: () => "192.0.2.1" },
+	);
 }
 
 async function bodyOf(path: string, method: string, cookie?: string): Promise<unknown> {

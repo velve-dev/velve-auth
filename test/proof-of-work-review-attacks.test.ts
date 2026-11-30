@@ -140,7 +140,7 @@ async function openBench(
 	});
 	const bench: Bench = Object.assign(asked, {
 		auth,
-		handler: toWebHandler(auth),
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
 		from: (request: Request, address: string) => {
 			request.headers.set(ADDRESS_HEADER, address);
 			return addressed(request);

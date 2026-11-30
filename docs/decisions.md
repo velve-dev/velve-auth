@@ -770,3 +770,4 @@ that states the rule.
 - **E-3572** — Every job that runs the unit tests checks out the whole history.
 - **E-3574** — The registry check after a publish waits up to fifteen minutes.
 - **E-3600** — A rehash of the verified password keeps the components version.
+- **E-3858** — `toWebHandler` refuses to start without a `connectionAddress` function and has no option for a shared bucket; a request it gives no address for counts in the shared bucket, and the first is logged.

@@ -43,7 +43,8 @@ type StartupErrorCode =
 	| "security_state_sealing_unknown"
 	| "limits_unusable"
 	| "passkey_recovery_unusable"
-	| "proof_of_work_unusable";
+	| "proof_of_work_unusable"
+	| "connection_address_missing";
 
 const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> = {
 	keys_missing: "keys is required: every purpose key is derived from a root key of 32 bytes",
@@ -104,6 +105,8 @@ const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> 
 		'webauthn.recovery must be an object carrying the function waitingPeriodInSeconds, and it needs the identity mode "email" or "username_email", since the recovery begins at an address',
 	proof_of_work_unusable:
 		"rateLimit.proofOfWork must be an object carrying the functions difficulty and signInFailuresBeforeProof, since both are asked on every request they decide",
+	connection_address_missing:
+		"toWebHandler needs connectionAddress, a function that returns the client's IP address as your platform gives it, such as the socket's remote address; without it every client shares one rate bucket per route, and one client can get a route refused for all",
 };
 
 /** the two contributors a route conflict names in its start error */

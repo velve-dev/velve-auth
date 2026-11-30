@@ -71,6 +71,7 @@ beforeAll(async () => {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 	const created = await handler(postTo("/sign-up", { email: KNOWN, password: drawTestPassword() }));
 	expect(created.status).toBe(200);

@@ -124,7 +124,10 @@ describe("enumeration — S-ENUM-1, S-ENUM-2, S-ENUM-6, L-4", () => {
 
 		for (const reason of SIGN_IN_REASONS) {
 			const { environment } = createHarness({ routes: [signInRouteFailingWith(reason)] });
-			const response = await toWebHandler({ http: environment })(
+			const response = await toWebHandler(
+				{ http: environment },
+				{ connectionAddress: () => "192.0.2.1" },
+			)(
 				requestTo("/sign-in/password", {
 					body: { emailOrUsername: "someone@example.com", password: "wrong-password" },
 				}),
@@ -143,7 +146,10 @@ describe("enumeration — S-ENUM-1, S-ENUM-2, S-ENUM-6, L-4", () => {
 	it("never sets a cookie on any rejected sign-in, so the header set cannot differ", async () => {
 		for (const reason of SIGN_IN_REASONS) {
 			const { environment } = createHarness({ routes: [signInRouteFailingWith(reason)] });
-			const response = await toWebHandler({ http: environment })(
+			const response = await toWebHandler(
+				{ http: environment },
+				{ connectionAddress: () => "192.0.2.1" },
+			)(
 				requestTo("/sign-in/password", {
 					body: { emailOrUsername: "someone@example.com", password: "wrong-password" },
 				}),
@@ -196,7 +202,10 @@ describe("enumeration — S-ENUM-1, S-ENUM-2, S-ENUM-6, L-4", () => {
 	it("logs the true reason of every rejected sign-in", async () => {
 		for (const reason of SIGN_IN_REASONS) {
 			const { environment, logs } = createHarness({ routes: [signInRouteFailingWith(reason)] });
-			await toWebHandler({ http: environment })(
+			await toWebHandler(
+				{ http: environment },
+				{ connectionAddress: () => "192.0.2.1" },
+			)(
 				requestTo("/sign-in/password", {
 					body: { emailOrUsername: "someone@example.com", password: "wrong-password" },
 				}),

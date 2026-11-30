@@ -64,7 +64,10 @@ async function mountIn(mode: Exclude<IdentityMode, "email">): Promise<Mounted> {
 					email: { send: () => Promise.resolve() },
 					...shared,
 				});
-	const mounted = { migrated, handler: toWebHandler(auth) };
+	const mounted = {
+		migrated,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+	};
 	mounts.push(mounted);
 	return mounted;
 }

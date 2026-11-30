@@ -55,7 +55,12 @@ describe("the recovery-code reset refuses rather than locks, and refills for the
 				},
 			}),
 		);
-		mount = { connection, schema, handler: toWebHandler(auth), clock };
+		mount = {
+			connection,
+			schema,
+			handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+			clock,
+		};
 
 		const created = await mount.handler(postTo("/sign-up", { email: ADDRESS, password: PASSWORD }));
 		expect(created.status).toBe(200);

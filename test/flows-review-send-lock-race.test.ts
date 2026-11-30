@@ -29,7 +29,7 @@ function handlerOn(connection: TestConnection, send: () => Promise<void>) {
 		},
 		email: { send },
 	} as VelveAuthConfig<"email">);
-	return toWebHandler(auth);
+	return toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }
 
 function post(path: string, body: unknown): Promise<Response> {

@@ -58,6 +58,7 @@ function handlerOn(database: Driver): Handler {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }
 

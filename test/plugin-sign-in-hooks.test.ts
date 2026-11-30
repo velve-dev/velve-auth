@@ -320,7 +320,7 @@ describe("password sign-in runs the sign-in and session hooks (3.11, 3.15 G)", (
 		expect(eventAt("beforeSignIn")).toStrictEqual({
 			method: "password",
 			userId: null,
-			ipAddress: null,
+			ipAddress: "192.0.2.1",
 			userAgent: null,
 		});
 		expect(eventAt("beforeSessionCreate")).toStrictEqual({
@@ -335,7 +335,7 @@ describe("password sign-in runs the sign-in and session hooks (3.11, 3.15 G)", (
 		expect(eventAt("afterSignIn")).toStrictEqual({
 			method: "password",
 			userId: account.userId,
-			ipAddress: null,
+			ipAddress: "192.0.2.1",
 			userAgent: null,
 			sessionId: session.id,
 			factors: ["password"],
@@ -401,7 +401,7 @@ describe("passkey sign-in runs the sign-in and session hooks (3.11, 3.15 G)", ()
 		expect(eventAt("afterSignIn")).toStrictEqual({
 			method: "passkey",
 			userId: account.userId,
-			ipAddress: null,
+			ipAddress: "192.0.2.1",
 			userAgent: null,
 			sessionId: session.id,
 			factors: ["webauthn"],

@@ -71,7 +71,7 @@ beforeAll(async () => {
 			},
 		}),
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 	stalePhc = await createArgon2idHash(new TextEncoder().encode(PASSWORD), FLOOR_ARGON2ID);
 }, 120_000);
 

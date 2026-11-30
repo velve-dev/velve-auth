@@ -86,7 +86,7 @@ describe("origin check — S-CSRF-2, S-CSRF-3, S-REDIR-5", () => {
 
 	it("answers every rejected variant with the identical status, headers and body", async () => {
 		const { environment } = createHarness();
-		const handler = toWebHandler({ http: environment });
+		const handler = toWebHandler({ http: environment }, { connectionAddress: () => "192.0.2.1" });
 		const answers = new Set<string>();
 
 		const headerSafe = REJECTED_HEADERS.filter(
@@ -115,7 +115,10 @@ describe("origin check — S-CSRF-2, S-CSRF-3, S-REDIR-5", () => {
 
 	it("rejects a foreign origin before the rate limiter, the cookies and the handler run", async () => {
 		const { environment, rateLimitRequests } = createHarness();
-		const response = await toWebHandler({ http: environment })(
+		const response = await toWebHandler(
+			{ http: environment },
+			{ connectionAddress: () => "192.0.2.1" },
+		)(
 			requestTo("/test/sign-in", {
 				origin: "https://app.example.com.evil.com",
 				cookie: "__Host-velve_session=A; __Host-velve_session=B",
