@@ -93,8 +93,42 @@ older state that was valid at the time.
 
 ## What the library does not do
 
-No account lockout (rate limits slow guessing instead), no minimum response
-time and no audit log. [overview](overview.md) lists the rest.
+No deliberate account lockout, no minimum response time and no audit log.
+[overview](overview.md) lists the rest. The per-account rate limit can still
+act as a lockout; see the first known limitation below.
+
+## Known limitations
+
+Both are planned to change in 3.0.0.
+
+### Password sign-in can be blocked for one account
+
+`POST /sign-in/password` spends a token from the per-account bucket before it
+looks anything up. That bucket is keyed on the normalised email address or
+username alone, not on the client address. By default it holds 5 tokens and
+refills one every 300 seconds.
+
+Anyone who knows an account's email address or username can empty the bucket
+with five attempts, from any number of addresses, and keep it empty with one
+more attempt every five minutes. Meanwhile the owner's own password sign-ins
+answer `rate_limited`, even with the correct password. In effect it is a soft
+lockout that an attacker controls. Other routes count in buckets of their own,
+so a passkey, a magic link or an OAuth provider, where enabled, still signs the
+owner in.
+
+### Microsoft sign-in accepts every tenant
+
+The built-in `microsoft` provider uses the multi-tenant `/common` endpoints and
+key set of `login.microsoftonline.com` and has no fixed issuer (E-556), so the
+ID token's issuer is not checked against a tenant. The signature, the audience
+and the nonce are checked, so the token is genuine and meant for your client,
+but an account from any Microsoft tenant, personal accounts included, can sign
+in. An `issuer` set on `providers.microsoft` is checked; set it to your
+tenant's issuer if only that tenant may sign in.
+
+Automatic linking is off for this provider: it has no claim that reports a
+verified address, so a Microsoft sign-in never joins an existing account by
+email, even when `microsoft` is listed in `trustedProviders`.
 
 ## What your application must do
 
