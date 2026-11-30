@@ -33,6 +33,16 @@ function invoked(script: string): string[] {
 	return [...script.matchAll(/\bpnpm ([\w:-]+)/g)].map((match) => String(match[1]));
 }
 
+const NODE_STEP = /^[ \t]*(?:- )?run: (node tools\/[\w.-]+\.mjs)\b/gm;
+
+function scriptsRunByNode(source: string): string[] {
+	return [...source.matchAll(NODE_STEP)].flatMap((match) =>
+		Object.entries(manifest.scripts)
+			.filter(([, body]) => body === match[1])
+			.map(([name]) => name),
+	);
+}
+
 const gateSteps = invoked(manifest.scripts.gate ?? "");
 const sorted = (names: string[]) => [...new Set(names)].sort();
 
@@ -67,7 +77,10 @@ describe("the gate's command lists", () => {
 	});
 
 	it("runs in publish.yml every command exempted on the grounds that the publish runs it", () => {
-		const invoked = [...publish.matchAll(WORKFLOW_STEP)].map((match) => String(match[1]));
+		const invoked = [
+			...[...publish.matchAll(WORKFLOW_STEP)].map((match) => String(match[1])),
+			...scriptsRunByNode(publish),
+		];
 
 		expect(RUN_BY_THE_PUBLISH_WORKFLOW.filter((name) => !invoked.includes(name))).toEqual([]);
 	});

@@ -22,6 +22,11 @@ only, with no install script and no native code. The optional peer dependency
 A driver is any object with `query(sql, params)` and `transaction(fn)`. The `pg`
 driver ships; for another client, write those two functions.
 
+Importing `@velve/auth` changes the process: through `@simplewebauthn/server`,
+`reflect-metadata` adds 10 metadata functions to `Reflect` and `tslib` adds 32
+helpers named `__…` to `globalThis`, shared with any other copy in your process.
+The other entry points change neither.
+
 ## Configuration
 
 ```ts
