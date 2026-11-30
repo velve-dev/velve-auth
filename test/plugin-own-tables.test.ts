@@ -58,7 +58,7 @@ describe("what ownTables lets through to the driver (3.11, 3.15 G)", () => {
 	});
 
 	/**
-	 * E-751: a check that reports nothing found as nothing wrong is the failure mode `CLAUDE.md` §5
+	 * E-751: a check that reports nothing found as nothing wrong is the failure mode `CONTRIBUTING.md`
 	 * names. Every statement below writes or reads a core table and none of them puts an identifier
 	 * where the scan looks, so all five reach the driver.
 	 */

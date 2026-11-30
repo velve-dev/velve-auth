@@ -55,7 +55,7 @@ const COULD_NOT_CHECK = "The published version cannot be checked";
 
 /**
  * With the attestation gone the check has two reads left, and each of them has to be able to fail
- * it. CLAUDE.md section 5 asks a check to tell found nothing from found a fault, so each fault is
+ * it. CONTRIBUTING.md asks a check to tell found nothing from found a fault, so each fault is
  * planted here and the pass line is required to be absent (E-2761).
  */
 describe("the registry check after the publish leaves CI", () => {

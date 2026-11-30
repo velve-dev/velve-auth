@@ -13,7 +13,7 @@ function commentsCitingMoreThanOne(path: string, text: string): string[] {
 	});
 }
 
-it("cites at most one identifier in every line comment under src (CLAUDE.md section 3)", () => {
+it("cites at most one identifier in every line comment under src (CONTRIBUTING.md, code style)", () => {
 	const files = readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
 		.filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
 		.map((entry) => `${entry.parentPath}/${entry.name}`);

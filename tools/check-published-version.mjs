@@ -141,9 +141,8 @@ if (distTags !== null) {
 	}
 }
 
-/** No attestation is asked for. A publish from the maintainer's machine cannot carry a provenance
- * attestation, because npm mints one only from a CI provider's OIDC token, and this check required
- * one until the publish left CI (E-2761). */
+/** No attestation is asked for, because a manual publish cannot carry a provenance attestation:
+ * npm mints one only from a CI provider's OIDC token (E-2761). */
 if (refusals.length > 0) {
 	refuse(refusals[0], refusals.slice(1).join("; ") || undefined);
 }

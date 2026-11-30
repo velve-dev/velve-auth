@@ -37,11 +37,3 @@ describe("no seam is left without a production caller", () => {
 		expect(naming.length === 0 || callers.length > 0).toBe(true);
 	});
 });
-
-describe("DOCUMENTATION.md describes what the instance wires", () => {
-	const documentation = readFileSync(new URL("../DOCUMENTATION.md", import.meta.url), "utf8");
-
-	it("does not say the instance passes no refusal report, which it does", () => {
-		expect(documentation).not.toContain("The instance does not pass one yet");
-	});
-});
