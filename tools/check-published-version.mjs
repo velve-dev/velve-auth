@@ -49,6 +49,7 @@ function compareVersions(left, right) {
 const ABSENT = new Set([401, 404]);
 
 const findings = [];
+const warnings = [];
 const refusals = [];
 
 function refuse(reason, detail) {
@@ -172,20 +173,19 @@ if (distTags !== null) {
 			`latest points at ${distTags.latest}, which is a prerelease, so a bare install of ${name} resolves to one.`,
 		);
 	}
-	/** A tag the publish never moves stays where it was left, and `npm install <name>@<tag>` keeps
-	 * installing that version after every fix since: `next` named 1.0.0-next.2 long after 2.0.1
-	 * held `latest` (E-3890). Only the maintainer can move or remove it, so the finding names the
-	 * command rather than leaving the reader to look it up. */
+	/** A tag the publish never moves keeps installing an old version, and only the maintainer can
+	 * move it, so it is a warning that names the command and not a failure of the release that just
+	 * went out. */
 	if (typeof distTags.latest === "string") {
 		for (const [tag, tagged] of Object.entries(distTags)) {
 			if (tag === "latest") continue;
 			const order = compareVersions(String(tagged), distTags.latest);
 			if (order === undefined) {
-				findings.push(
+				warnings.push(
 					`The dist-tag ${tag} points at ${String(tagged)}, which cannot be compared with latest (${distTags.latest}).`,
 				);
 			} else if (order < 0) {
-				findings.push(
+				warnings.push(
 					`The dist-tag ${tag} points at ${String(tagged)}, which is older than latest (${distTags.latest}), so ${name}@${tag} installs it; remove the tag with npm dist-tag rm ${name} ${tag}.`,
 				);
 			}
@@ -198,11 +198,12 @@ if (distTags !== null) {
 if (refusals.length > 0) {
 	refuse(refusals[0], refusals.slice(1).join("; ") || undefined);
 }
+for (const warning of warnings) console.log(`::warning::${warning}`);
 if (findings.length > 0) {
 	for (const finding of findings) console.error(finding);
 	process.exit(1);
 }
 
 console.log(
-	`published version: ${REGISTRY} resolves ${name}@${version}, ${DIST_TAG} points at it, latest names no prerelease, and no dist-tag names a version older than latest`,
+	`published version: ${REGISTRY} resolves ${name}@${version}, ${DIST_TAG} points at it, and latest names no prerelease${warnings.length > 0 ? `; ${warnings.length} dist-tag warning(s) above` : ""}`,
 );
