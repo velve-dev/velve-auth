@@ -62,7 +62,7 @@ describe("T-RATE-4 — no client address is still a counted request (S-RATE-4)",
 			connectionAddress: (request) => request.headers.get("x-test-address"),
 		});
 
-		const spellings = ["fe80::1%eth0", "203.0.113.5:8080", "not-an-ip", "", "[2001:db8::1]"];
+		const spellings = ["fe80::1%eth0", "203.0.113.5:port", "not-an-ip", "", "[not-an-ip]:80"];
 		const responses: Response[] = [];
 		for (const spelling of spellings) {
 			responses.push(await open_.handle(probeRequest({ "x-test-address": spelling })));

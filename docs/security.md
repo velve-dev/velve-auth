@@ -67,9 +67,9 @@ request body.
 - A refused request takes no token, from either bucket.
 - With `rateLimit.proofOfWork` configured, a sign-in after repeated failures
   for the account or the address also asks for a solved proof of work.
-- `toWebHandler` refuses to start without `connectionAddress`. A request it
-  gives no address for shares one bucket per route with every other such
-  request.
+- `toWebHandler` refuses to start without `connectionAddress`. A port is
+  ignored. A request whose address does not read as an IP address shares one
+  bucket per route with every other such request, and the first is logged.
 - `X-Forwarded-For` is read only behind `trustedProxies`.
 - The password length (8 characters to 4096 bytes) is checked before any lookup.
   At most `min(4, hardware concurrency)` key derivations run at once, and

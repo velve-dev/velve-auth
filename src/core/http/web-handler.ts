@@ -1,5 +1,6 @@
 import { VelveStartupError } from "../auth/startup.js";
-import { resolveClientAddress } from "../limit/client-address.js";
+import { resolveClientAddress, withoutPort } from "../limit/client-address.js";
+import { canonicalIpAddress } from "../net/ip-address.js";
 import { PROOF_OF_WORK_HEADER } from "../pow/work.js";
 import {
 	assertCookieNamesAreEnumerated,
@@ -184,34 +185,48 @@ function toResponse(
 		: jsonResponse(200, parts.body, cookies);
 }
 
+const ADDRESS_WARNINGS = {
+	unreadable:
+		"connectionAddress gave no address that reads as an IP address, so the request counts in one bucket per route that every such request shares",
+	port: "connectionAddress gave an address with a port or in brackets, which are ignored",
+} as const;
+
 //a logger that throws must not cost the caller its answer
-function reportSharedBucket(environment: HttpEnvironment): void {
+function warn(environment: HttpEnvironment, message: string): void {
 	try {
-		environment.log(
-			"warn",
-			"connectionAddress gave no address, so the request counts in one bucket per route that every such request shares",
-		);
+		environment.log("warn", message);
 	} catch {
 		return;
 	}
 }
 
-//a request without an address shares one bucket per route with every other such request (E-3858)
+//a request without a readable address shares one bucket per route with every other such request (E-3858)
 function clientAddressReader(
 	connectionAddress: (request: Request) => string | null,
 	environment: HttpEnvironment,
 ): (request: Request) => string | null {
-	let reported = false;
+	const reported = new Set<keyof typeof ADDRESS_WARNINGS>();
+	const reportOnce = (warning: keyof typeof ADDRESS_WARNINGS): void => {
+		if (!reported.has(warning)) {
+			reported.add(warning);
+			warn(environment, ADDRESS_WARNINGS[warning]);
+		}
+	};
 	return (request) => {
+		const given = connectionAddress(request);
+		const connection = given === null ? null : withoutPort(given);
+		if (connection !== given) {
+			reportOnce("port");
+		}
 		//the forwarded header counts only where trustedProxies names who may write it (S-RATE-3)
 		const address = resolveClientAddress(
-			connectionAddress(request),
+			connection,
 			request.headers.get("x-forwarded-for"),
 			environment.trustedProxies,
 		);
-		if (address === null && !reported) {
-			reported = true;
-			reportSharedBucket(environment);
+		if (address === null || canonicalIpAddress(address) === null) {
+			reportOnce("unreadable");
+			return null;
 		}
 		return address;
 	};

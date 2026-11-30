@@ -86,8 +86,9 @@ configuration enables, such as `POST /sign-in/password` or `GET /session`.
 `connectionAddress` is required: it returns the client's IP address as your
 platform gives it, usually the socket's remote address, which a Web `Request`
 does not carry. `toWebHandler` refuses to start without it
-(`connection_address_missing`). A request it returns `null` for shares one
-bucket per route with every other such request, and the first one is logged.
+(`connection_address_missing`). A port is ignored. A request it returns `null`
+or no IP address for shares one bucket per route with every other such
+request, and the first one is logged.
 Behind a proxy it returns the proxy's address, and `trustedProxies` then
 decides whether `X-Forwarded-For` is read.
 

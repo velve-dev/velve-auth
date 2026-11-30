@@ -224,6 +224,41 @@ describe("web handler", () => {
 		expect(warnings).toHaveLength(1);
 	});
 
+	it("reads an address without its port and warns once that it saw one", async () => {
+		const { environment, logs, rateLimitRequests } = createHarness();
+		const given = ["203.0.113.5:51234", "[2001:db8::1]:443", "203.0.113.5:8080"];
+		const handler = toWebHandler(
+			{ http: environment },
+			{ connectionAddress: () => given.shift() ?? null },
+		);
+
+		for (let request = 0; request < 3; request += 1) {
+			await handler(requestTo("/test/sign-in", { body: { identifier: "someone@example.com" } }));
+		}
+
+		expect(
+			rateLimitRequests
+				.filter((request) => request.scope.kind === "ip_address")
+				.map((request) => (request.scope as { ipAddress: string | null }).ipAddress),
+		).toEqual(["203.0.113.5", "2001:db8::1", "203.0.113.5"]);
+		const warnings = logs.filter((line) => line.message.startsWith("connectionAddress gave"));
+		expect(warnings.map((line) => line.message)).toEqual([
+			"connectionAddress gave an address with a port or in brackets, which are ignored",
+		]);
+	});
+
+	it("counts an address that does not read as an IP address in the shared bucket and warns once", async () => {
+		const { environment, logs, rateLimitRequests } = createHarness();
+		const handler = toWebHandler({ http: environment }, { connectionAddress: () => "unknown" });
+
+		await handler(requestTo("/test/sign-in", { body: { identifier: "someone@example.com" } }));
+		await handler(requestTo("/test/sign-in", { body: { identifier: "someone@example.com" } }));
+
+		expect(rateLimitRequests[0]?.scope).toEqual({ kind: "ip_address", ipAddress: null });
+		const warnings = logs.filter((line) => line.message.startsWith("connectionAddress gave no"));
+		expect(warnings).toHaveLength(1);
+	});
+
 	it("consumes the account bucket with the identifier the route passes in", async () => {
 		const { environment, rateLimitRequests } = createHarness();
 		await toWebHandler(

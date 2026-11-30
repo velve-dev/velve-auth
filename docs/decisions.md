@@ -772,4 +772,5 @@ that states the rule.
 - **E-3600** — A rehash of the verified password keeps the components version.
 - **E-3856** — Beside the account-and-network bucket, an anonymous route keeps a ceiling per account of twenty times the account bucket, drawn only after the caller's own bucket admitted the attempt, and a request the ceiling refuses gives the caller's token back.
 - **E-3857** — A refused draw takes no token: it stores the refilled level less one, which the next draw adds back.
-- **E-3858** — `toWebHandler` refuses to start without a `connectionAddress` function and has no option for a shared bucket; a request it gives no address for counts in the shared bucket, and the first is logged.
+- **E-3858** — `toWebHandler` refuses to start without a `connectionAddress` function and has no option for a shared bucket; a request it gives no readable address for counts in the shared bucket, and the first is logged.
+- **E-3860** — A port, or the brackets around an IPv6 address, is removed before an address is read, and the handler logs once that it saw one.
