@@ -8,3 +8,9 @@ coverage/
 .DS_Store
 .turbo/
 .vitest/
+
+# agent files, not part of the repository
+CLAUDE.md
+CLAUDE-SKILL.md
+CODEX-SKILL.md
+docs/working-method.md

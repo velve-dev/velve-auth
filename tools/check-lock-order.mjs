@@ -13,7 +13,7 @@ if (filesScanned === 0 || locksScanned === 0) {
 
 if (offenders.length > 0) {
 	console.error(
-		"a row lock is written in src/core/db/lock.ts, taken FOR NO KEY UPDATE, and declares velve.user (CLAUDE.md §7).",
+		"a row lock is written in src/core/db/lock.ts, taken FOR NO KEY UPDATE, and declares velve.user (CONTRIBUTING.md#technical-constraints).",
 	);
 	for (const offender of offenders) console.error(`  ${offender}`);
 	process.exit(1);

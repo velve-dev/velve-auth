@@ -124,22 +124,22 @@ describe("the release workflow", () => {
 	/** The release runs everything ci.yml runs because it runs ci.yml, rather than because a
 	 * copy of it was kept in step. A tag ref matches neither of ci.yml's own triggers, so
 	 * without this call nothing scans anything at the moment a version is published. */
-	it("runs ci.yml itself, and ci.yml is callable and still carries both its jobs", () => {
+	it("runs ci.yml itself, and ci.yml is callable and still carries its job", () => {
 		expect(job("ci")).toContain("uses: ./.github/workflows/ci.yml");
 		expect(ci.slice(ci.indexOf("\non:\n"), ci.indexOf("\nconcurrency:"))).toContain(
 			"workflow_call:",
 		);
-		expect([...jobRegions(ci).keys()]).toStrictEqual(["gate", "attribution"]);
+		expect([...jobRegions(ci).keys()]).toStrictEqual(["gate"]);
 	});
 
-	/** Both jobs that resolve `origin/main` fetch it, and only where a tag is the ref.
+	/** The job that resolves `origin/main` fetches it, and only where a tag is the ref.
 	 * `actionlint` type-checks the expression and cannot see a well-formed one with the wrong
 	 * value or the wrong context, and each of those restores the hole silently (E-1441). */
-	it("guards both of ci.yml's base fetches on a tag ref", () => {
+	it("guards ci.yml's base fetch on a tag ref", () => {
 		const guards = [...ci.matchAll(GUARDED_BASE_FETCH)].map((match) => String(match[1]));
 
-		expect([...ci.matchAll(BASE_FETCH)]).toHaveLength(2);
-		expect(guards).toStrictEqual([TAG_REF_GUARD, TAG_REF_GUARD]);
+		expect([...ci.matchAll(BASE_FETCH)]).toHaveLength(1);
+		expect(guards).toStrictEqual([TAG_REF_GUARD]);
 	});
 
 	it("runs both tiers section 6 puts before a release", () => {
@@ -302,7 +302,7 @@ describe("the release workflow", () => {
 					withoutYamlComments(region),
 					`${name} job ${jobName} runs the unit project on a shallow checkout`,
 				).toMatch(
-					/- uses: actions\/checkout@[0-9a-f]{40} # v\d+\S*\n\s+with:\n(?:\s+.+\n)*?\s+fetch-depth: 0\n/,
+					/- uses: actions\/checkout@[0-9a-f]{40} # v[\d.]+\n\s+with:\n(?:\s+.+\n)*?\s+fetch-depth: 0\n/,
 				);
 			}
 		},

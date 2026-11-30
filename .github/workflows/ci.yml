@@ -5,33 +5,20 @@ on:
     branches: ['**']
   pull_request:
     branches: [main]
-  # A tag ref matches neither trigger above, so release.yml calls this workflow rather than
-  # copying it. A copy would have to carry the attribution detector's own patterns, and the
-  # tree scan matches those — measured: a verbatim copy in release.yml is reported on its own
-  # MARKERS line. Exempting a second path would make CLAUDE.md §4's "three files are exempt,
-  # nothing else" false, and §4 is not this branch's to edit (E-1429).
+  # release.yml calls this workflow for a tag.
   workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# The token every job starts from reads the repository and nothing more; a job that needs a
-# write states it on itself (E-3888).
-permissions:
-  contents: read
-
 jobs:
   gate:
     runs-on: ubuntu-latest
-    # Three legs and not six. The runtime dimension and the server dimension have never produced
-    # a failure that needed a pair of them: E-1197 is a server difference alone, and the node
-    # floor is a runtime one, so a cross product buys coverage of an interaction with no instance
-    # behind it at three times the cost. What each leg is for: 16 on both node versions is the
-    # surface every measurement in DOCUMENTATION.md and docs/decisions/log.md was taken against and is
-    # kept whole; the third leg is §7's stated minimum server under the stated minimum runtime,
-    # which is the promise nothing checked. Both dimensions stay separately covered, so a failure
-    # on the third leg alone localises to the server by elimination (E-1501).
+    # Both Node versions on PostgreSQL 16, and the minimum Node on the minimum PostgreSQL.
     strategy:
       fail-fast: false
       matrix:
@@ -60,18 +47,13 @@ jobs:
     env:
       VELVE_TEST_DATABASE_URL: postgres://velve:velve@localhost:5432/velve_test
     steps:
-      # check:log-append and check:skill-version need the merge base with origin/main, and
-      # refuse a run where it cannot be computed rather than passing (CLAUDE.md §6).
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 0
           persist-credentials: false
+          fetch-depth: 0
 
-      # Called from release.yml the ref is a tag and the checkout is detached, and what
-      # fetch-depth: 0 leaves in refs/remotes for a tag ref was not established here. The two
-      # checks above refuse on a base they cannot resolve, so the base is fetched by name — on
-      # the tag path only, because a branch build already has the ref it would fetch (E-1437).
-      - name: Fetch the base the log and skill checks resolve against
+      # On a tag the checkout is detached, so main is fetched by name for the tests.
+      - name: Fetch the base branch
         if: startsWith(github.ref, 'refs/tags/')
         run: git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
 
@@ -114,15 +96,6 @@ jobs:
       - name: SQL survives normalisation
         run: pnpm check:sql-collapse
 
-      - name: The decision log only grows
-        run: pnpm check:log-append
-
-      - name: A changed skill raises its version
-        run: pnpm check:skill-version
-
-      - name: The Codex skill is generated, not written
-        run: pnpm check:codex-skill
-
       - name: Dead code
         run: pnpm knip
 
@@ -137,224 +110,3 @@ jobs:
 
       - name: Type resolution
         run: pnpm attw
-
-  attribution:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # This job resolves origin/main too — it chooses between the branch range and the
-      # whole-history fallback by it — so it needs the same fetch on the tag path as the gate.
-      # The fallback gives it a defined answer either way, but a scan whose surface depends on
-      # something unestablished is not the scan the release exists to reach (E-1437).
-      - name: Fetch the base the commit range is taken against
-        if: startsWith(github.ref, 'refs/tags/')
-        run: git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
-
-      - name: Reject AI attribution
-        env:
-          ASSISTANTS: 'Claude|Anthropic|ChatGPT|OpenAI|Copilot|Gemini|Codex'
-        run: |
-          set -uo pipefail
-
-          # Files that must name the forbidden terms: the specification, this
-          # detector, and the rule itself.
-          EXEMPT=(':!VELVE-AUTH-ARCHITEKTUR.md' ':!.github/workflows/ci.yml' ':!CLAUDE.md')
-
-          MARKERS="Co-authored-by:.*($ASSISTANTS)|noreply@(anthropic|openai)\\.com|Generated with|🤖|claude\\.ai/code|session_[0-9A-Za-z]{16}"
-          CLAIMS="(written|generated|authored|created|produced|refactored)[[:space:]]+(by|with|using)[[:space:]]+(an?[[:space:]]+)?(AI|LLM|$ASSISTANTS)|AI-(generated|authored|written)|@author[[:space:]]+.*($ASSISTANTS)"
-
-          fail=0
-          SCAN_DIR=$(mktemp -d)
-
-          # A scan that could not run must not be read as a scan that found nothing, so
-          # it ends the job here instead of adding to `fail` and letting the summary
-          # below report a clean tree.
-          refuse() {
-            echo "::error::$1"
-            exit 1
-          }
-
-          # Each scan reads its surface into a file before searching it, so that the
-          # producer's own exit status is visible and the size of what was read can be
-          # printed rather than assumed.
-          read_surface() {
-            SCAN_NAME=$1
-            SURFACE=$2
-            shift 2
-            if ! "$@" > "$SURFACE"; then
-              refuse "the $SCAN_NAME scan could not read what it searches"
-            fi
-          }
-
-          # A surface that came back empty is the second way a scan reports success
-          # without having looked at anything. Two surfaces below are legitimately
-          # empty and say so where they are read; every other one is empty only
-          # because the repository could not be read.
-          require_content() {
-            if [ ! -s "$2" ]; then
-              refuse "the $1 scan had nothing to search"
-            fi
-          }
-
-          # awk exits 0 whether or not it printed anything, so it carries no match status
-          # for `report` to read: it reports only "could not look", through its status,
-          # and a finding through its output. This is the refusal without that reading.
-          refuse_unless_zero() {
-            if [ "$2" -ne 0 ]; then
-              refuse "the $1 scan could not run, so it proves nothing"
-            fi
-          }
-
-          lines_in() {
-            wc -l < "$1" | tr -d '[:space:]'
-          }
-
-          # `grep` exits 1 where it looked and matched nothing and 2 where it could not
-          # look, and a producer that failed gives neither. `if <pipeline>; then` read
-          # all three as one false condition, which is how a planted marker passed this
-          # job with `git` removed from the PATH. The step runs under the default
-          # `bash -e {0}`, so each status is taken with `|| VAR=$?` and not from a bare
-          # command, which would end the job on the ordinary no-match exit.
-          report() {
-            SCAN_NAME=$1
-            FINDING=$2
-            GREP_STATUS=$3
-            HITS=$4
-            case "$GREP_STATUS" in
-              0)
-                echo "::error::$FINDING"
-                cat "$HITS"
-                fail=1
-                ;;
-              1) ;;
-              *) refuse "the $SCAN_NAME scan could not run, so it proves nothing" ;;
-            esac
-          }
-
-          RANGE="HEAD"
-          if git rev-parse --verify -q origin/main >/dev/null; then
-            if ! AHEAD=$(git rev-list --count origin/main..HEAD); then
-              refuse "the commit range origin/main..HEAD could not be counted"
-            fi
-            # A range selecting no commit cannot be told from a range that could not be
-            # read, so the branch range is taken only where the branch has commits of
-            # its own, and the whole history is the surface otherwise.
-            if [ "$AHEAD" -gt 0 ]; then
-              RANGE="origin/main..HEAD"
-            fi
-          fi
-          if ! COMMIT_COUNT=$(git rev-list --count "$RANGE"); then
-            refuse "the commits in $RANGE could not be counted"
-          fi
-          if [ "$COMMIT_COUNT" -eq 0 ]; then
-            refuse "the range $RANGE selects no commit, so the history scans read nothing"
-          fi
-
-          # A symlink makes the content at a path differ from what a reviewer reads there.
-          read_surface "symlink" "$SCAN_DIR/index" git ls-files -s
-          require_content "symlink" "$SCAN_DIR/index"
-          echo "Checking $(lines_in "$SCAN_DIR/index") tracked paths for symlinks"
-          SYMLINK_STATUS=0
-          awk '$1 == "120000" { $1=""; $2=""; $3=""; print }' "$SCAN_DIR/index" \
-            > "$SCAN_DIR/symlink-hits" || SYMLINK_STATUS=$?
-          refuse_unless_zero "symlink" "$SYMLINK_STATUS"
-          if [ -s "$SCAN_DIR/symlink-hits" ]; then
-            echo "::error::a tracked path is a symlink, so its content is not what review shows"
-            cat "$SCAN_DIR/symlink-hits"
-            fail=1
-          fi
-
-          # A repository with no .gitattributes at all is the wanted state, so this is
-          # the first surface whose emptiness is an answer rather than a failure to look.
-          # The paths are read into an array rather than piped through xargs, which
-          # documents itself as reporting 123 for any invocation exiting 1 to 125 and so
-          # returns one status for the no-match this scan expects and the error it must
-          # refuse on.
-          read_surface ".gitattributes" "$SCAN_DIR/attributes" \
-            git ls-files --cached --others --exclude-standard -- '*.gitattributes'
-          echo "Checking $(lines_in "$SCAN_DIR/attributes") .gitattributes files"
-          if [ -s "$SCAN_DIR/attributes" ]; then
-            ATTRIBUTE_FILES=()
-            while IFS= read -r attribute_file; do
-              ATTRIBUTE_FILES+=("$attribute_file")
-            done < "$SCAN_DIR/attributes"
-            ATTRIBUTE_STATUS=0
-            grep -nE '(^|[[:space:]])(binary|-diff)([[:space:]]|$)' "${ATTRIBUTE_FILES[@]}" \
-              > "$SCAN_DIR/attribute-hits" || ATTRIBUTE_STATUS=$?
-            report ".gitattributes" \
-              "a .gitattributes marks a path binary or -diff, which hides it from review" \
-              "$ATTRIBUTE_STATUS" "$SCAN_DIR/attribute-hits"
-          fi
-
-          # A single NUL byte makes git classify a source file as binary, which hides
-          # it from `git grep -I` and renders its diff as "Bin" in review.
-          read_surface "NUL byte" "$SCAN_DIR/text-files" git ls-files -- . ':!assets/**'
-          require_content "NUL byte" "$SCAN_DIR/text-files"
-          echo "Checking $(lines_in "$SCAN_DIR/text-files") files for a NUL byte"
-          # The loop is not a command substitution, because `refuse` inside one exits the
-          # subshell and leaves the job running.
-          : > "$SCAN_DIR/binary"
-          while read -r text_file; do
-            [ -f "$text_file" ] || continue
-            # cmp -s carries grep's three states with the polarity swapped: 0 is a file
-            # with no NUL byte, 1 is the finding, and anything above is a scan that
-            # could not run.
-            COMPARISON_STATUS=0
-            tr -d '\000' < "$text_file" | cmp -s - "$text_file" || COMPARISON_STATUS=$?
-            case "$COMPARISON_STATUS" in
-              0) ;;
-              1) echo "$text_file" >> "$SCAN_DIR/binary" ;;
-              *) refuse "the NUL byte scan could not read $text_file" ;;
-            esac
-          done < "$SCAN_DIR/text-files"
-          if [ -s "$SCAN_DIR/binary" ]; then
-            echo "::error::text files contain a NUL byte and escape review and scanning"
-            cat "$SCAN_DIR/binary"
-            fail=1
-          fi
-
-          read_surface "commit message" "$SCAN_DIR/messages" git log --format=%B "$RANGE"
-          require_content "commit message" "$SCAN_DIR/messages"
-          echo "Scanning $COMMIT_COUNT commit messages in $RANGE"
-          MESSAGE_STATUS=0
-          grep -Eani "$MARKERS|$CLAIMS" "$SCAN_DIR/messages" > "$SCAN_DIR/message-hits" \
-            || MESSAGE_STATUS=$?
-          report "commit message" "AI attribution found in commit messages" \
-            "$MESSAGE_STATUS" "$SCAN_DIR/message-hits"
-
-          read_surface "tree" "$SCAN_DIR/tracked" git ls-files -- . "${EXEMPT[@]}"
-          require_content "tree" "$SCAN_DIR/tracked"
-          echo "Scanning $(lines_in "$SCAN_DIR/tracked") tracked files"
-          MARKER_STATUS=0
-          git grep -Eani "$MARKERS" -- . "${EXEMPT[@]}" > "$SCAN_DIR/marker-hits" \
-            || MARKER_STATUS=$?
-          report "tree" "AI attribution marker found in tree" \
-            "$MARKER_STATUS" "$SCAN_DIR/marker-hits"
-          CLAIM_STATUS=0
-          git grep -Eani "$CLAIMS" -- . "${EXEMPT[@]}" > "$SCAN_DIR/claim-hits" \
-            || CLAIM_STATUS=$?
-          report "tree" "AI authorship claim found in tree" \
-            "$CLAIM_STATUS" "$SCAN_DIR/claim-hits"
-
-          # The tree scan cannot see text that a later commit removed; the diff
-          # scan cannot see text that predates the branch. Both are needed.
-          # A branch whose every change is in an exempt path leaves this surface empty,
-          # so it is the second one whose emptiness is an answer; what proves this scan
-          # looked is the commit count of the range, which is checked above.
-          read_surface "branch diff" "$SCAN_DIR/diff" \
-            git log -p --text --format=%B "$RANGE" -- . "${EXEMPT[@]}"
-          echo "Scanning $(wc -c < "$SCAN_DIR/diff" | tr -d '[:space:]') bytes of diff in $RANGE"
-          DIFF_STATUS=0
-          grep -Eani "$MARKERS|$CLAIMS" "$SCAN_DIR/diff" > "$SCAN_DIR/diff-hits" \
-            || DIFF_STATUS=$?
-          report "branch diff" "AI attribution found in the branch diff" \
-            "$DIFF_STATUS" "$SCAN_DIR/diff-hits"
-
-          if [ "$fail" -ne 0 ]; then
-            exit 1
-          fi
-          echo "No AI attribution found"

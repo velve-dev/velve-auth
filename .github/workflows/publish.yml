@@ -90,7 +90,7 @@ jobs:
       VERSION: ${{ needs.decide.outputs.version }}
       DIST_TAG: ${{ needs.decide.outputs.dist_tag }}
     steps:
-      # The log, skill and attribution checks resolve origin/main and read the history behind it.
+      # Some tests read the history behind origin/main.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0

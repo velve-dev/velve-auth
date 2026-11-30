@@ -5,20 +5,17 @@ import { chunksOf } from "./source-text.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
-const REQUIREMENTS = "VELVE-AUTH-ARCHITECTURE.md";
-/** The curated case study and the complete log it is drawn from; the second may not exist yet. */
-const DECISION_LOGS = ["CASE-STUDY.md", "docs/decisions/log.md"];
+const DECISIONS = "docs/decisions.md";
 
 /** Every identifier anywhere in a comment is checked, so nesting and line breaks hide none. */
-const IDENTIFIER = /\b(S-[A-Z]+-\d+|E-\d+)\b/g;
+const IDENTIFIER = /\b(S-[A-Z]+-\d+|E-\d+|L-\d+)\b/g;
 /** A bracket that opens like a citation and holds nothing this scan can resolve. */
-const BRACKETED_CANDIDATE = /\(([SE]-[^()\s]*)\)/g;
-const WHOLE_IDENTIFIER = /^(?:S-[A-Z]+-\d+|E-\d+)$/;
+const BRACKETED_CANDIDATE = /\(([SEL]-[^()\s]*)\)/g;
+const WHOLE_IDENTIFIER = /^(?:S-[A-Z]+-\d+|[EL]-\d+)$/;
 
-/** A requirement is defined by the list item that states it, not by the tables that cite it. */
-const REQUIREMENT_DEFINITION = /^- \*\*(S-[A-Z]+-\d+):\*\*/gm;
-/** The two entry forms test/decision-log.test.ts accepts, and only those. */
-const DECISION_DEFINITIONS = [/^\*\*E-(\d+) — /gm, /^`E-(\d+)` · /gm];
+/** An id is defined by a line of the decisions file that starts with it, whether as a list item,
+ * a heading or in backticks or bold. */
+const DEFINITION = /^[\s>*#-]*[`*]*((?:S-[A-Z]+-\d+|[EL]-\d+))\b/gm;
 
 function read(path) {
 	return readFileSync(`${repositoryRoot}/${path}`, "utf8");
@@ -30,21 +27,12 @@ function canonical(identifier) {
 	return identifier.replace(/\d+$/, (number) => String(Number(number)));
 }
 
-function definedRequirements() {
-	return new Set(
-		[...read(REQUIREMENTS).matchAll(REQUIREMENT_DEFINITION)].map((m) => canonical(m[1])),
-	);
-}
-
-function definedDecisions() {
-	const defined = new Set();
-	for (const path of DECISION_LOGS.filter((p) => existsSync(`${repositoryRoot}/${p}`))) {
-		const log = read(path);
-		for (const form of DECISION_DEFINITIONS) {
-			for (const match of log.matchAll(form)) defined.add(`E-${Number(match[1])}`);
-		}
+function definedIdentifiers() {
+	if (!existsSync(`${repositoryRoot}/${DECISIONS}`)) {
+		console.error(`Decision references cannot be checked: ${DECISIONS} does not exist.`);
+		process.exit(1);
 	}
-	return defined;
+	return new Set([...read(DECISIONS).matchAll(DEFINITION)].map((m) => canonical(m[1])));
 }
 
 function sourceFiles() {
@@ -87,25 +75,15 @@ function referencesIn(path) {
 }
 
 const files = sourceFiles();
-const requirements = definedRequirements();
-const decisions = definedDecisions();
+const defined = definedIdentifiers();
 
-/** Each of these looks exactly like a tree whose every citation resolves, which is what CLAUDE.md §5
- * asks a check to tell apart from a clean result. */
+/** Each of these looks exactly like a tree whose every citation resolves. */
 if (files.length === 0) {
 	console.error("Decision references cannot be checked: no source file was read.");
 	process.exit(1);
 }
-if (requirements.size === 0) {
-	console.error(
-		`Decision references cannot be checked: ${REQUIREMENTS} defined no S- requirement.`,
-	);
-	process.exit(1);
-}
-if (decisions.size === 0) {
-	console.error(
-		`Decision references cannot be checked: ${DECISION_LOGS.join(" and ")} defined no E- entry.`,
-	);
+if (defined.size === 0) {
+	console.error(`Decision references cannot be checked: ${DECISIONS} defines no identifier.`);
 	process.exit(1);
 }
 
@@ -117,27 +95,22 @@ if (citations.length === 0) {
 	process.exit(1);
 }
 
-const dead = citations.filter(({ identifier }) => {
-	const known = identifier.startsWith("S-") ? requirements : decisions;
-	return !known.has(canonical(identifier));
-});
+const dead = citations.filter(({ identifier }) => !defined.has(canonical(identifier)));
 
 if (malformed.length > 0) {
 	console.error("A comment brackets something shaped like a citation that is not an identifier:");
 	for (const { path, line, text } of malformed) console.error(`  ${path}:${line} — ${text}`);
-	console.error("A citation is one S-CLASS-n requirement or one E-n decision in parentheses.");
+	console.error("A citation is one S-CLASS-n, E-n or L-n identifier in parentheses.");
 	process.exit(1);
 }
 
 if (dead.length > 0) {
 	console.error("A comment cites an identifier that no document defines:");
 	for (const { path, line, identifier } of dead) console.error(`  ${path}:${line} — ${identifier}`);
-	console.error(
-		`S- identifiers are defined in ${REQUIREMENTS}, E- identifiers in ${DECISION_LOGS.join(" or ")}.`,
-	);
+	console.error(`Every cited identifier needs a line in ${DECISIONS}.`);
 	process.exit(1);
 }
 
 console.log(
-	`decision refs: ${citations.length} citations in ${files.length} files, every one defined (${requirements.size} requirements, ${decisions.size} decisions)`,
+	`decision refs: ${citations.length} citations in ${files.length} files, every one defined (${defined.size} identifiers)`,
 );

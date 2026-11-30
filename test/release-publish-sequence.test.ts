@@ -10,9 +10,9 @@ const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 /** The two shell blocks a maintainer pastes to publish, read from the document that states them,
  * so these cases hold the sequence that is written down and not a copy of it. */
 function publishingBlocks(): [string, string] {
-	const method = readFileSync(`${repositoryRoot}docs/working-method.md`, "utf8");
-	const start = method.indexOf("### Publishing a version");
-	const section = method.slice(start, method.indexOf("\n## ", start));
+	const guide = readFileSync(`${repositoryRoot}CONTRIBUTING.md`, "utf8");
+	const start = guide.indexOf("## Publishing a version");
+	const section = guide.slice(start);
 	const blocks = [...section.matchAll(/```sh\n([\s\S]*?)```/g)].map((match) => String(match[1]));
 	expect(blocks).toHaveLength(2);
 	return [String(blocks[0]), String(blocks[1])];
@@ -164,7 +164,7 @@ describe("the release tier has passed over the published commit before the publi
 
 /**
  * `git tag -s` needs a signing key, which a maintainer's machine may not have configured. Run after
- * the publish, its refusal leaves a published version without the tag DOCUMENTATION.md names as
+ * the publish, its refusal leaves a published version without the tag CONTRIBUTING.md names as
  * what ties it to its source, and without the registry check that follows it.
  */
 describe("the signed tag exists before the version is published", () => {
