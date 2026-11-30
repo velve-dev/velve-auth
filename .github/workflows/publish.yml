@@ -150,16 +150,9 @@ jobs:
           name: package
           path: ${{ runner.temp }}/package
       - run: npm publish "$RUNNER_TEMP/package/velve-auth-$VERSION.tgz" --ignore-scripts --provenance --access public --tag "$DIST_TAG"
-      # npm was still processing 2.0.0 when the check's default of 180 s ran out, so the check
-      # after a publish waits fifteen minutes before it calls the version absent (E-3574). It is the
-      # script check:published-version names, run by node so that no pnpm is installed here.
-      - name: Check the registry serves the published version
-        env:
-          VELVE_REGISTRY_DEADLINE_MS: "900000"
-        run: node tools/check-published-version.mjs "$DIST_TAG"
 
-  # The tag is written after the publish, so a tag on the remote always names a version that is on
-  # the registry. This job alone can write to the repository, it holds no OIDC token, and it runs no
+  # The tag is written once npm accepted the publish, so a tag on the remote always names a version
+  # that is on the registry. This job alone can write to the repository, it holds no OIDC token, and it runs no
   # action, so the write token reaches only the two API calls that create the annotated tag.
   tag:
     needs: [decide, publish]
@@ -176,3 +169,26 @@ jobs:
         run: |
           TAG_OBJECT=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="v$VERSION" -f message="v$VERSION" -f object="$GITHUB_SHA" -f type=commit --jq .sha)
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$TAG_OBJECT"
+
+  # The registry check runs beside the tag rather than before it, so a slow or failing check never
+  # leaves a version npm accepted without its tag. It holds no token beyond reading the repository.
+  registry:
+    needs: [decide, publish]
+    if: github.ref == 'refs/heads/main' && needs.decide.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    env:
+      DIST_TAG: ${{ needs.decide.outputs.dist_tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      # npm was still processing 2.0.0 when the check's default of 180 s ran out, so the check
+      # after a publish waits fifteen minutes before it calls the version absent (E-3574). It is the
+      # script check:published-version names, run by node so that nothing is installed here.
+      - name: Check the registry serves the published version
+        env:
+          VELVE_REGISTRY_DEADLINE_MS: "900000"
+        run: node tools/check-published-version.mjs "$DIST_TAG"

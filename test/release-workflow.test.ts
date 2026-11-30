@@ -363,10 +363,17 @@ describe("the publish workflow", () => {
 	});
 
 	it("declares exactly the jobs a publish is made of, each waiting for the one before", () => {
-		expect([...publishJobs.keys()]).toStrictEqual(["decide", "verify", "publish", "tag"]);
+		expect([...publishJobs.keys()]).toStrictEqual([
+			"decide",
+			"verify",
+			"publish",
+			"tag",
+			"registry",
+		]);
 		expect(needsOf(job("verify", publishJobs))).toStrictEqual(["decide"]);
 		expect(needsOf(job("publish", publishJobs))).toStrictEqual(["decide", "verify"]);
 		expect(needsOf(job("tag", publishJobs))).toStrictEqual(["decide", "publish"]);
+		expect(needsOf(job("registry", publishJobs))).toStrictEqual(["decide", "publish"]);
 	});
 
 	/** A second push waits rather than cancelling a publish halfway, and then finds its version on
@@ -437,21 +444,21 @@ describe("the publish workflow", () => {
 	it("grants the publish job an OIDC token and the tag job a write to contents, and nothing more", () => {
 		expect(jobPermissions(job("publish", publishJobs))).toStrictEqual({ "id-token": "write" });
 		expect(jobPermissions(job("tag", publishJobs))).toStrictEqual({ contents: "write" });
+		expect(jobPermissions(job("registry", publishJobs))).toStrictEqual({});
 		expect(publish).toContain("\npermissions:\n  contents: read\n\n");
 	});
 
-	/** The registry check reads what the publish made, and the tag is written only once the version
-	 * is on the registry, by a job that waits for the publish. */
-	it("checks the registry after the publish, and tags the published commit afterwards", () => {
+	/** The registry check and the tag each wait for the publish and not for each other, so a slow
+	 * check never leaves a published version untagged; the publish job itself writes no tag. */
+	it("tags the published commit and checks the registry in two jobs after the publish", () => {
 		const region = job("publish", publishJobs);
-		const order = ["npm publish ", 'node tools/check-published-version.mjs "$DIST_TAG"'].map(
-			(text) => region.indexOf(text),
-		);
 		const tag = job("tag", publishJobs);
 
-		expect(order.every((position) => position > 0)).toBe(true);
-		expect([...order].sort((a, b) => a - b)).toStrictEqual(order);
-		expect(region).not.toMatch(/git (?:tag|push)/);
+		expect(region).toContain("npm publish ");
+		expect(region).not.toMatch(/git (?:tag|push)|check-published-version/);
+		expect(job("registry", publishJobs)).toContain(
+			'node tools/check-published-version.mjs "$DIST_TAG"',
+		);
 		expect(tag).toContain('-f tag="v$VERSION"');
 		expect(tag).toContain('-f object="$GITHUB_SHA"');
 		expect(tag).toContain('-f ref="refs/tags/v$VERSION"');
@@ -461,7 +468,7 @@ describe("the publish workflow", () => {
 	 * job that publishes installs no pnpm, so it runs the script `check:published-version` names
 	 * with node, and the script has to stay exactly that command. */
 	it("gives the registry check after the publish fifteen minutes", () => {
-		const region = withoutYamlComments(job("publish", publishJobs));
+		const region = withoutYamlComments(job("registry", publishJobs));
 		const step = region.slice(
 			region.lastIndexOf("\n      - ", region.indexOf("check-published-version")),
 		);

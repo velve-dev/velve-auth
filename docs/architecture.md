@@ -138,5 +138,6 @@ tests sign in through.
 - `release.yml`: on a version tag, the gate, both slow tiers and the tag check.
 - `publish.yml`: on a push to `main` that raises the version, the gate and the
   release tier, which pack the tarball; then a job in the `npm-publish`
-  environment that holds only the OIDC token publishes that tarball, and a job
-  that holds only `contents: write` and runs no action writes the tag.
+  environment that holds only the OIDC token publishes that tarball; after it, a
+  job that holds only `contents: write` and runs no action writes the tag, and a
+  job without write access checks the registry.
