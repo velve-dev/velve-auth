@@ -23,6 +23,8 @@ that states the rule.
 - **S-FIX-4** — The state between password and second factor is a row in `velve.pending_authentication` with its own token and cookie.
 - **S-FIX-5** — The session cookie has the configured `__Host-` name, no `Domain` and `Path=/` in every response.
 - **S-FIX-6** — Password reset and password change revoke all other sessions of the user.
+- **S-FIX-7** — When an account has a second factor, redeeming a mailed reset token writes no password, revokes no session and creates no session; it spends the token and answers `second_factor_required` with the new password held back sealed in the pending row.
+- **S-FIX-8** — Password, revocation of all sessions and new session of a held-back reset happen only when the second factor completes, in the transaction that removes the pending row and only while the seal under the account lock is unchanged.
 - **S-ENUM-1** — `POST /sign-in/password` with a wrong password answers an existing and an unknown identifier with the same status, headers (apart from `Date`) and body bytes.
 - **S-ENUM-2** — `POST /sign-in/password` with a wrong password answers the same for a missing, unconfirmed, confirmed, disabled or password-less account.
 - **S-ENUM-3** — `POST /sign-up` answers a taken and a free email with the same status, headers and body bytes, apart from fields the caller sent.
@@ -31,6 +33,8 @@ that states the rule.
 - **S-ENUM-6** — The true reason of every refused sign-in is logged, and logged and delivered reasons split in exactly one place.
 - **S-ENUM-7** — In mode `email` no endpoint answers whether an address exists.
 - **S-ENUM-8** — `GET /username/available` returns only `available` and the rejection reason, has its own bucket of 10 per minute per address prefix and offers no prefix or similarity search.
+- **S-ENUM-9** — While an account has turned recovery off, password reset and magic-link requests take the unknown-address branch for its address, and redeeming a link of the account answers as for an unknown token without spending it.
+- **S-ENUM-10** — `POST /passkey-recovery/request` runs the same statements and answers alike for an unknown address, an account with recovery off and an account with recovery on, calling the send callback exactly once.
 - **S-REPLAY-1** — Every single-use artefact is a row keyed by `sha256(token)` with a `purpose` and an `expires_at`.
 - **S-REPLAY-2** — A one-time token is redeemed only by one `DELETE … WHERE token_sha256 = $1 AND purpose = $2 AND expires_at > now() RETURNING …`.
 - **S-REPLAY-3** — An expired, a used and an unknown token get byte-identical answers.
@@ -49,6 +53,7 @@ that states the rule.
 - **S-TOKEN-4** — A one-time token acts only on the account in `one_time_token.user_id`.
 - **S-TOKEN-5** — Deleting a user cascades to all fourteen user-bound tables.
 - **S-TOKEN-6** — Every column in schema `velve` that references `velve.user(id)`, plugin tables included, has a foreign key with `ON DELETE CASCADE`.
+- **S-TOKEN-7** — `oneTimeToken.resolve` names the account and purpose of a token only if its row passes every check a redemption makes, and answers every other token with the same `null`.
 - **S-RATE-1** — The address rate key is the `/64` prefix for IPv6 and the full address for IPv4.
 - **S-RATE-2** — Requests from different addresses of one `/64` share one bucket.
 - **S-RATE-3** — `X-Forwarded-For` is read only when `trustedProxies` is configured.
@@ -57,6 +62,8 @@ that states the rule.
 - **S-RATE-6** — A counter advances in one `INSERT … ON CONFLICT … DO UPDATE … RETURNING` statement.
 - **S-RATE-7** — The account counter key is `HMAC(token-pepper, normalised identifier)`, not the account id.
 - **S-RATE-8** — The per-route counter only raises the alarm and refuses no request.
+- **S-RATE-9** — A proof-of-work challenge is stateless: random bytes, difficulty, expiry and an HMAC over the route name under a key derived from `cookie-sig`, and every unusable solution answers `proof_of_work_required` alike.
+- **S-RATE-11** — With `rateLimit.proofOfWork`, the sign-up, reset-request, magic-link-request and recovery-request routes ask for a solved challenge on every call, and password and passkey sign-in ask once a failure counter reaches the threshold, before the account bucket, the KDF and the mail.
 - **S-COOKIE-1** — The session cookie has the configured `__Host-` name and carries `HttpOnly`, `Secure`, `SameSite=Lax` by default and `Path=/`.
 - **S-COOKIE-2** — No option turns off `HttpOnly` or `Secure` or adds a `Domain` to the session cookie.
 - **S-COOKIE-3** — The pending cookie `__Host-velve_pending` lives 5 minutes and has the session cookie's attributes.
@@ -88,6 +95,7 @@ that states the rule.
 - **S-LINK-5** — If a provider reports no email, `velve.user.email` stays NULL in mode `username`.
 - **S-LINK-6** — `provider_email_verified` is stored per identity and updated at every sign-in.
 - **S-LINK-7** — Linking another identity issues a new session row with a new token.
+- **S-LINK-9** — While a passkey recovery waits, every session of the account sees it and can cancel it, and its start is announced to the address and through `afterPasskeyRecoveryStart` with the `userId` only.
 - **S-CACHE-1** — The core answers "who is signed in" with a database query on every request.
 - **S-CACHE-2** — Session resolution is one query joined on `velve.user` that checks both deadlines and `disabled_at`.
 - **S-CACHE-3** — Disabling an account takes effect on the next request of every session.
@@ -120,6 +128,7 @@ that states the rule.
 - **S-RACE-4** — Of 50 simultaneous submissions of one recovery code, exactly one succeeds.
 - **S-RACE-5** — Session re-issue and password change each run in one transaction.
 - **S-RACE-6** — The rehash writes by compare-and-swap.
+- **S-RACE-7** — The link and the recovery code of a passkey recovery are each spent by the one statement that removes their row, so concurrent starts have exactly one winner and an account never has more than one waiting recovery.
 - **S-DEFAULT-1** — Every security setting defaults to the secure value.
 - **S-DEFAULT-2** — No option turns off revoking other sessions on password change or reset.
 - **S-DEFAULT-3** — No option turns off PKCE, the state check, the origin check or rate limiting.
@@ -127,6 +136,7 @@ that states the rule.
 - **S-DEFAULT-5** — A name conflict between plugins or with the core is a start error.
 - **S-DEFAULT-6** — Argon2id defaults to `m = 19456` KiB, `t = 2`, `p = 1`, 32-byte output and 16-byte salt, and can only be raised.
 - **S-DEFAULT-7** — The optional `hash-wasm` accelerator produces Argon2id values bit-identical to `@noble/hashes`.
+- **S-DEFAULT-8** — With `webauthn.requireDiscoverableCredential` on, every passkey registration, in a session and at the end of a recovery, requests a discoverable credential with required user verification and accepts it only when the checked attestation carries `UV` and `credProps.rk` is `true`.
 - **S-DOS-1** — A password under 8 characters or over 4096 bytes is refused before any KDF call.
 - **S-DOS-2** — The length check depends only on the input and runs before the user is resolved.
 - **S-DOS-3** — A semaphore limits concurrent KDF calls to `min(4, cpus)`.
@@ -143,6 +153,9 @@ that states the rule.
 - **S-INTEG-8** — `maintenance.sealSecurityState()` seals existing accounts and re-encrypts their envelopes in the bound form.
 - **S-INTEG-9** — Every session, one-time token, pending authentication and WebAuthn challenge row carries a `token-mac` HMAC, and a row that fails it counts as missing.
 - **S-INTEG-10** — An account has at most `limits.passkeysPerAccount` passkeys (20) and `limits.identitiesPerAccount` identities (10).
+- **S-INTEG-11** — The recovery switch is a component of the seal and changes only through `user.disableRecovery` and `user.enableRecovery` under the account lock, keeping the epoch and revoking no session.
+- **S-INTEG-12** — A waiting passkey recovery and the `passkey_recovery` generation are components of the seal; start, cancel and activation are sealed changes under the account lock, and the held passkey signs nothing in before activation.
+- **S-INTEG-13** — With `webauthn.attestation` an attestation counts as verified only when it is a full `packed` attestation with an AAGUID whose chain leads to a configured root without fetching a revocation list.
 
 ## Decided gaps
 
@@ -770,3 +783,69 @@ that states the rule.
 - **E-3572** — Every job that runs the unit tests checks out the whole history.
 - **E-3574** — The registry check after a publish waits up to fifteen minutes.
 - **E-3600** — A rehash of the verified password keeps the components version.
+- **E-3631** — The password held back by a reset is stored sealed in two columns of the pending row.
+- **E-3632** — The removal of a reset's pending row is the proof under which its completion acts.
+- **E-3633** — Recovery codes count as a second factor for the mailed reset.
+- **E-3634** — The pending row's token MAC binds the held-back password.
+- **E-3661** — The challenge key is expanded from `cookie-sig` and is not a ninth purpose.
+- **E-3662** — The application's two proof-of-work numbers are asked per request and clamped, and an answer that is no number takes the strictest bound.
+- **E-3663** — Client and server hash the challenge as handed out followed by an eight-byte nonce, built in one module.
+- **E-3664** — The challenge expiry is handed out and decided by the database clock.
+- **E-3666** — Passkey sign-in counts failures by address only.
+- **E-3667** — Failure counters are `rate_bucket` rows that forget one failure an hour.
+- **E-3668** — The proof is spent before the account bucket, the KDF and the mail.
+- **E-3669** — A guard is held against the route object, not written in its declaration.
+- **E-3670** — The challenge route is a reading GET that exists only while the proof of work is configured.
+- **E-3671** — The worker ships as a module beside the client, and the calling thread solves when it cannot run.
+- **E-3672** — The client asks again once on the stable code and can prepare a solution ahead of the call.
+- **E-3677** — The solution field is reserved only while the proof of work is on, and a `cookie-sig` key that cannot sign refuses the start.
+- **E-3690** — A one-time token is resolved by a server method of its own namespace, in the modes that mail a link.
+- **E-3693** — A row a resolve refuses is reported with the redemption's occasion.
+- **E-3696** — The resolve verifies the seal against the anchors without recording it with one.
+- **E-3711** — The address-change notice names neither the new address nor a link.
+- **E-3712** — The previous address is the one the confirmation read under the account lock, and the notice goes out after the commit.
+- **E-3713** — A notice that cannot be sent fails the answer and leaves the change committed.
+- **E-3714** — `afterEmailChange` carries only the account id, runs after the commit and cannot undo the change.
+- **E-3717** — A refusing hook does not hide a notice that was not sent.
+- **E-3718** — The log line of a double failure names a refusing hook by its code.
+- **E-3731** — The encoding appends the recovery switch only while it is on.
+- **E-3733** — The recovery switch names its account through an actor of its own.
+- **E-3734** — The recovery switch is audited through the operator's log once it has committed.
+- **E-3735** — The recovery switch keeps the epoch and revokes no session.
+- **E-3747** — Turning recovery off ends every pending authentication of the account.
+- **E-3761** — Passkey recovery is off unless `webauthn.recovery` names its waiting period.
+- **E-3762** — The mailed recovery code is a one-time token of a fifth purpose that lives fifteen minutes.
+- **E-3763** — The new generation and the held passkey are appended to the encoding only when present.
+- **E-3764** — The waiting period is asked once and clamped to zero to thirty days.
+- **E-3765** — The registration challenge of a recovery names its account and is removed by its hash.
+- **E-3766** — Every registration goes through one ceremony, and the recovery's asks for user verification.
+- **E-3767** — The held-back passkey lives in its own table and never among the credentials.
+- **E-3768** — A due recovery is activated at its first use, under the lock, by the database clock.
+- **E-3769** — An activation leaves the new passkey as the only way in and ends everything mailed or pending.
+- **E-3770** — A waiting period of zero replaces every way in inside the registration's transaction.
+- **E-3771** — The address is told when a recovery starts and when it completes, from under the lock.
+- **E-3772** — The start's account bucket counts the attempts made with one link.
+- **E-3773** — `afterPasskeyRecoveryStart` names the account and nothing else and runs after the notice.
+- **E-3774** — Turning recovery off cancels a waiting recovery and retires its links.
+- **E-3775** — Reading a pending recovery changes no row, even past its activation time.
+- **E-3779** — An activation time a writer made infinite is a broken state, not an unreadable one.
+- **E-3780** — Any session of the account cancels a recovery, fresh or not.
+- **E-3781** — A cancel voids every recover challenge of the account.
+- **E-3782** — The recover challenge is spent in the transaction that asks for the waiting period.
+- **E-3811** — A preferred user verification beside the switch refuses the start.
+- **E-3812** — Only an own `rk` of true counts, and silence refuses.
+- **E-3813** — A refused registration in a session names its own code, and the recovery keeps its one answer.
+- **E-3814** — The discoverable-credential check runs after the attestation verified and costs what the ceremony already spends.
+- **E-3815** — The registration request names `credProps` itself.
+- **E-3841** — Attestation is requested as direct, and only where a list needs it.
+- **E-3842** — Only a full packed attestation whose chain reaches a configured root counts as verified.
+- **E-3843** — The attestation roots come from the application and are read once at the start.
+- **E-3844** — A certificate that names a revocation list is never handed to the verifier.
+- **E-3846** — A passkey's attested AAGUID and the authenticator list are optional fields of the encoding.
+- **E-3848** — A refused registration in a session names its own code, and a refused sign-in names none.
+- **E-3849** — The authenticator list is set by two server-only methods and refused without roots.
+- **E-3850** — An authenticator list that leaves no usable way in is refused unless the caller asks for it.
+- **E-3851** — A reseal ratifies no list and no attestation that the seal does not confirm.
+- **E-3853** — Every L-13 count asks the list, unlinking an identity included.
+- **E-3854** — Every registration refuses a certificate naming a revocation list before the verifier sees it.
+- **E-3855** — A chain naming a revocation list is verified as no attestation, and anything not read strictly is refused.
