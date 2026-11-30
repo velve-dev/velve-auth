@@ -4,54 +4,40 @@ import { describe, expect, it } from "vitest";
 import { testFilesOtherThan, testSuiteCitations } from "./requirement-citations.js";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
-const specification = readFileSync(`${repositoryRoot}/VELVE-AUTH-ARCHITEKTUR.md`, "utf8");
+const decisions = readFileSync(`${repositoryRoot}/docs/decisions.md`, "utf8");
 
-const REQUIREMENTS_HEADING = "## 5. Sicherheitsanforderungen";
-const TEST_PLAN_HEADING = "## 6. Prüfplan";
-const DECISION_LOG_HEADING = "## 7. Entscheidungsprotokoll";
+const REQUIREMENTS_HEADING = "## Security requirements";
+const NEXT_HEADING = "\n## ";
 
-const REQUIREMENT_DEFINITION = /^- \*\*(S-[A-Z]+-\d+):\*\*/gm;
-const TEST_CASE_ROW = /^\| (T-[A-Z]+-\d+) \| (S-[A-Z]+-\d+) \|/gm;
+const REQUIREMENT_LINE = /^- \*\*(S-[A-Z]+-\d+)\*\* — /gm;
 
-class UnreadableSpecificationError extends Error {
+class UnreadableDecisionsError extends Error {
 	constructor(what: string) {
-		super(`cannot read the specification: ${what}`);
-		this.name = "UnreadableSpecificationError";
+		super(`cannot read docs/decisions.md: ${what}`);
+		this.name = "UnreadableDecisionsError";
 	}
 }
 
 /**
- * A scan over the whole document would report the same emptiness for a renamed heading as for a
+ * A scan over the whole file would report the same emptiness for a renamed heading as for a
  * section that genuinely states nothing, so the bounds are looked up rather than assumed.
  */
-function section(opening: string, closing: string): string {
-	const start = specification.indexOf(opening);
+function section(opening: string): string {
+	const start = decisions.indexOf(opening);
 	if (start < 0) {
-		throw new UnreadableSpecificationError(`no heading reads ${opening}`);
+		throw new UnreadableDecisionsError(`no heading reads ${opening}`);
 	}
-	const end = specification.indexOf(closing, start);
-	if (end < 0) {
-		throw new UnreadableSpecificationError(`no heading reads ${closing} after ${opening}`);
-	}
-	return specification.slice(start, end);
+	const end = decisions.indexOf(NEXT_HEADING, start + opening.length);
+	return decisions.slice(start, end < 0 ? undefined : end);
 }
 
 function statedRequirements(): string[] {
-	const body = section(REQUIREMENTS_HEADING, TEST_PLAN_HEADING);
-	const stated = [...body.matchAll(REQUIREMENT_DEFINITION)].map((match) => String(match[1]));
+	const body = section(REQUIREMENTS_HEADING);
+	const stated = [...body.matchAll(REQUIREMENT_LINE)].map((match) => String(match[1]));
 	if (stated.length === 0) {
-		throw new UnreadableSpecificationError(`${REQUIREMENTS_HEADING} states no requirement`);
+		throw new UnreadableDecisionsError(`${REQUIREMENTS_HEADING} states no requirement`);
 	}
 	return [...new Set(stated)].sort();
-}
-
-function requirementsWithATestCase(): string[] {
-	const body = section(TEST_PLAN_HEADING, DECISION_LOG_HEADING);
-	const covered = [...body.matchAll(TEST_CASE_ROW)].map((match) => String(match[2]));
-	if (covered.length === 0) {
-		throw new UnreadableSpecificationError(`${TEST_PLAN_HEADING} names no test case`);
-	}
-	return [...new Set(covered)].sort();
 }
 
 /**
@@ -66,22 +52,17 @@ const NAMED_BY_NO_TEST: ReadonlyMap<string, string> = new Map([
 	],
 ]);
 
-describe("every requirement of section 5 has a test case in section 6", () => {
-	it("states a requirement and a test case for each other, and neither without the other", () => {
-		const stated = statedRequirements();
-		const tested = requirementsWithATestCase();
-
-		expect(tested).toEqual(stated);
+describe("the requirements in docs/decisions.md", () => {
+	it("are read from their own section", () => {
+		expect(statedRequirements().length).toBeGreaterThan(100);
 	});
 
 	it("refuses to answer when the requirements section cannot be found", () => {
-		expect(() => section("## 5. Something Else Entirely", TEST_PLAN_HEADING)).toThrow(
-			UnreadableSpecificationError,
-		);
+		expect(() => section("## Something Else Entirely")).toThrow(UnreadableDecisionsError);
 	});
 });
 
-describe("no requirement of section 5 goes unnamed by the test suite", () => {
+describe("no stated requirement goes unnamed by the test suite", () => {
 	it("reads citations out of more than one test file, so an empty result is a finding", () => {
 		const files = testFilesOtherThan(import.meta.url);
 		const citations = testSuiteCitations(files);
@@ -105,7 +86,7 @@ describe("no requirement of section 5 goes unnamed by the test suite", () => {
 		expect(stale).toEqual([]);
 	});
 
-	it("gives every listed requirement a reason and lists nothing section 5 does not state", () => {
+	it("gives every listed requirement a reason and lists nothing docs/decisions.md does not state", () => {
 		const stated = new Set(statedRequirements());
 		const listed = [...NAMED_BY_NO_TEST];
 

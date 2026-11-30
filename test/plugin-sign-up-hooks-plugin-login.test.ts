@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../src/core/db/migration-runner.js";
 import { coreMigrations } from "../src/core/db/migrations/index.js";
@@ -19,15 +18,15 @@ import {
 } from "./plugin-fixtures.js";
 
 /**
- * DOCUMENTATION.md says of a sign-up's hooks inside the registration that with `pluginDatabase` set
- * `ownTables.query` goes to the plugin login, "so its writes commit at once and stay when a cover
- * rolls back" (E-2795), and of an OAuth sign-up the same (E-2797). A plugin table with a foreign key
+ * With `pluginDatabase` set, `ownTables.query` in a sign-up's hooks inside the registration goes to
+ * the plugin login, so its writes commit at once and stay when a cover rolls back (E-2795), and an
+ * OAuth sign-up does the same (E-2797). A plugin table with a foreign key
  * to `velve.user` is the shape the plugin tests themselves migrate. The plugin login cannot see the
  * account row the registration has written and not committed, so a hook's insert keyed to the
  * `userId` that `afterUserCreate` names is refused with `23503`, the hook throws, and the sign-up
  * answers `internal_error`; nothing is written and nothing commits. A wait was expected and
  * `lock_timeout` bounds the plugin login in case one occurs, but the refusal comes at once. The
- * first case pins what happens; the second asks the reference to say it.
+ * case pins what happens.
  */
 
 const PASSWORD = "correct-horse-battery-staple";
@@ -106,13 +105,6 @@ afterAll(async () => {
 	await owner.close();
 });
 
-function signUpHookChapter(): string {
-	const reference = readFileSync(new URL("../DOCUMENTATION.md", import.meta.url), "utf8");
-	const from = reference.indexOf("**A sign-up runs all four of its points");
-	const to = reference.indexOf("**The password operations that issue a session");
-	return reference.slice(from, to);
-}
-
 describe("a sign-up hook writing its own table over the plugin login (E-2795, pluginDatabase)", () => {
 	it("refuses the hook's row for the created account and answers internal_error", async () => {
 		const email = "signuplogin@example.com";
@@ -125,11 +117,4 @@ describe("a sign-up hook writing its own table over the plugin login (E-2795, pl
 
 		expect([hookOutcomes, answer.status, row?.count]).toStrictEqual([["23503"], 500, 0]);
 	}, 30_000);
-
-	it("says in the reference that such a write is refused rather than committed at once", () => {
-		const chapter = signUpHookChapter();
-
-		expect(chapter).not.toBe("");
-		expect(chapter).toMatch(/foreign key/i);
-	});
 });

@@ -73,8 +73,7 @@ function routeNamed(name: string, path: string): PluginRoute<string> {
 /**
  * One id is a proper prefix of the other, so a message naming only `cartridge` still contains
  * `cart`. Every assertion below compares whole captured tokens in order for that reason, and the
- * order is the incumbent first and the arriving second, which `DOCUMENTATION.md` states as the
- * contract (E-1342).
+ * order is the incumbent first and the arriving second, which is the contract (E-1342).
  */
 const SHADOWING_ID = "cart";
 const SHADOWED_BY = "cartridge";

@@ -65,7 +65,7 @@ afterAll(async () => {
 });
 
 /**
- * CLAUDE.md §7 on what a row lock costs: "while it is held, every write of a user-owned row for that
+ * CONTRIBUTING.md on what a row lock costs: "while it is held, every write of a user-owned row for that
  * account waits, and if the transaction contains an outbound call the wait is that call's timeout."
  * This case measured that cost while `send` ran inside the minting transaction, and the finding is
  * what moved the call: the transaction now commits and the lock goes before the application's

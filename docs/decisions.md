@@ -1,0 +1,772 @@
+# Decisions
+
+The rules behind the identifiers cited in `src/` and `test/`. A comment such as
+`//changing a password needs to make all sessions invalid (S-FIX-6)` points to the line here
+that states the rule.
+
+- `S-` is a security requirement.
+- `L-` is a decided gap: a point that could have gone either way.
+- `E-` is a design decision.
+
+## Security requirements
+
+- **S-TIM-1** — Every password endpoint runs the same database and KDF calls in the same order for existing and unknown identifiers.
+- **S-TIM-2** — For an unknown identifier the core verifies a dummy PHC string with the default parameters through the same verifier.
+- **S-TIM-3** — The KDF result is compared in constant time over buffers of equal length.
+- **S-TIM-4** — A session is resolved by looking up `sha256(token)` only.
+- **S-TIM-5** — The rehash after a sign-in runs in the background after the response is sent.
+- **S-TIM-6** — Every endpoint that must not reveal whether an account exists does the same work either way and calls `send` exactly once.
+- **S-TIM-7** — An unconfirmed address does not change the sign-in; it shows only as `User.emailVerifiedAt`.
+- **S-FIX-1** — Every sign-in, second-factor completion, password change and new linked identity inserts a new session row with a new token and deletes the previous row in the same transaction.
+- **S-FIX-2** — No statement updates `velve.session.user_id`.
+- **S-FIX-3** — After an S-FIX-1 event the previous token gets the same answer as no cookie, and its row is gone.
+- **S-FIX-4** — The state between password and second factor is a row in `velve.pending_authentication` with its own token and cookie.
+- **S-FIX-5** — The session cookie has the configured `__Host-` name, no `Domain` and `Path=/` in every response.
+- **S-FIX-6** — Password reset and password change revoke all other sessions of the user.
+- **S-ENUM-1** — `POST /sign-in/password` with a wrong password answers an existing and an unknown identifier with the same status, headers (apart from `Date`) and body bytes.
+- **S-ENUM-2** — `POST /sign-in/password` with a wrong password answers the same for a missing, unconfirmed, confirmed, disabled or password-less account.
+- **S-ENUM-3** — `POST /sign-up` answers a taken and a free email with the same status, headers and body bytes, apart from fields the caller sent.
+- **S-ENUM-4** — `POST /sign-up` with a taken email sends one message to the existing address, with a sign-in link instead of a confirmation link.
+- **S-ENUM-5** — `POST /password/request-reset` and `POST /email/request-change` answer the same bytes for existing and unknown addresses.
+- **S-ENUM-6** — The true reason of every refused sign-in is logged, and logged and delivered reasons split in exactly one place.
+- **S-ENUM-7** — In mode `email` no endpoint answers whether an address exists.
+- **S-ENUM-8** — `GET /username/available` returns only `available` and the rejection reason, has its own bucket of 10 per minute per address prefix and offers no prefix or similarity search.
+- **S-REPLAY-1** — Every single-use artefact is a row keyed by `sha256(token)` with a `purpose` and an `expires_at`.
+- **S-REPLAY-2** — A one-time token is redeemed only by one `DELETE … WHERE token_sha256 = $1 AND purpose = $2 AND expires_at > now() RETURNING …`.
+- **S-REPLAY-3** — An expired, a used and an unknown token get byte-identical answers.
+- **S-REPLAY-4** — A TOTP code is accepted at most once per user and time step.
+- **S-REPLAY-5** — A WebAuthn challenge lives at most 5 minutes, is consumed by `DELETE … RETURNING` and is accepted only for its purpose.
+- **S-REPLAY-6** — An OAuth callback is accepted only if its `velve.oauth_flow` row still exists and has not expired.
+- **S-RAND-1** — Every secret random value comes from `crypto.getRandomValues`.
+- **S-RAND-2** — A session token is 32 random bytes encoded as base64url without a modulo mapping.
+- **S-RAND-3** — A recovery code carries 160 bits of entropy.
+- **S-RAND-4** — One-time tokens, OAuth `state`, PKCE verifiers and WebAuthn challenges carry at least 256 bits of entropy.
+- **S-RAND-5** — Secrets are generated in exactly one module.
+- **S-RAND-6** — Database keys from `gen_random_uuid()` and secrets are separate types.
+- **S-TOKEN-1** — Every query on `velve.one_time_token` has `purpose` in its `WHERE` clause.
+- **S-TOKEN-2** — A token redeemed for the wrong purpose gets the same answer as an invented one.
+- **S-TOKEN-3** — A new one-time token deletes the user's earlier tokens of the same purpose in the same transaction.
+- **S-TOKEN-4** — A one-time token acts only on the account in `one_time_token.user_id`.
+- **S-TOKEN-5** — Deleting a user cascades to all fourteen user-bound tables.
+- **S-TOKEN-6** — Every column in schema `velve` that references `velve.user(id)`, plugin tables included, has a foreign key with `ON DELETE CASCADE`.
+- **S-RATE-1** — The address rate key is the `/64` prefix for IPv6 and the full address for IPv4.
+- **S-RATE-2** — Requests from different addresses of one `/64` share one bucket.
+- **S-RATE-3** — `X-Forwarded-For` is read only when `trustedProxies` is configured.
+- **S-RATE-4** — Without a client address, requests count against a shared bucket per route.
+- **S-RATE-5** — The rate key uses the route name, not the raw path.
+- **S-RATE-6** — A counter advances in one `INSERT … ON CONFLICT … DO UPDATE … RETURNING` statement.
+- **S-RATE-7** — The account counter key is `HMAC(token-pepper, normalised identifier)`, not the account id.
+- **S-RATE-8** — The per-route counter only raises the alarm and refuses no request.
+- **S-COOKIE-1** — The session cookie has the configured `__Host-` name and carries `HttpOnly`, `Secure`, `SameSite=Lax` by default and `Path=/`.
+- **S-COOKIE-2** — No option turns off `HttpOnly` or `Secure` or adds a `Domain` to the session cookie.
+- **S-COOKIE-3** — The pending cookie `__Host-velve_pending` lives 5 minutes and has the session cookie's attributes.
+- **S-COOKIE-4** — The session cookie contains only the session token.
+- **S-COOKIE-5** — A request with two cookies of the same name is refused.
+- **S-COOKIE-6** — Every cookie the library sets is listed in the source.
+- **S-CSRF-1** — Every route except the two OAuth callback routes runs the origin check before its handler.
+- **S-CSRF-2** — The origin check compares `new URL(header).origin` with an entry of `origins` by string equality.
+- **S-CSRF-3** — An origin that differs only in scheme, port, prefix or suffix is refused with `origin_not_allowed`.
+- **S-CSRF-4** — No `GET` route changes state, except the OAuth callback, which consumes its flow and issues a session.
+- **S-CSRF-5** — The OAuth `state` is stored server-side in `velve.oauth_flow`.
+- **S-CSRF-6** — A plugin cannot replace, bypass or run before the origin check.
+- **S-OWNER-1** — Every repository method on a table with a `user_id` column takes an `actor`.
+- **S-OWNER-2** — The owner condition is in the SQL predicate, and an empty result is the refusal.
+- **S-OWNER-3** — `POST /factor/webauthn/remove` deletes only the caller's own credential.
+- **S-OWNER-4** — `POST /session/revoke` acts only on the caller's own sessions.
+- **S-OWNER-5** — Unlinking acts only on the caller's own identities.
+- **S-OWNER-6** — Every authorisation-relevant parameter is read from the request in one place.
+- **S-OWNER-7** — The caller's identity comes only from the resolved session.
+- **S-OWNER-8** — "Does not exist" and "belongs to someone else" get the same status, headers and body.
+- **S-OWNER-9** — Ids of user-bound rows are `uuid` values from `gen_random_uuid()`.
+- **S-OWNER-10** — A plugin writes core tables only through repository methods that take an actor, and its core context is frozen.
+- **S-OWNER-11** — A plugin cannot override a core route.
+- **S-OWNER-12** — A plugin hook can refuse or observe, but not replace a response or the session resolution.
+- **S-LINK-1** — The only key between a provider identity and an account is `(provider, subject)`.
+- **S-LINK-2** — An automatic link needs a verified provider email, a confirmed local address and a provider in `trustedProviders`.
+- **S-LINK-3** — `velve.identity.subject` holds the provider's stable id, never an email address.
+- **S-LINK-4** — When an address is confirmed for the first time and the password was set in another session, the password is deleted and every session revoked.
+- **S-LINK-5** — If a provider reports no email, `velve.user.email` stays NULL in mode `username`.
+- **S-LINK-6** — `provider_email_verified` is stored per identity and updated at every sign-in.
+- **S-LINK-7** — Linking another identity issues a new session row with a new token.
+- **S-CACHE-1** — The core answers "who is signed in" with a database query on every request.
+- **S-CACHE-2** — Session resolution is one query joined on `velve.user` that checks both deadlines and `disabled_at`.
+- **S-CACHE-3** — Disabling an account takes effect on the next request of every session.
+- **S-CACHE-4** — A pending state never becomes a session before the second factor is checked.
+- **S-CACHE-5** — A plugin cannot cache or replace the session resolution.
+- **S-REDIR-1** — The public interface takes a redirect target only as a path.
+- **S-REDIR-2** — A redirect path that starts with `//` or `/\`, or has a scheme, userinfo or host, is refused.
+- **S-REDIR-3** — The only `Location` the library sends is the OAuth callback's 302 to the stored `redirect_path`.
+- **S-REDIR-4** — No `Location` or redirect query string contains a one-time token, session token or PKCE verifier.
+- **S-REDIR-5** — Every origin check compares `new URL(x).origin` with `origins` by equality.
+- **S-REDIR-6** — Provider endpoint URLs come only from the configuration at start.
+- **S-REDIR-7** — Every response with a body is `application/json`.
+- **S-REST-1** — A `pg_dump` holds no token, challenge, recovery code, TOTP secret, PKCE verifier, provider token or password in cleartext, base64 or hex.
+- **S-REST-2** — Values the server only compares are stored as SHA-256 `bytea`.
+- **S-REST-3** — A recovery code is stored as `HMAC-SHA256` under `token-pepper`, with its key version.
+- **S-REST-4** — Values the server needs in cleartext are stored AES-256-GCM encrypted.
+- **S-REST-5** — A password is stored only as a canonical PHC string, AES-256-GCM encrypted under `password-enc`, with its key version.
+- **S-REST-6** — Provider OAuth tokens are stored only if the application asks for it.
+- **S-REST-7** — A generated PHC string matches the configured parameters exactly.
+- **S-KEY-1** — Working keys are derived by HKDF-SHA256 from a root key, one context per purpose.
+- **S-KEY-2** — A value made under one purpose's key does not verify or decrypt under another's.
+- **S-KEY-3** — Every protected value carries the key version it was written under.
+- **S-KEY-4** — The `KeyProvider` gives one current version for writing and every ring version for reading.
+- **S-KEY-5** — A root key rotation ends no session if every process has the new version and `maintenance.sealSecurityState` ran before the old one leaves.
+- **S-KEY-6** — The library does not start without a root key of at least 32 bytes.
+- **S-KEY-7** — An ID token signature is checked only with listed asymmetric algorithms against the provider's JWKS.
+- **S-RACE-1** — Of 50 simultaneous redemptions of one one-time token, exactly one succeeds.
+- **S-RACE-2** — Nothing reads a row before it is consumed.
+- **S-RACE-3** — Of 50 simultaneous submissions of one TOTP code, exactly one succeeds.
+- **S-RACE-4** — Of 50 simultaneous submissions of one recovery code, exactly one succeeds.
+- **S-RACE-5** — Session re-issue and password change each run in one transaction.
+- **S-RACE-6** — The rehash writes by compare-and-swap.
+- **S-DEFAULT-1** — Every security setting defaults to the secure value.
+- **S-DEFAULT-2** — No option turns off revoking other sessions on password change or reset.
+- **S-DEFAULT-3** — No option turns off PKCE, the state check, the origin check or rate limiting.
+- **S-DEFAULT-4** — Mode `username` without recovery codes is a start error.
+- **S-DEFAULT-5** — A name conflict between plugins or with the core is a start error.
+- **S-DEFAULT-6** — Argon2id defaults to `m = 19456` KiB, `t = 2`, `p = 1`, 32-byte output and 16-byte salt, and can only be raised.
+- **S-DEFAULT-7** — The optional `hash-wasm` accelerator produces Argon2id values bit-identical to `@noble/hashes`.
+- **S-DOS-1** — A password under 8 characters or over 4096 bytes is refused before any KDF call.
+- **S-DOS-2** — The length check depends only on the input and runs before the user is resolved.
+- **S-DOS-3** — A semaphore limits concurrent KDF calls to `min(4, cpus)`.
+- **S-DOS-4** — A request that waits 5 seconds for the semaphore is refused with `rate_limited`.
+- **S-DOS-5** — Rate limiting runs before the semaphore.
+- **S-DOS-6** — The background rehash uses the same semaphore.
+- **S-INTEG-1** — Every ciphertext is bound to its owner, row and column.
+- **S-INTEG-2** — Every account has a seal: an HMAC under `state-mac` over its version, session epoch, address, disabled state and sign-in methods.
+- **S-INTEG-3** — Every change to a sealed component checks the seal, writes, reseals and raises the version in one transaction under the account lock.
+- **S-INTEG-4** — Sign-in, factor check, session resolution and token redemption check the seal before using what it covers.
+- **S-INTEG-5** — A refusal for a broken state looks like the same path failing without one.
+- **S-INTEG-6** — A plugin anchor learns every new seal and can set a minimum version.
+- **S-INTEG-7** — Only `maintenance.resealSecurityState({ userId, reason })` with a non-empty reason reseals a broken state.
+- **S-INTEG-8** — `maintenance.sealSecurityState()` seals existing accounts and re-encrypts their envelopes in the bound form.
+- **S-INTEG-9** — Every session, one-time token, pending authentication and WebAuthn challenge row carries a `token-mac` HMAC, and a row that fails it counts as missing.
+- **S-INTEG-10** — An account has at most `limits.passkeysPerAccount` passkeys (20) and `limits.identitiesPerAccount` identities (10).
+
+## Decided gaps
+
+- **L-1** — There is no response deadline, but a KDF call waits at most 5 seconds for a semaphore place and is then refused with `rate_limited`.
+- **L-2** — The PHC string is stored AES-256-GCM encrypted under `password-enc`, so a database dump alone verifies no password and losing the root key loses every password.
+- **L-3** — Recovery codes carry the key version of the `token-pepper` HMAC they were stored under.
+- **L-4** — A disabled account answers a correct password at sign-in like a wrong one, and an existing session of it resolves to `account_disabled`.
+- **L-6** — Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
+- **L-7** — A password has at least 8 characters and at most 4096 bytes, with no composition rules.
+- **L-8** — An intermediate state between password and second factor allows at most five attempts.
+- **L-9** — A regressing WebAuthn `sign_count` is reported, not rejected, and the stored counter keeps the highest value seen.
+- **L-10** — Session metadata, the address and the user agent, is stored truncated by default.
+- **L-11** — Expired rows are removed by the named operation `maintenance.sweep()`, not by a background timer.
+- **L-12** — A pre-created account loses its password when somebody else confirms its address first.
+- **L-13** — The last way to sign in to an account may not be removed.
+
+## Design decisions
+
+- **E-01** — The library is pure TypeScript with no native or WASM code of its own.
+- **E-03** — `crypto.subtle` is used wherever it has the primitive; noble covers the rest.
+- **E-04** — The package is ESM only, for Node 20.19 and newer, shipped precompiled.
+- **E-08** — Migrations are versioned, transactional, forward only and serialised by an advisory lock.
+- **E-09** — Only Argon2id is created; the seven legacy schemes are only verified.
+- **E-11** — The rehash after sign-in runs after the response and writes by compare-and-swap.
+- **E-12** — The PHC string is stored encrypted, and an old key version is rewritten at sign-in.
+- **E-14** — There is no response deadline; the KDF wait limit is a resource limit.
+- **E-15** — The three identity modes are a discriminated union and a CHECK constraint.
+- **E-16** — An email address is never required where a mode does not need one, and never invented.
+- **E-17** — A username keeps its display form and is compared in a folded form.
+- **E-20** — Sessions are database rows behind an opaque token stored as SHA-256.
+- **E-21** — There is no session cache of any kind.
+- **E-22** — A session has an idle and an absolute deadline; use extends the idle one at most hourly.
+- **E-23** — A session changes owner only by being replaced, so its owner column is immutable.
+- **E-37** — The library sends no email, keeps no audit log and has no admin interface.
+- **E-43** — Every repository method on user-bound tables takes an `actor`.
+- **E-44** — Keys are separated by purpose through HKDF, and every value carries its key version.
+- **E-46** — Enumeration resistance is the default and is decided in one place.
+- **E-60** — Encryption keys are extractable so the noble fallback can use them.
+- **E-61** — The AES-GCM engine is chosen by trying Web Crypto, not by feature detection.
+- **E-62** — The library encodes base64url itself.
+- **E-65** — The envelope header is the additional data of every AES-GCM operation.
+- **E-66** — Only the encrypting purposes can reach the encryption functions.
+- **E-67** — Base64url decodes only in its canonical spelling.
+- **E-70** — One function decides whether a purpose encrypts.
+- **E-71** — A failed authentication tag has its own error code.
+- **E-93** — A redemption becomes evidence of an owner in exactly one place.
+- **E-116** — The pipeline draws the address bucket; the route draws the account bucket.
+- **E-121** — A server method takes `origin` as a required input and checks it.
+- **E-126** — Two routes on the same folded path are a start error.
+- **E-130** — The wait time of a refusal is also sent in `Retry-After`.
+- **E-141** — The session-owner check reads the assignment list, not the table name.
+- **E-142** — A statement that cannot check an actor says so in a marker in its text.
+- **E-143** — `velve.user` is locked first, and a check enforces it.
+- **E-155** — The SQL scan skips quotes inside comments so it reads every template literal.
+- **E-157** — A check states what it relies on, so a pass says something about the code.
+- **E-158** — The indistinguishability test waits until the semaphore place is taken.
+- **E-160** — A parameter list needs at least one non-empty value.
+- **E-161** — The password module's base64 decoder accepts padded and unpadded input.
+- **E-162** — The default KDF limit for an unknown core count is set by E-183.
+- **E-163** — The `validate` hook receives the normalised password.
+- **E-165** — The sign-in path takes the length policy only, not the `validate` hook.
+- **E-166** — The semaphore's refusal carries no retry hint.
+- **E-168** — The hash-wasm accelerator is used only for Argon2 version 1.3.
+- **E-169** — `$2x$` is verified as `$2a$`.
+- **E-170** — knip exempts the optional accelerator dependency.
+- **E-171** — The published Firebase test vector is committed; other test values are drawn per run.
+- **E-173** — A missing `v=` field means Argon2 version 1.0.
+- **E-174** — The path without a user looks up the nil UUID, so both paths issue the same query.
+- **E-176** — A legacy scheme that is no longer accepted still costs one Argon2id call.
+- **E-177** — The scheme column names the same function as the stored credential.
+- **E-178** — No lookup reads a name from `Object.prototype`.
+- **E-179** — A dead key version is reported at startup, and a failed decryption still costs one attempt.
+- **E-180** — The accelerator's module specifier is a literal.
+- **E-181** — The cheap length pre-check is a bound, not a measurement.
+- **E-182** — A stored cost parameter has a fixed ceiling.
+- **E-183** — A runtime that reports no core count gets a KDF limit of one.
+- **E-185** — The upsert states the owner condition, and a write that matches nothing is not reported as stored.
+- **E-186** — Each derivation yields to the timer phase so the wait limit can fire.
+- **E-187** — A row whose scheme column disagrees with its credential is never stored.
+- **E-188** — `concurrentHashLimit` may lower the KDF limit but never raise it above four.
+- **E-191** — The username allowlist applies to the folded comparison form.
+- **E-193** — The allowlist is a `RegExp`, and its unsafe forms are a start error.
+- **E-195** — The identity mode check in code and the schema CHECK are tested against each other.
+- **E-199** — The sign-in method count excludes the row being removed by its id.
+- **E-201** — A type nothing annotates yet is still pinned in the public type snapshot.
+- **E-202** — The comparison form is folded per code point, like PostgreSQL `lower`.
+- **E-206** — A username's maximum length is checked before the pattern, the minimum after it.
+- **E-207** — `createVelveAuth` refuses mode `username` without recovery codes.
+- **E-212** — Runtime and schema must not be able to store a disagreement.
+- **E-222** — Session metadata is truncated in the process before it reaches SQL.
+- **E-229** — The session-owner scan also reads statements as they run.
+- **E-231** — The package reads the clock in exactly one place.
+- **E-232** — A deadline is decided by one clock, the database's.
+- **E-233** — Freshness is enforced where the actor is created, with one window.
+- **E-234** — A reset actor is created only where its token row was removed.
+- **E-238** — Freshness uses the database clock, never the server clock.
+- **E-239** — A re-issue whose session is already gone issues nothing.
+- **E-242** — Four repository methods address rows by token hash and need no actor.
+- **E-243** — Only password change and reset revoke other sessions; other changes re-issue one session.
+- **E-245** — Exports without callers are listed and justified in a test.
+- **E-247** — The session service takes no clock.
+- **E-249** — A SQL marker whose reason contains an asterisk is still read correctly.
+- **E-259** — Replacing a one-time token locks the owner row first.
+- **E-260** — A token brand is a type only; the conversion checks nothing.
+- **E-262** — The concurrency tests keep within the database connection budget.
+- **E-263** — An account deleted since the read fails with its own code.
+- **E-265** — A token purpose travels in its own error field, never in the message.
+- **E-266** — A SQL marker is a block comment, and a check folds each statement onto one line.
+- **E-268** — Migration modules follow the SQL marker rule too.
+- **E-335** — Which route may read which cookie is decided in `route.ts`.
+- **E-341** — An actor comes from a session, a redeemed token or a consumed OAuth flow.
+- **E-342** — The route table is pinned by route names, not by a count.
+- **E-349** — The identity mode type has a single inference site.
+- **E-350** — Type tests assert without casts.
+- **E-351** — The envelope tests include a value that proves encryption ran.
+- **E-353** — A scan reads every file it lists.
+- **E-356** — The global route counter is a threshold per minute.
+- **E-358** — Concurrency test files share one connection budget.
+- **E-380** — A token bucket level is floored at zero before the draw.
+- **E-381** — Rate limiting uses the process clock, not `now()`.
+- **E-384** — An unresolvable client address counts on one shared bucket per route.
+- **E-385** — Bucket lifetime is computed from the refill rate, and no bucket takes over a day to refill.
+- **E-392** — The interleaving tests run twenty connections.
+- **E-394** — The timing scan names what it read and found harmless.
+- **E-395** — The rate limit has an elapsed-time floor, with its own test.
+- **E-407** — The TOTP replay guard records the accepted step, not the current one.
+- **E-410** — A factor check returns the account without consuming the pending row; the sign-in completion issues the session.
+- **E-427** — The key ring test asserts the branch S-KEY-4 names.
+- **E-428** — An unreadable TOTP secret answers as a factor nobody can hold.
+- **E-452** — A native app origin is not a URL, so only web origins are checked for shape.
+- **E-453** — WebAuthn `transports` is a hint and may not lock a device out.
+- **E-454** — Every WebAuthn payload key is declared, so a new field fails the build.
+- **E-455** — Unknown fields from the browser are ignored; the caller's input is parsed strictly.
+- **E-456** — An inherited property is not one the caller sent.
+- **E-457** — The WebAuthn verifier's error cause is never inspected.
+- **E-458** — The WebAuthn verifier is told there is no counter, and a regression is reported.
+- **E-459** — A credential's owner is proved by an actor or a challenge, never a bare string.
+- **E-460** — A sign-in method is deleted through one path that counts what remains.
+- **E-471** — The five attempts are counted per pending flow, not per factor.
+- **E-472** — Factor tests parse input the way the declared routes do.
+- **E-481** — Values leaving the WebAuthn module have a null prototype.
+- **E-482** — A removal test checks that something was deleted, not only that answers match.
+- **E-483** — Passkey registration requires a resident key.
+- **E-484** — A signature that fails only the binding is refused.
+- **E-500** — `core/net` imports nothing.
+- **E-530** — The readers of the pending cookie are named, and a test counts them.
+- **E-531** — The two `/pending` routes are declared in the core.
+- **E-537** — The delivery test lists independently what the tarball must contain.
+- **E-540** — Each provider's `redirect_uri` is the callback route with its id appended.
+- **E-541** — Apple's `form_post` callback is a second route with the same origin exemption.
+- **E-543** — Every configured provider is resolved once while the instance is built.
+- **E-546** — The state cookie holds a pointer; the database stores its hash.
+- **E-556** — `microsoft` has no fixed issuer.
+- **E-558** — A provider's verified-address claim counts only where the provider is trusted.
+- **E-559** — An account is not created when the provider supplies no usable identifier.
+- **E-560** — An address that belongs to another account ends the OAuth flow.
+- **E-563** — The OAuth pending row is written and withdrawn again when no factor is enrolled.
+- **E-564** — Four route files can answer `account_disabled`.
+- **E-565** — The owner-predicate marker appears in fourteen statements.
+- **E-577** — A test runs the scenario it claims to measure.
+- **E-579** — Only a real boolean `email_verified` claim counts.
+- **E-581** — The redirect path check runs again after decoding.
+- **E-582** — The OAuth callback reads no session cookie; a link flow carries its session in the flow row.
+- **E-583** — Every assertion must be able to fail.
+- **E-584** — The tests read the call site, not a helper left standing.
+- **E-585** — For a tenant issuer, the signed ID token must name the `iss`.
+- **E-588** — A link replaces the session it began in.
+- **E-590** — Three atomic statements cover the OAuth consumption.
+- **E-595** — `password_credential` records the session that set the password, for L-12.
+- **E-596** — The email flows, not the password repository, write the password provenance.
+- **E-597** — An address that names no account still mints an artefact and sends once.
+- **E-598** — Only the driver produces dates.
+- **E-602** — A taken address at sign-up gets the same answer as a free one.
+- **E-606** — An address change checks for a taken target only when the token is redeemed.
+- **E-607** — The `/email/*` routes with a session declare `account_disabled`.
+- **E-608** — A first confirmation on an account with no password revokes nothing.
+- **E-609** — A password with no recorded session counts as set in a different session.
+- **E-610** — A reset revokes the sessions before it writes the password, in one sealed transaction.
+- **E-612** — A token removal hands back its proof of the owner, not a flag.
+- **E-615** — A session whose account has vanished answers as an unresolved session.
+- **E-619** — The notice for a taken address carries no token.
+- **E-626** — The password provenance is a parameter of the write.
+- **E-627** — The cover for an unknown address is a registration that is rolled back.
+- **E-628** — The cover address keeps the caller's domain and draws a random local part.
+- **E-629** — The known and unknown branches of a request each read one row of one column.
+- **E-630** — `send` runs after the transaction commits.
+- **E-635** — Plugin migrations are keyed by plugin and run after every core migration.
+- **E-636** — The plugin migration ledger is its own table, so a schema without plugins matches the shipped SQL.
+- **E-637** — A plugin migration is judged by what it did, never by parsing its SQL.
+- **E-638** — The ledger table is counted in the table name census.
+- **E-639** — A plugin route cannot exempt itself from the origin check.
+- **E-640** — The owner is read before the row goes, so the revoke hook can still refuse.
+- **E-641** — A hook is not told about a revocation it caused itself.
+- **E-642** — Two plugin ids may not claim one table through overlapping prefixes.
+- **E-643** — A plugin error code carries the id of the plugin that owns it.
+- **E-644** — A route error that is not declared fails the start.
+- **E-645** — A plugin rate-limit rule may only name the plugin's own routes.
+- **E-646** — A declared plugin error answers 400, and an explicit registration wins over a bare declaration.
+- **E-647** — An undeclared error code reaches the caller as `internal_error`.
+- **E-663** — Error code lookups do not walk the prototype.
+- **E-664** — Row counters show whether a migration wrote into a core table.
+- **E-665** — The last start step is the one that leaves something behind, so a refusal leaves no plugin state.
+- **E-677** — `instanceof VelveError` holds on both sides of a plugin call.
+- **E-685** — The client import scan also reads dynamic imports.
+- **E-693** — A timing case is settled by a non-statistical control, not by reruns.
+- **E-718** — The provider map type can express a provider with credentials only.
+- **E-734** — `flows/routes.ts` declares the error contract of the `/email/*` rows.
+- **E-735** — The statement that writes the pending row reads what factors the account has, so a link cannot skip the second factor.
+- **E-736** — A route that reads the OAuth state cookie says so in its declaration.
+- **E-737** — A plugin's repository call names an account and a plugin, and neither authorises anything.
+- **E-738** — `ownTables.query` is a guardrail against accidents, not a sandbox.
+- **E-740** — A route's contributor is recorded, not read from its name.
+- **E-742** — A `dependsOn` naming an unconfigured plugin is a start error.
+- **E-743** — Each feature adds its dotted route names in its own file.
+- **E-744** — The public barrel has one line per feature.
+- **E-747** — A refusal inside `ownTables.query` is a rejected promise, not a synchronous throw.
+- **E-750** — Every hook point has a caller.
+- **E-751** — Text that cannot be read to the end is refused, never read as empty.
+- **E-752** — A plugin that tries to run before the origin check is a start error.
+- **E-753** — `CookieInstruction` is exported.
+- **E-758** — `beforeSessionRevoke` is called once per session, before the first row goes.
+- **E-761** — Core table names come from the SQL that creates them.
+- **E-762** — The table list walk is not claimed complete.
+- **E-764** — A plugin route cannot declare itself a reader of a core cookie, also at run time.
+- **E-765** — A hook is told exactly the rows a revocation removes.
+- **E-766** — A revocation a plugin performs is announced like any other.
+- **E-768** — The lock-order check reads conflict and locking clauses, not prose.
+- **E-769** — Only a core route may read the OAuth state pointer.
+- **E-770** — Each lock rule has a statement only it refuses.
+- **E-771** — What a hook was told about is exactly what was deleted.
+- **E-775** — An empty boundary set is refused.
+- **E-776** — The plugin seam registers its own routes.
+- **E-779** — A namespace the core owns stays core even before it is built.
+- **E-780** — A plugin route in a core namespace is a start error, keyed by route name.
+- **E-781** — A cookie field on a prototype is caught.
+- **E-782** — A plugin boundary refuses what it cannot place, not what is foreign.
+- **E-783** — Test fixtures are spelled out per case.
+- **E-785** — The namespace check has separate id and name axes, each with its own case.
+- **E-795** — Censuses of this source live in the tests of the features that own it.
+- **E-900** — Each hook point is read once at start.
+- **E-901** — A plugin written as a class is read with its prototype methods.
+- **E-902** — A plugin record is read with its prototype, the same way it is applied.
+- **E-903** — A plugin migration may create tables and indexes, not views.
+- **E-907** — A plugin prefix match must end at an underscore, so no plugin owns a core table.
+- **E-908** — The plugin read allowance treats `_` literally.
+- **E-909** — Everything a plugin migration creates must belong to its own tables.
+- **E-911** — A route name is read once, so a route cannot mount with another route's bucket.
+- **E-918** — A table prefix picks the diagnosis and never decides permission.
+- **E-919** — Plugin ownership checks use a schema of their own.
+- **E-920** — Plugin SQL runs under a role the library can measure, and a role too powerful is refused.
+- **E-925** — The origin exemption test checks the getter.
+- **E-928** — A declaration exempts nothing until its migration has run.
+- **E-929** — Every role the connection can reach is checked.
+- **E-930** — A registration that loses the insert race is answered as a taken address.
+- **E-931** — The artefact serialises on its subject, with a fresh id each time.
+- **E-932** — The foreign key share lock remains after the row lock was removed.
+- **E-933** — The timing statistic is the low percentile of the per-round medians.
+- **E-939** — The cover local part has at least sixty-four random bits.
+- **E-941** — A cover artefact supersedes nothing.
+- **E-946** — The oracle probe calibrates the machine before measuring the branches.
+- **E-947** — A lost race on the name index is answered as a taken name.
+- **E-948** — Race and timing tests run in the mode with the most unique indexes.
+- **E-956** — The cover claims the name and releases it.
+- **E-957** — The cover carries the caller's username where it can collide.
+- **E-959** — In `username_email`, a taken name and a taken address give the same refusal.
+- **E-961** — The identity count is checked where the insert can still be undone.
+- **E-962** — Two link flows from one session leave at most one live session.
+- **E-966** — The OAuth consumption primitive has its own tests.
+- **E-969** — A linked identity and its session commit together or not at all.
+- **E-970** — The veto runs inside the transaction that consumes the flow.
+- **E-971** — Only a live session of an enabled account can authorise its own replacement.
+- **E-973** — A replacement deletes the old session in the same function that inserts the new one.
+- **E-976** — A replacement removes only a row that still authorises something.
+- **E-979** — A link only inserts; refreshing tokens is not a link.
+- **E-989** — An already linked identity gets one message, whoever owns it.
+- **E-993** — A flaky statistical case is settled by one larger run.
+- **E-995** — The false-failure rate of a statistical case is a chosen constant.
+- **E-1006** — The plugin role check also catches parameter grants.
+- **E-1011** — The plugin role check reads both what the connection reaches and what it inherits.
+- **E-1012** — The delegated write test reads `velve.user` to see whether the write survived.
+- **E-1060** — The false-failure budget is per file.
+- **E-1072** — The timing deviation of E-1065 is fixed.
+- **E-1095** — The flow table has ten columns.
+- **E-1097** — The schema records which session set a password, for S-LINK-4.
+- **E-1149** — Load hides a timing leak and does not create one.
+- **E-1180** — Route tests use the library's own route declarations.
+- **E-1183** — The dummy credential is derived once, early.
+- **E-1185** — The password hash is derived before the transaction, so no KDF runs under a row lock.
+- **E-1186** — Over HTTP the session token is only in the cookie.
+- **E-1187** — `password.set` and `password.change` declare `account_disabled`.
+- **E-1189** — Sign-in refusal reasons are merged, so they are tested by statement counts.
+- **E-1190** — The cost of an unusable password is tested by counting statements.
+- **E-1191** — Route declarations are read directly in tests.
+- **E-1192** — A stated route name does not replace a derived namespace.
+- **E-1194** — The account bucket uses the comparison form the account is resolved by.
+- **E-1195** — All KDF paths share one semaphore.
+- **E-1196** — The account bucket is spent before the code is judged.
+- **E-1197** — Producing an error reason names it; deciding from one compares against it.
+- **E-1198** — Every refusal reason, including `legacy_scheme_rejected`, maps to the same answer.
+- **E-1242** — Without WebAuthn configured its routes do not exist.
+- **E-1243** — The TOTP issuer falls back to the host of the first origin.
+- **E-1245** — The route table is pinned by its full list of rows.
+- **E-1246** — Only core identity normalises a username.
+- **E-1247** — A dotted route name must resolve to a function.
+- **E-1249** — Configured fields that mount routes reach the service.
+- **E-1252** — The TOTP handshake test steps the clock.
+- **E-1258** — An unconfigured option reaches the route services as an absent key.
+- **E-1288** — Type tests pass a non-empty array of the extracted key type.
+- **E-1331** — A start error may name a plugin id and a route, because it reaches no caller.
+- **E-1332** — A start error's message is generated from its fields.
+- **E-1335** — T-REDIR-1 conflicts with 3.15 D.2 and is reported, not built.
+- **E-1337** — The redirect typing T-REDIR-1 needs breaks the route declaration rule.
+- **E-1342** — The core's plugin name is exported.
+- **E-1343** — 3.15 D.2 excludes only the one typing that would satisfy T-REDIR-1.
+- **E-1373** — A brand that carries an invariant is listed by hand.
+- **E-1375** — The brand guard has planted faults that show its blind spots.
+- **E-1376** — The API snapshot reads every shipped declaration file, recursively.
+- **E-1377** — The build does not emit the same declarations twice.
+- **E-1383** — A doc comment is not a member line in the API snapshot.
+- **E-1384** — The API surface reaches past `dist/` into the types it names.
+- **E-1385** — A weakened brand fails `tsc --noEmit`.
+- **E-1386** — The build output is stable across clean builds.
+- **E-1388** — The API normaliser refuses a line it cannot classify.
+- **E-1390** — A negative finding names the surface it searched.
+- **E-1429** — The release workflow calls the gate instead of copying it.
+- **E-1436** — The publish rehearsal catches a version npm refuses.
+- **E-1441** — The publish guard is asserted in the workflow that holds it.
+- **E-1503** — The release tag check asserts the refusal itself.
+- **E-1533** — A timing case runs until its sample size is reached or its time budget ends.
+- **E-1534** — A planted control shows the timing case can detect a leak of a known size.
+- **E-1535** — Cliff's delta is reported, not asserted.
+- **E-1536** — A reported statistic uses the same filter as the assertion it describes.
+- **E-1538** — The sign-up timing ceiling stays; the sampler fixes the divisor under it.
+- **E-1540** — Each timing constant names what it rests on.
+- **E-1542** — The timing statistic is reported as optimistic, because the samples are not independent.
+- **E-1548** — The control margin accounts for the trimming.
+- **E-1549** — A timing case fails or refuses rather than passing without information.
+- **E-1551** — A claim about every reachable state is checked over every reachable state.
+- **E-1571** — Deadlines are built with `make_interval`, because PostgreSQL 14 overflows the interval literal.
+- **E-1573** — An unusable duration fails at start, well short of the timestamp limit.
+- **E-1578** — The absolute timeout is at most 400 days, the cookie's limit.
+- **E-1584** — An out-of-range deadline is caught even when it parses as an invalid date.
+- **E-1601** — Deadlock cycles are tested against real servers, and recovery codes are consumed under the account lock.
+- **E-1603** — The deadlock test fixes its interleaving instead of racing for it.
+- **E-1604** — Row locks are `FOR NO KEY UPDATE`, so they do not block a foreign key's key share.
+- **E-1605** — The cycle analyser marks two cases it cannot decide from SQL.
+- **E-1606** — The cycle analyser is checked against planted runs.
+- **E-1607** — A planted mode change turns the lock-order test red.
+- **E-1608** — A held lock in a test has a deadline.
+- **E-1609** — The lock-order scan does not claim to check ordering.
+- **E-1612** — The scans do not read comments as SQL or a lock as a write.
+- **E-1614** — Tests that grant on shared catalogue rows serialise on an advisory lock.
+- **E-1616** — `velve.one_time_token` is ordered before `velve.user` in every transaction.
+- **E-1617** — The lock audit skips statements that touch fewer than two of the account's tables.
+- **E-1618** — An `UPDATE` cannot target a foreign key's referenced key here.
+- **E-1621** — The scans read SQL, not prose about SQL.
+- **E-1624** — A check that cannot read its input says so and does not report a finding.
+- **E-1625** — The remaining lock statements are reachable from one file.
+- **E-1653** — The scans skip comments and name what they found.
+- **E-1655** — The fourth scan also skips comments.
+- **E-1657** — The lock statements are cheap to reach.
+- **E-1662** — The built-output scan tells "found nothing" from "could not look".
+- **E-1691** — The five attempts per pending state are shared by every factor, WebAuthn included.
+- **E-1693** — The TOTP comparison reads the tolerance an operator can tighten.
+- **E-1694** — The TOTP weakening detector reads the value it tests.
+- **E-1695** — The recovery-code default follows the specification.
+- **E-1696** — Numbers a type admits but nobody can honour are refused at start.
+- **E-1697** — A lost TOTP key version is reported to the operator.
+- **E-1698** — Every built check is called.
+- **E-1771** — The first publish of a package takes `latest` whatever `--tag` says, and the check expects that.
+- **E-1774** — The registry check asks whether `latest` is this version.
+- **E-1776** — Tests do not depend on the current version number.
+- **E-1777** — The dist-tag follows from the version.
+- **E-1806** — The release tag check reads the version from the manifest and is tested on a stable version.
+- **E-1844** — Only one module makes outbound calls, and a check enforces it.
+- **E-1880** — `check:release-tag` refuses an empty dist-tag.
+- **E-1881** — Scripts run as `pnpm run <name>`, so pnpm does not run its own subcommand.
+- **E-1883** — A timing budget that cannot reach its maximum is reported as such.
+- **E-1900** — In mode `username`, the application supplies the username a provider cannot.
+- **E-1901** — The username for an OAuth sign-up comes from a callback.
+- **E-1902** — Each OAuth sign-up case has a plant that proves it fails.
+- **E-1903** — The OAuth acceptance test signs in through Dex, a provider this repository did not write.
+- **E-1904** — Provider URLs must be HTTPS, and the acceptance test does not weaken that.
+- **E-1906** — Every workflow that runs the full suite starts the provider through one script.
+- **E-2120** — A sign-in removes the session the browser presented, whoever owns it.
+- **E-2152** — The T-TIM-5 timing case separates its groups by key version.
+- **E-2153** — The T-TIM-5 case plants its own threshold as a power guard.
+- **E-2210** — The weakening detectors read the defaults the code uses.
+- **E-2212** — A plugin route without an address bucket is a start error.
+- **E-2215** — A rate-limit bucket of `none` in the application configuration is a start error.
+- **E-2240** — A name carried by two sources of one request is refused.
+- **E-2241** — Only the two OAuth callbacks answer with a `Location`.
+- **E-2242** — An identifier no uuid column can hold names no row.
+- **E-2243** — The uuid a cover request locks on comes from the randomness module.
+- **E-2333** — In mode `username_email` an account needs an address, so one is never invented.
+- **E-2363** — The T-DOS-4 case times each sign-in from its arrival at the semaphore.
+- **E-2390** — A reading route answers a same-origin GET without `Origin` when `Sec-Fetch-Site` is `same-origin`.
+- **E-2421** — Rows addressed by a secret's hash, and consumed rows, are named exceptions to the actor rule.
+- **E-2422** — The insert that writes a proof's row takes no proof.
+- **E-2423** — The credential a sign-in verifies is read before any proof exists.
+- **E-2424** — A resolved pending row is evidence of its owner.
+- **E-2425** — An identity is reached by its provider and subject.
+- **E-2426** — Maintenance and start-up reach every owner at once.
+- **E-2427** — Three repository paths take a user id because the public surface does.
+- **E-2428** — Sign-up writes its password for the account its own transaction created.
+- **E-2434** — The sign-in identity insert binds the account the sign-in decided.
+- **E-2435** — The enrolment check returns a boolean and reads no secret.
+- **E-2450** — Plugin SQL runs under `SET LOCAL ROLE` when `pluginDatabaseRole` is set.
+- **E-2451** — The plugin role limits writes, and the statement check limits reads.
+- **E-2453** — The statement check reads a column list after `INTO` as columns.
+- **E-2454** — The statement check refuses `set_config` and functions that run SQL text.
+- **E-2455** — A bracketed group in a table list is skipped whole.
+- **E-2480** — The runner quotes each declared plugin table name.
+- **E-2481** — A declared plugin table name must be a plain identifier.
+- **E-2482** — A declared plugin table name must be a string primitive.
+- **E-2483** — Plugin table inheritance stays among the plugin's own tables.
+- **E-2484** — Declared and created table names are compared one by one.
+- **E-2485** — Every catalogue row a plugin migration writes is attributed to its object.
+- **E-2550** — The session cookie is written and read under `session.cookieName`.
+- **E-2580** — Every revocation with a `RevokeReason` reaches `beforeSessionRevoke`.
+- **E-2581** — A refusing revoke hook refuses the whole credential change.
+- **E-2584** — A reset's revoke hook runs on the reset's transaction.
+- **E-2586** — A failing plugin statement does not abort the transaction it borrowed.
+- **E-2611** — A stored Argon2id memory above the configured one is rehashed down.
+- **E-2612** — The resident-set half of T-DOS-3 is marked as failing, because of collection lag.
+- **E-2614** — A credential above the memory bound is refused at sign-in and at write.
+- **E-2615** — Verification admits stored memory up to the larger of the import ceiling and the configured memory.
+- **E-2616** — A credential the verifier would refuse before deriving is checked as the dummy.
+- **E-2617** — The credential repository refuses a credential every sign-in would refuse.
+- **E-2618** — A reader admits only what its derivation can run to the end.
+- **E-2619** — A configuration above the stored ceilings is refused at start.
+- **E-2620** — `argon2id.memoryKiB` is at most 1 GiB.
+- **E-2621** — Lowering `memoryKiB` locks nobody out; older hashes verify and are rehashed down.
+- **E-2640** — Plugin SQL can run over a second driver, `pluginDatabase`, that logs in as the plugin role.
+- **E-2641** — The plugin login is refused when it can reach a core table, checked at `migrate()`.
+- **E-2642** — Setting `pluginDatabase` and `pluginDatabaseRole` together is a start error.
+- **E-2643** — Hook writes over the plugin connection commit on their own and do not roll back with a reset.
+- **E-2646** — The plugin login check passes only when it found the full core.
+- **E-2647** — A passed plugin login check is asked again after five minutes.
+- **E-2670** — The address bucket admits a shared network; the account bucket carries the brute-force limit.
+- **E-2671** — Without a `log` sink, weakenings and route alarms go to `console.warn`.
+- **E-2672** — A route alarm is logged at most once a minute per route.
+- **E-2674** — The console fallback lives in the package entry; the core writes nothing to the console.
+- **E-2675** — A refill rate is written as one per so many seconds where that is exact.
+- **E-2676** — A sink that throws on one weakening does not silence the others or the start.
+- **E-2700** — Concurrent `password.set` calls on one account serialise.
+- **E-2701** — A credential change checks under the account lock that its session still exists.
+- **E-2702** — The revoke announcement happens under the account lock (see E-2705).
+- **E-2703** — The race test fixes its interleaving with a held statement.
+- **E-2705** — A credential change announces and counts the sessions it deletes under the account lock.
+- **E-2730** — The S-LINK-4 revocation is announced as `email_verified`.
+- **E-2731** — T-CSRF-1 names the mount, the calls and the callback answers.
+- **E-2732** — T-CSRF-1's row count leaves out rate buckets and admitted reads.
+- **E-2734** — A reading route may write its rate bucket.
+- **E-2760** — The manual fallback publish runs from the maintainer's machine; the normal publish is publish.yml.
+- **E-2761** — The registry check does not require provenance.
+- **E-2762** — The tag workflow does not rehearse a publish.
+- **E-2765** — The tag is cut before the publish and pushed after it.
+- **E-2767** — The registry check waits for the dist-tag to move.
+- **E-2794** — Three session writers do not run the session hooks.
+- **E-2795** — Sign-up hooks run on the registration's connection.
+- **E-2796** — Resets and password change run the session hook points.
+- **E-2797** — An OAuth sign-up runs its user hooks on its transaction's connection.
+- **E-2830** — `pending.cancel` runs the origin check and the bucket of its route.
+- **E-2831** — A test walks every method on the instance against the list of exemptions.
+- **E-2832** — The two `resolveFromHeaders` methods read the cookie and check no origin.
+- **E-2833** — `user.findByUsername` looks up the comparison form.
+- **E-2834** — `findByEmail` does not exist in mode `username` (E-3022).
+- **E-2835** — `username.change` answers a vanished account as a missing session.
+- **E-2870** — A plugin's revocation deletes the session only under the owner it read.
+- **E-2872** — A recovery code presented for a disabled account is spent.
+- **E-2874** — An OAuth sign-up that loses the address race ends like a taken address.
+- **E-2875** — A provider token lifetime outside one second to one year is stored as none.
+- **E-2878** — An absolute timeout above 400 days is refused at start.
+- **E-2879** — A reset token presented for a disabled account is spent.
+- **E-2880** — A magic link or address token presented for a disabled account is spent.
+- **E-2900** — Every workflow that runs the acceptance test starts the provider.
+- **E-2901** — One development-only advisory is ignored, and a test holds it to its scope.
+- **E-2902** — Subpaths that export nothing are not shipped (E-3021).
+- **E-2907** — The audit exception goes once the installed `braces` leaves the advisory's range.
+- **E-2930** — Four routes are authorised by the pending cookie and six read it.
+- **E-3021** — There are no empty subpath exports.
+- **E-3022** — `user.findByEmail` does not exist in mode `username`.
+- **E-3050** — The stored WebAuthn signature counter is the highest one seen.
+- **E-3083** — A missing seal row counts as broken only when sealing is `required`.
+- **E-3084** — The anchor is a plugin member of its own, and a failed record never undoes a committed change.
+- **E-3086** — Migration 3 creates the seal table and migration 4 adds the token MACs.
+- **E-3088** — The integrity purposes end in `-mac`, and one module computes and compares their MACs in constant time.
+- **E-3091** — The attempt counter, the reset-required row and `set_by_session_id` are bound; rate buckets and used steps are known limits.
+- **E-3092** — The seal version and epoch stay below `Number.MAX_SAFE_INTEGER`.
+- **E-3093** — The start signs a probe under each integrity purpose and refuses an unusable or shared key.
+- **E-3110** — The additional data of a bound envelope is a typed, length-prefixed list in a fixed order.
+- **E-3111** — A bound envelope starts with byte 0x02; where the old form is read, a value starting with it is tried both ways.
+- **E-3113** — An identity row's id is drawn before the insert, and a refresh writes only to the row its tokens are bound to.
+- **E-3115** — The maintenance step rewrites envelopes through `rebindEnvelope`.
+- **E-3117** — One call rewrites every envelope of one account under that account's lock.
+- **E-3119** — T-INTEG-1 counts six copies.
+- **E-3121** — The seal row is read in the statement that reads the envelope.
+- **E-3122** — In `migrating` mode an old envelope copied from another unsealed account still opens.
+- **E-3123** — The PKCE verifier is bound to every column that steers its flow.
+- **E-3124** — Only the binding module reaches the unbound envelope form.
+- **E-3128** — The callback opens the verifier before it acts on the flow row, and the deadline is bound.
+- **E-3129** — Only a transaction's own driver carries the locked-transaction brand.
+- **E-3131** — The token MAC input is its own length-prefixed encoding with a canonical JSON payload.
+- **E-3138** — A session MAC binds the account's session epoch.
+- **E-3140** — An attempt is booked before the factor is evaluated.
+- **E-3141** — Issuing a session takes the account lock before it reads the epoch.
+- **E-3142** — Only `migrating` mode gives an unsealed account epoch 1.
+- **E-3143** — A consistent older pending row written back verifies; this is a known limit.
+- **E-3144** — Every listed session row passes the MAC check.
+- **E-3146** — Migration 4 locks the three token tables before it deletes their rows.
+- **E-3148** — The maintenance step rebinds unresolved token rows, and the start probes their key versions.
+- **E-3149** — A pending row is rebound only by its booking, and everything runs at READ COMMITTED.
+- **E-3150** — The request path calls the anchor through one port per contributing plugin.
+- **E-3151** — The seal encoding nests every pair as a record and sorts each list by its encoded elements.
+- **E-3152** — The seal encoding is pinned by known answers and checked against a second implementation.
+- **E-3153** — The seal and every component are read as one JSON document in one statement.
+- **E-3155** — The aggregate alarm is due once a window has passed since the last one or the start.
+- **E-3156** — A sealing change writes in the locked transaction and seals from the read it verified.
+- **E-3157** — A sealing transaction reads the state once, enforced by a guard and a scan.
+- **E-3158** — The account limits are counted on the locked read.
+- **E-3162** — A change without proof of ownership leaves an unsealed account unsealed.
+- **E-3163** — The seal is checked on every path that uses what it covers.
+- **E-3164** — Session resolution reads the account's whole state in one statement.
+- **E-3165** — A test that writes a sealed component by SQL seals the account again or removes its seal row.
+- **E-3166** — A rehash whose swap misses under the account lock is refused.
+- **E-3170** — The registry turns each plugin's anchor into one port.
+- **E-3171** — The anchor is read once and called with itself as `this`.
+- **E-3172** — Every port hands its anchor a frozen copy of what it is told.
+- **E-3174** — An incomplete anchor refuses the start.
+- **E-3175** — Plugins that contribute an anchor are registered after the services that consult it.
+- **E-3176** — The maintenance step names accounts through an actor of its own.
+- **E-3177** — The administrator reseal writes its own row through the sealing path.
+- **E-3181** — An envelope the maintenance step cannot open fails its account, not the run.
+- **E-3182** — An administrator reseal names the new epoch.
+- **E-3190** — The integrity probe requires HMAC with SHA-256 and a 32-byte MAC.
+- **E-3191** — The start probes the `state-mac` versions that stored seals name.
+- **E-3196** — A session row reinserted after a mass revocation does not resolve under the new epoch.
+- **E-3203** — One counter per process carries every undelivered alarm.
+- **E-3207** — A session issue takes the account lock before it reads the epoch and inserts conditionally.
+- **E-3208** — A second-factor attempt is booked before the code is evaluated.
+- **E-3219** — An unreadable envelope blocks an unsealed account, and the reseal does not repair it.
+- **E-3222** — Every write to an account's provider tokens runs under the account lock.
+- **E-3224** — The account rewrite works from the caller's one verified read.
+- **E-3225** — An automatic link takes the account lock before it writes the identity and its tokens.
+- **E-3227** — An automatic link decides again under the account lock which account it joins.
+- **E-3229** — The caller passes its one verified read unchanged to the rewrite.
+- **E-3254** — Sign-up mints its verification token before it issues its session.
+- **E-3256** — A session insert that writes nothing is a broken state, answered as no session.
+- **E-3259** — Session rows and bookings are lent by their services and stay off the public declarations.
+- **E-3260** — A service carries what it lends; no module keeps a map of services.
+- **E-3264** — A mailed link binds the account's address, and its redemption compares it.
+- **E-3266** — The maintenance pass covers all four token tables, checks every row first and counts what each key version still holds.
+- **E-3275** — A missed session issue answers as the path it completes.
+- **E-3276** — A retry follows only a row that advanced.
+- **E-3277** — The session MAC binds the session's id.
+- **E-3278** — A confirmed address change withdraws the account's other mailed links before the account lock.
+- **E-3279** — Migration 4 can deadlock with a 1.x sign-up, and a rerun completes it.
+- **E-3280** — Sealing uses one READ COMMITTED model, never a second read.
+- **E-3281** — The maintenance step rebinds token MACs outside the account lock.
+- **E-3286** — A malformed or throwing anchor answer is a broken state.
+- **E-3288** — Premise tests name the failure they expect.
+- **E-3289** — The stored-version probe names the version that made the start refuse.
+- **E-3293** — The first seal's re-encryption runs in the change's own transaction.
+- **E-3296** — An integrity key shorter than 256 bits is unusable.
+- **E-3297** — The maintenance step's first seal and a change meet without a retry.
+- **E-3299** — Session resolution reads session, epoch and seal in one statement.
+- **E-3300** — A re-encryption writes by compare-and-set on the ciphertext it verified.
+- **E-3301** — The session `revokeAllOther` keeps is checked again under the lock.
+- **E-3303** — A booking compares attempts and MAC, and misses when another booking won.
+- **E-3304** — The anchor is consulted before the account lock and told the seal after commit.
+- **E-3310** — Every transaction the library opens states READ COMMITTED.
+- **E-3311** — The guard tests are kept, each after failing on its plant.
+- **E-3312** — A mailed one-time token binds the address it was mailed to.
+- **E-3313** — The session MAC binds `created_at`.
+- **E-3315** — `disabled_at` is part of the seal.
+- **E-3322** — The seal property test uses generators that can find an ambiguity.
+- **E-3324** — The start refuses one HMAC key answering two purposes.
+- **E-3327** — A reset redemption consumes its token before it takes the account lock.
+- **E-3328** — The migration runner and the plugin connection state READ COMMITTED too.
+- **E-3329** — The start refuses an unstorable current version and a stored `state-mac` version sharing a key.
+- **E-3330** — The transaction wrapper sends no second isolation statement to a joined transaction.
+- **E-3331** — A driver that runs a statement before handing over its transaction is refused.
+- **E-3343** — A `security_state` update is not blocked by the user row lock.
+- **E-3345** — A provider value that is not a key is unusable, not a `TypeError`.
+- **E-3351** — The epoch is drawn at random, and a failed `recordSeal` raises the alarm.
+- **E-3352** — The password sign-in asks the anchor about an unknown account too.
+- **E-3353** — Session resolution asks the anchor after its one statement and re-reads once.
+- **E-3359** — What a path evaluates comes from its verified read.
+- **E-3360** — The session that confirms an address must belong to the account.
+- **E-3362** — A kept session rebound in the meantime is retried, not alarmed.
+- **E-3364** — Sign-up creates the account row instead of locking it, and the ordering check knows this.
+- **E-3370** — Plugin migrations state READ COMMITTED.
+- **E-3374** — The key probes run before `migrate()` applies a migration.
+- **E-3375** — The stored-version probe also compares older keys of other purposes.
+- **E-3376** — A provider value that is not an object is unusable.
+- **E-3377** — A session issue is bound to the version and epoch its authorising check read.
+- **E-3379** — Every statement whose miss the library interprets runs in a library transaction.
+- **E-3380** — Only a seal the check verified is re-recorded with the anchor.
+- **E-3381** — Every alarm occasion names the paths that raise it and has a test.
+- **E-3385** — Every write to an account's credential rows runs under the account lock.
+- **E-3402** — A change that alters no component or epoch keeps the seal it verified.
+- **E-3403** — No session issue stands on the read its own lock takes.
+- **E-3404** — A pending row that names no factor is withdrawn.
+- **E-3408** — A change that changes nothing still renews a seal under an older `state-mac` key.
+- **E-3480** — The start probe reads token MAC versions only from tables migration 4 has reached.
+- **E-3481** — Bookings, their re-reads and every rebinding compare-and-set run in a library transaction.
+- **E-3482** — A refused WebAuthn challenge is reported under its ceremony.
+- **E-3484** — A pending authentication stores and binds the epoch it was created under.
+- **E-3485** — A seal version is compared as the exact integer the seal row stores.
+- **E-3486** — A WebAuthn challenge is consumed in a library transaction.
+- **E-3488** — The client's route table names routes, not the services that build them.
+- **E-3519** — A pending row binds an attempt generation that every booking draws anew.
+- **E-3520** — A session binds the session generation and both deadlines, and a single revocation moves the generation.
+- **E-3521** — A session replaced at sign-in or link is revoked under the generation, unless it is another account's.
+- **E-3522** — A one-time token carries its purpose's generation, and each effective redemption moves it.
+- **E-3523** — The administrator reseal draws every generation anew.
+- **E-3527** — A session issue stands on the components version, so a new generation does not void it.
+- **E-3540** — A push to main publishes the package through npm trusted publishing.
+- **E-3541** — The publish skips a version npm already has, and two pushes never publish twice.
+- **E-3542** — The publish job runs the whole gate and the release tier itself.
+- **E-3543** — The publish pins its npm version and cuts the tag before publishing.
+- **E-3570** — T-TIM-5 seals the accounts it writes by SQL.
+- **E-3571** — The semaphore refuses a waiter only once the wait has reached the limit on the same clock.
+- **E-3572** — Every job that runs the unit tests checks out the whole history.
+- **E-3574** — The registry check after a publish waits up to fifteen minutes.
+- **E-3600** — A rehash of the verified password keeps the components version.

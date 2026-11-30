@@ -8,7 +8,7 @@ import {
 const LOCK = "await lockAccountRow(transaction, schema, userId);";
 
 /**
- * CLAUDE.md §7 states a second ordering: `velve.one_time_token` comes before `velve.user`
+ * CONTRIBUTING.md states a second ordering: `velve.one_time_token` comes before `velve.user`
  * everywhere, which is what makes it safe for four redeem flows to consume a token row before they
  * can lock the account. `E-1616` found that invariant held by a reading of every call site and by
  * nothing else — `check:lock-order` decides a statement's mode, the cycle analyser exempts the

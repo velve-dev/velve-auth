@@ -154,7 +154,7 @@ function statuses(outcomes: readonly PromiseSettledResult<Response>[]): (number 
 	);
 }
 
-describe("no interleaving of two account writes deadlocks (CLAUDE.md §7)", () => {
+describe("no interleaving of two account writes deadlocks (CONTRIBUTING.md)", () => {
 	it("confirms an address while a password reset completes on the same account", async () => {
 		const address = "cycle-a@example.com";
 		await signUp(address);
