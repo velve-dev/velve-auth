@@ -5,6 +5,9 @@ import { chunksOf, withoutComments } from "./source-text.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
+/** check:egress is a guard against accidental regressions in our own source, not against
+ * adversarial code. */
+
 /**
  * `README.md` promises that the only traffic leaving an operator's infrastructure goes to the
  * OAuth providers they chose to enable, and that enabling none sends none. Nothing enforced it.
@@ -78,15 +81,22 @@ const GLOBAL_COMPUTED =
 /** The global object used as anything but a named member: aliased, destructured, cast and kept,
  * passed to a function, or wrapped in a comma expression. Each of those lets a later computed key
  * reach fetch. A cast followed by a named member, `(globalThis as T).Worker`, reads that member. */
-const GLOBAL_OBJECT = /\bglobalThis\b/g;
+const GLOBAL_OBJECT = /(?<![.\w$])(?:globalThis|window|self|global)\b/g;
+
+/** A file that declares one of those names as a parameter or a variable means its own binding by
+ * it, as `window` is a freshness window in src/core/session/freshness.ts, so that name is not read
+ * as the global object anywhere in that file. */
+const DECLARES_A_GLOBAL_NAME =
+	/[(,]\s*(globalThis|window|self|global)\s*\??\s*:|\b(?:const|let|var)\s+(globalThis|window|self|global)\b/g;
 const NAMED_MEMBER_AFTER = /^\s*(?:\?\.|\.)\s*[A-Za-z_$]/;
-const CAST_TO_A_MEMBER = /\(\s*globalThis\s+as\s+[^()]*?\)(?=\s*(?:\?\.|\.)\s*[A-Za-z_$])/g;
+const CAST_TO_A_MEMBER =
+	/\(\s*(globalThis|window|self|global)\s+as\s+[^()]*?\)(?=\s*(?:\?\.|\.)\s*[A-Za-z_$])/g;
 
 /** Ways to reach a module or a function without naming it in the source: a built-in loaded at run
  * time, a require made from an import, an import or require of anything but one string literal,
- * and code compiled from a string. */
+ * and code compiled from a string, through Function, eval or any value's constructor. */
 const REACHES_CODE_BY_NAME_AT_RUN_TIME =
-	/\bgetBuiltinModule\b|\bcreateRequire\b|\bFunction\s*\(|\beval\s*\(/g;
+	/\bgetBuiltinModule\b|\bcreateRequire\b|\bFunction\s*\(|\.\s*constructor\b|\beval\b/g;
 const DYNAMIC_LOAD = /\b(?:import|require)\s*\(/g;
 const ONE_STRING_LITERAL = /^\s*(["'])[^"'\n]*\1\s*[,)]/;
 
@@ -172,8 +182,12 @@ function isTypeOrKeyPosition(code, at, length) {
 
 function globalObjectUsesIn(path, code) {
 	const found = [];
-	const named = code.replace(CAST_TO_A_MEMBER, "globalThis");
+	const named = code.replace(CAST_TO_A_MEMBER, "$1");
+	const ownBindings = new Set(
+		[...code.matchAll(DECLARES_A_GLOBAL_NAME)].map((match) => match[1] ?? match[2]),
+	);
 	for (const match of named.matchAll(GLOBAL_OBJECT)) {
+		if (ownBindings.has(match[0])) continue;
 		if (NAMED_MEMBER_AFTER.test(named.slice(match.index + match[0].length))) continue;
 		if (TYPE_OPERATOR_BEFORE.test(named.slice(Math.max(0, match.index - 40), match.index)))
 			continue;

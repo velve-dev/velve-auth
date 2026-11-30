@@ -122,6 +122,34 @@ describe("check:egress names the global object and run-time loading in further s
 		);
 	});
 
+	it.each([
+		["window", "inspect(window);"],
+		["self", "const scope = self;"],
+		["global", "const { fetch: send } = global;"],
+	])("names %s used as the global object, as globalThis is", (_name, planted) => {
+		expect(egressIn(ELSEWHERE, planted).join(" ")).toContain(
+			"uses the global object other than through a named member",
+		);
+	});
+
+	/** A file that declares the name as its own parameter or variable means that binding by it. */
+	it("reads a parameter named window as the file's own binding", () => {
+		const freshness =
+			"export function isFresh(session: Session, window: Window): boolean {\n\treturn check(session, window);\n}";
+
+		expect(egressIn(ELSEWHERE, freshness)).toStrictEqual([]);
+	});
+
+	it.each([
+		[
+			"a constructor reached through a value",
+			'const compile = (() => 0).constructor;\ncompile("x");',
+		],
+		["eval held as a value", "const run = eval;"],
+	])("names code compiled from a string through %s", (_shape, planted) => {
+		expect(egressIn(ELSEWHERE, planted).join(" ")).toContain("reaches code by a name chosen");
+	});
+
 	/** The worker keeps its own scope under a worker's type, once, in its own file. */
 	it("permits the worker its scope once, and nothing beside it", () => {
 		const worker = "src/client/proof-of-work-worker.ts";
