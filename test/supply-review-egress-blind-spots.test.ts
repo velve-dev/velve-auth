@@ -43,3 +43,23 @@ describe("check:egress names fetch aliased or computed in every spelling", () =>
 		expect(egressIn(ELSEWHERE, planted)).not.toStrictEqual([]);
 	});
 });
+
+/**
+ * The rule that refuses the global object as a value reads `globalThis` alone, while every other
+ * rule in the check treats `global`, `window` and `self` as the same object; and the rule against
+ * compiling code from a string sees `Function(` but not the same constructor reached through
+ * `.constructor`.
+ */
+describe("check:egress treats every name of the global object and every code constructor alike", () => {
+	it.each([
+		["global aliased", 'const g = global;\nawait g["fe" + "tch"](target);'],
+		["global in a comma expression", 'await (0, global)["fe" + "tch"](target);'],
+		["global destructured", "const { fetch: send } = global;\nawait send(target);"],
+		["self aliased", 'const g = self;\nawait g["fe" + "tch"](target);'],
+		["window aliased", 'const g = window;\nawait g["fe" + "tch"](target);'],
+		["a function's constructor", 'await (() => 0).constructor("return fe" + "tch")()(target);'],
+		["indirect eval", 'await (0, eval)("fe" + "tch")(target);'],
+	])("names a request made through %s", (_shape, planted) => {
+		expect(egressIn(ELSEWHERE, planted)).not.toStrictEqual([]);
+	});
+});
