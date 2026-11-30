@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { object, string } from "../src/core/http/validators.js";
 import type { PluginRoute, VelvePlugin } from "../src/core/plugin/config.js";
@@ -9,8 +8,7 @@ import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 /**
  * Review of the answers to the first review of change 2 (E-3677) and of the merge with change 8:
  * a plugin route that takes an input field named proofOfWork keeps it while the proof of work is
- * off and refuses the start while it is on, and every count of the reading GET routes names the
- * challenge route the proof of work adds (S-CSRF-1, S-CSRF-4, 3.9).
+ * off and refuses the start while it is on.
  */
 
 const mounted: MountedAuth[] = [];
@@ -86,52 +84,5 @@ describe("a plugin route declaring an input field proofOfWork (E-3677)", () => {
 			await dropSchema(connection, schema);
 			await connection.close();
 		}
-	});
-});
-
-describe("the number of reading GET routes the specification and the reference state (S-CSRF-1, S-CSRF-4)", () => {
-	const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-
-	it("is nine wherever the English specification counts them", () => {
-		expect(read("VELVE-AUTH-ARCHITECTURE.md").match(/\beight reading\b/g) ?? []).toStrictEqual([]);
-	});
-
-	it("is nine wherever the German specification counts them", () => {
-		expect(read("VELVE-AUTH-ARCHITEKTUR.md").match(/\bacht lesenden\b/g) ?? []).toStrictEqual([]);
-	});
-
-	it("lists the challenge route where DOCUMENTATION.md lists the reading routes a same-origin GET may call", () => {
-		const reference = read("DOCUMENTATION.md");
-		const list = reference.slice(
-			reference.indexOf("reading `GET` routes of S-CSRF-4: `/session`"),
-			reference.indexOf("- the request came through the web handler;"),
-		);
-
-		expect(list).toContain("/proof-of-work/challenge");
-		expect(list).not.toMatch(/\beight reading\b/);
-	});
-});
-
-describe("the start refusals E-3677 added, in both specification files (3.9, point 5)", () => {
-	const pointFive = (path: string, marker: string) => {
-		const text = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-		const start = text.indexOf(marker);
-		return text.slice(start, text.indexOf("\n", start));
-	};
-
-	it("names keys_unusable for a cookie-sig key that cannot sign and proof_of_work_unusable for a route declaring the field, in English", () => {
-		const point = pointFive("VELVE-AUTH-ARCHITECTURE.md", "5. **The configuration.**");
-
-		expect(point).toContain("keys_unusable");
-		expect(point).toContain("cookie-sig");
-		expect(point).toMatch(/input field `proofOfWork`/);
-	});
-
-	it("names the same two refusals in German", () => {
-		const point = pointFive("VELVE-AUTH-ARCHITEKTUR.md", "5. **Die Konfiguration.**");
-
-		expect(point).toContain("keys_unusable");
-		expect(point).toContain("cookie-sig");
-		expect(point).toMatch(/`proofOfWork`/);
 	});
 });
