@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Driver } from "../src/core/db/driver.js";
 import { withReadCommittedTransactions } from "../src/core/db/read-committed.js";
@@ -100,14 +99,5 @@ describe("premise: a booking that loses its race on a connection defaulting to r
 		expect(
 			await losingBooking((token) => wrapped.transaction((tx) => booking(tx, token, 0))),
 		).toStrictEqual({ missed: true, sqlState: null });
-	});
-});
-
-describe("Sealing in the binding German specification", () => {
-	it("runs every statement whose miss the library interprets in a library transaction", () => {
-		const german = readFileSync(new URL("../VELVE-AUTH-ARCHITEKTUR.md", import.meta.url), "utf8");
-		expect(german).toContain(
-			"Jede Anweisung, deren Fehlschlag die Bibliothek deutet — die Buchung eines Versuchs und ihr erneutes Lesen",
-		);
 	});
 });

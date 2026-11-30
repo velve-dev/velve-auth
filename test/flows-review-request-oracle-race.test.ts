@@ -45,7 +45,7 @@ const SEPARATION_LIMIT = 1.35;
  * The control is two unknown addresses against each other, so what it shows is the machine and not
  * the branches. A run whose control is outside the limit cannot tell the two apart either way and
  * is repeated rather than passed: a measurement that concluded nothing must not read as a
- * measurement that found nothing (CLAUDE.md §5). A run where none of the attempts settles fails.
+ * measurement that found nothing (CONTRIBUTING.md). A run where none of the attempts settles fails.
  */
 const ATTEMPTS = 5;
 

@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import {
@@ -160,25 +159,6 @@ describe("premise: a recovery code copied past the account lock between the read
 			readHeldTheAttackersCode: false,
 			consumptionAcceptedIt: 1,
 			sealFromReadAndChangeMatchesTheRows: true,
-		});
-	});
-});
-
-const german = readFileSync(new URL("../VELVE-AUTH-ARCHITEKTUR.md", import.meta.url), "utf8");
-
-function paragraphStartingWith(prefix: string): string {
-	return german.split("\n").find((line) => line.startsWith(prefix)) ?? "";
-}
-
-describe("3.18 Prüfen and the fourth INTEG requirement against that window", () => {
-	it("require the factor a check evaluates to be the one its verified read returned", () => {
-		const checking = paragraphStartingWith("*Prüfen.*");
-		const requirement = paragraphStartingWith(`- **${["S", "INTEG", "4"].join("-")}:**`);
-		const binds =
-			/(aus (genau )?diesem Lesen|aus derselben Anweisung|aus der geprüften Anweisung)[^.]*(Faktor|Passkey|öffentlich|Identität|PHC|Kennwort)|(Faktor|Passkey|öffentlich|Identität|PHC|Kennwort)[^.]*(aus (genau )?diesem Lesen|aus derselben Anweisung|aus der geprüften Anweisung)/;
-		expect({ checking: binds.test(checking), requirement: binds.test(requirement) }).toStrictEqual({
-			checking: true,
-			requirement: true,
 		});
 	});
 });

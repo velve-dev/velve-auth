@@ -274,7 +274,7 @@ interface LockCycle {
 /**
  * The four tables whose row *is* the account's name: a redemption consumes one of them to learn which
  * account it is acting for, so it cannot lock the account row first. Everything else must come after
- * the declared lock (CLAUDE.md §7, E-1616).
+ * the declared lock (CONTRIBUTING.md, E-1616).
  */
 const TABLES_THAT_NAME_THE_ACCOUNT = new Set([
 	"one_time_token",

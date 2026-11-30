@@ -3,7 +3,7 @@ import { scanEgress } from "./egress.mjs";
 const { offenders, filesScanned, callsScanned } = scanEgress();
 
 /** A scan that read nothing, and a tree where the one outbound seam calls nothing, both look like
- * a clean result and are not one — the distinction CLAUDE.md §5 asks every check to make. */
+ * a clean result and are not one — the distinction CONTRIBUTING.md asks every check to make. */
 if (filesScanned === 0) {
 	console.error("Egress cannot be checked: no source file was read.");
 	process.exit(1);

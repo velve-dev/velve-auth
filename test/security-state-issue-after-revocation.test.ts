@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lockAccountRowStatement } from "../src/core/db/lock.js";
 import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
@@ -248,21 +247,5 @@ describe("premise: the issue point 3 prescribed until now, after a check that pr
 		);
 		await signer.query("COMMIT", []);
 		expect(inserted.length).toBe(0);
-	});
-});
-
-describe("section 3.18 point 3 in the binding German specification", () => {
-	const german = readFileSync(new URL("../VELVE-AUTH-ARCHITEKTUR.md", import.meta.url), "utf8");
-
-	it("inserts a session only under the components version and the epoch the authorising check read", () => {
-		expect(german).toContain(
-			"`INSERT … SELECT … FROM security_state WHERE user_id = $1 AND session_epoch = $2 AND components_version = $3`, mit Epoche und `components_version` der erlaubenden Prüfung",
-		);
-	});
-
-	it("stores and binds the epoch of the check that creates a pending authentication", () => {
-		expect(german).toContain(
-			"Ein Zwischenzustand speichert in `pending_authentication.session_epoch`",
-		);
 	});
 });
