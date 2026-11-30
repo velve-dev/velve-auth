@@ -30,8 +30,8 @@ describe("check:egress", () => {
 });
 
 /**
- * Each rule E-3892 adds, shown to fail on a planted fault in a core module before the tree's clean
- * result is trusted (CLAUDE.md §5), in the spellings the five shapes above do not cover.
+ * Each rule, shown to fail on a planted fault in a core module before the tree's clean result is
+ * trusted, in the spellings the five shapes above do not cover.
  */
 describe("check:egress names every spelling of each new rule", () => {
 	it.each([
@@ -91,6 +91,50 @@ describe("check:egress names every spelling of each new rule", () => {
 	});
 });
 
+/** The global object used as anything but a named member, and code or modules reached by a name
+ * chosen at run time, in spellings beyond the review's own. */
+describe("check:egress names the global object and run-time loading in further spellings", () => {
+	it.each([
+		["a cast kept as a value", "const scope = globalThis as unknown as Scope;"],
+		["a cast then a computed key", 'const send = (globalThis as Scope)["fe" + "tch"];'],
+		["an argument", "inspect(globalThis);"],
+	])("names the global object used through %s", (_shape, planted) => {
+		expect(egressIn(ELSEWHERE, planted).join(" ")).toContain(
+			"uses the global object other than through a named member",
+		);
+	});
+
+	it.each([
+		["eval", 'eval("fe" + "tch")(target);'],
+		["new Function", 'new Function("return fe" + "tch")()(target);'],
+		["getBuiltinModule held first", "const load = process.getBuiltinModule;"],
+		["createRequire imported", 'import { createRequire } from "node:module";'],
+	])("names code reached at run time through %s", (_shape, planted) => {
+		expect(egressIn(ELSEWHERE, planted).join(" ")).toContain("reaches code by a name chosen");
+	});
+
+	it.each([
+		["a template specifier", ["const loaded = await import(`node:$", "{name}`);"].join("")],
+		["a required variable", "const loaded = require(name);"],
+	])("names a module loaded through %s", (_shape, planted) => {
+		expect(egressIn(ELSEWHERE, planted).join(" ")).toContain(
+			"loads a module whose name is not one string literal",
+		);
+	});
+
+	/** The worker keeps its own scope under a worker's type, once, in its own file. */
+	it("permits the worker its scope once, and nothing beside it", () => {
+		const worker = "src/client/proof-of-work-worker.ts";
+		const scope = "const scope = globalThis as unknown as WorkerScope;";
+
+		expect(egressIn(worker, scope)).toStrictEqual([]);
+		expect(
+			egressIn(worker, `${scope}\nconst again = globalThis as unknown as WorkerScope;`),
+		).toHaveLength(1);
+		expect(egressIn(ELSEWHERE, scope)).toHaveLength(1);
+	});
+});
+
 /** What the rules must not read as a request: a type, a property key, a member passed along, a
  * word in a string or a pattern, and a module whose name only starts like a built-in. */
 describe("check:egress does not read these as a request", () => {
@@ -105,6 +149,10 @@ describe("check:egress does not read these as a request", () => {
 		'import { local } from "./net";',
 		'import network from "network";',
 		'const site = request.headers.get("sec-fetch-site");',
+		"const Worker = (globalThis as { Worker?: WorkerConstructor }).Worker;",
+		"type Scope = typeof globalThis;",
+		'const loaded: unknown = await import("hash-wasm");',
+		'type Driver = import("../db/driver.js").Driver;',
 	])("passes %s", (written) => {
 		expect(egressIn(ELSEWHERE, written)).toStrictEqual([]);
 	});

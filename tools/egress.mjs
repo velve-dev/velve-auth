@@ -49,7 +49,7 @@ const SOURCE = /^src\/.*\.ts$/;
 
 /**
  * A request needs no `fetch(` beside it, and no literal URL either, so four further shapes are
- * refused outside the seam (E-3892). Each one is a text rule over the code with comments, string
+ * refused outside the seam. Each one is a text rule over the code with comments, string
  * bodies and regular expression literals blanked, so a word in a message or in a pattern is not
  * read as a reference.
  *
@@ -75,15 +75,41 @@ const GLOBAL_FETCH = /\b(?:globalThis|window|self|global)\s*(?:\?\.|\.)\s*fetch\
 const GLOBAL_COMPUTED =
 	/\b(?:globalThis|window|self|global)\s*(?:\?\.\s*)?\[|\b(?:Reflect\s*\.\s*(?:get|apply|getOwnPropertyDescriptor)|Object\s*\.\s*getOwnPropertyDescriptors?)\s*\(\s*(?:globalThis|window|self|global)\b/g;
 
+/** The global object used as anything but a named member: aliased, destructured, cast and kept,
+ * passed to a function, or wrapped in a comma expression. Each of those lets a later computed key
+ * reach fetch. A cast followed by a named member, `(globalThis as T).Worker`, reads that member. */
+const GLOBAL_OBJECT = /\bglobalThis\b/g;
+const NAMED_MEMBER_AFTER = /^\s*(?:\?\.|\.)\s*[A-Za-z_$]/;
+const CAST_TO_A_MEMBER = /\(\s*globalThis\s+as\s+[^()]*?\)(?=\s*(?:\?\.|\.)\s*[A-Za-z_$])/g;
+
+/** Ways to reach a module or a function without naming it in the source: a built-in loaded at run
+ * time, a require made from an import, an import or require of anything but one string literal,
+ * and code compiled from a string. */
+const REACHES_CODE_BY_NAME_AT_RUN_TIME =
+	/\bgetBuiltinModule\b|\bcreateRequire\b|\bFunction\s*\(|\beval\s*\(/g;
+const DYNAMIC_LOAD = /\b(?:import|require)\s*\(/g;
+const ONE_STRING_LITERAL = /^\s*(["'])[^"'\n]*\1\s*[,)]/;
+
 /**
- * The one place the global fetch is read as a value: the provider service resolves the fetch it
- * hands to outbound.ts, the injected one or the global one when none was injected. The exact
- * expression is permitted in that file once, and any other reference there is a finding.
+ * The exact expressions that are permitted once in one file each. The provider service resolves the
+ * fetch it hands to outbound.ts, the injected one or the global one when none was injected; and the
+ * browser worker keeps its own scope, which is the global object, under the type a worker has. Any
+ * other reference in those files is still a finding.
  */
-const DEFAULT_FETCH = {
-	path: "src/core/oauth/service.ts",
-	expression: "services.fetch ?? globalThis.fetch",
-};
+const PERMITTED_EXPRESSIONS = [
+	{ path: "src/core/oauth/service.ts", expression: "services.fetch ?? globalThis.fetch" },
+	{
+		path: "src/client/proof-of-work-worker.ts",
+		expression: "globalThis as unknown as WorkerScope",
+	},
+];
+
+function withoutPermittedExpressions(path, code) {
+	return PERMITTED_EXPRESSIONS.filter((permitted) => permitted.path === path).reduce(
+		(remaining, permitted) => remaining.replace(permitted.expression, ""),
+		code,
+	);
+}
 
 const TYPE_OPERATOR_BEFORE = /\btypeof\s*$/;
 const KEY_POSITION_BEFORE = /(?:^|[{,;(]|\breadonly)\s*$/;
@@ -144,6 +170,30 @@ function isTypeOrKeyPosition(code, at, length) {
 	return KEY_POSITION_BEFORE.test(before) && KEY_POSITION_AFTER.test(code.slice(at + length));
 }
 
+function globalObjectUsesIn(path, code) {
+	const found = [];
+	const named = code.replace(CAST_TO_A_MEMBER, "globalThis");
+	for (const match of named.matchAll(GLOBAL_OBJECT)) {
+		if (NAMED_MEMBER_AFTER.test(named.slice(match.index + match[0].length))) continue;
+		if (TYPE_OPERATOR_BEFORE.test(named.slice(Math.max(0, match.index - 40), match.index)))
+			continue;
+		found.push(`${path}: uses the global object other than through a named member`);
+	}
+	return found;
+}
+
+function runTimeLoadsIn(path, code, withStrings) {
+	const found = [];
+	for (const match of code.matchAll(REACHES_CODE_BY_NAME_AT_RUN_TIME)) {
+		found.push(`${path}: reaches code by a name chosen at run time with ${match[0]}`);
+	}
+	for (const match of withStrings.matchAll(DYNAMIC_LOAD)) {
+		if (ONE_STRING_LITERAL.test(withStrings.slice(match.index + match[0].length))) continue;
+		found.push(`${path}: loads a module whose name is not one string literal with ${match[0]}`);
+	}
+	return found;
+}
+
 function fetchReferencesIn(path, code) {
 	const found = [];
 	for (const match of code.matchAll(FETCH_BY_NAME)) {
@@ -156,9 +206,8 @@ function fetchReferencesIn(path, code) {
 			`${path}: calls fetch indirectly with ${match[0].replace(/^[.\s]*fetch\s*\.\s*/, "")}`,
 		);
 	}
-	const permitted = path === DEFAULT_FETCH.path ? code.replace(DEFAULT_FETCH.expression, "") : code;
-	for (const match of permitted.matchAll(GLOBAL_FETCH)) {
-		if (TYPE_OPERATOR_BEFORE.test(permitted.slice(Math.max(0, match.index - 40), match.index))) {
+	for (const match of code.matchAll(GLOBAL_FETCH)) {
+		if (TYPE_OPERATOR_BEFORE.test(code.slice(Math.max(0, match.index - 40), match.index))) {
 			continue;
 		}
 		found.push(`${path}: takes the global fetch as a value with ${match[0]}`);
@@ -168,7 +217,7 @@ function fetchReferencesIn(path, code) {
 			`${path}: reads the global object by a computed or reflective member with ${match[0]}`,
 		);
 	}
-	return found;
+	return [...found, ...globalObjectUsesIn(path, code)];
 }
 
 function sourceFiles() {
@@ -193,7 +242,9 @@ export function egressIn(path, source) {
 		for (const module of code.matchAll(NETWORK_MODULE)) {
 			found.push(`${path}: imports the network module ${module[2]}`);
 		}
-		found.push(...fetchReferencesIn(path, codeOnly(source)));
+		const permitted = withoutPermittedExpressions(path, codeOnly(source));
+		found.push(...fetchReferencesIn(path, permitted));
+		found.push(...runTimeLoadsIn(path, permitted, withoutPermittedExpressions(path, code)));
 	}
 	if (path !== MAY_NAME_A_HOST) {
 		for (const url of code.matchAll(A_NETWORK_DESTINATION)) {

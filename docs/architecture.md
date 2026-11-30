@@ -118,7 +118,9 @@ The static checks in the gate, each a `check-*.mjs` script:
   written in `src/core/db/lock.ts`.
 - `check:token-after-lock`: no transaction reaches `velve.one_time_token` after
   taking the account lock.
-- `check:egress`: only `src/core/oauth/outbound.ts` makes outbound requests.
+- `check:egress`: only `src/core/oauth/outbound.ts` makes outbound requests; no
+  other module imports a network built-in, reaches `fetch` or the global object
+  other than by a named member, or loads code by a name chosen at run time.
 - `check:decision-refs`: every cited `S-`, `E-` or `L-` id has a line in
   `docs/decisions.md`.
 - `check:sql-collapse`: no `--` comment swallows the rest of a statement.
