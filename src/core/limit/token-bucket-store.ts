@@ -36,15 +36,16 @@ function tokensOf(value: unknown): number {
 	return tokens;
 }
 
-//the level is floored at zero before the draw or a flood locks the owner out (E-380)
+//a refused draw stores its level less one, so it reads below zero and takes no token (E-3857)
 export function createTokenBucketStore(options: TokenBucketStoreOptions): TokenBucketStore {
 	const table = qualifiedTableName(options.schema, "rate_bucket");
+	const storedLevel = `CASE WHEN ${table}.tokens < 0 THEN ${table}.tokens + 1 ELSE ${table}.tokens END`;
 
 	const drawStatement = `INSERT INTO ${table} (bucket_key, tokens, updated_at, expires_at)
 /* no owner predicate: S-RATE-7 — a rate bucket is keyed by a digest and has no owner column */
 VALUES ($1, $2 - 1, $5::timestamptz, $5::timestamptz + make_interval(secs => $3::double precision))
 ON CONFLICT (bucket_key) DO UPDATE
-SET tokens = LEAST($2, GREATEST(0, ${table}.tokens
+SET tokens = LEAST($2, GREATEST(0, ${storedLevel}
       + GREATEST(0, EXTRACT(EPOCH FROM $5::timestamptz - ${table}.updated_at)) * $4)) - 1,
     updated_at = $5::timestamptz,
     expires_at = $5::timestamptz + make_interval(secs => $3::double precision)

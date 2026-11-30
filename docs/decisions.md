@@ -261,7 +261,6 @@ that states the rule.
 - **E-353** — A scan reads every file it lists.
 - **E-356** — The global route counter is a threshold per minute.
 - **E-358** — Concurrency test files share one connection budget.
-- **E-380** — A token bucket level is floored at zero before the draw.
 - **E-381** — Rate limiting uses the process clock, not `now()`.
 - **E-384** — An unresolvable client address counts on one shared bucket per route.
 - **E-385** — Bucket lifetime is computed from the refill rate, and no bucket takes over a day to refill.
@@ -770,4 +769,5 @@ that states the rule.
 - **E-3572** — Every job that runs the unit tests checks out the whole history.
 - **E-3574** — The registry check after a publish waits up to fifteen minutes.
 - **E-3600** — A rehash of the verified password keeps the components version.
+- **E-3857** — A refused draw takes no token: it stores the refilled level less one, which the next draw adds back.
 - **E-3858** — `toWebHandler` refuses to start without a `connectionAddress` function and has no option for a shared bucket; a request it gives no address for counts in the shared bucket, and the first is logged.

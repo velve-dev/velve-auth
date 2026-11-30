@@ -142,3 +142,38 @@ describe("T-RATE-7 — the account counter refuses, and never delays or locks (S
 		expect(keys).toHaveLength(1);
 	});
 });
+
+async function openAddressedHarness(): Promise<Harness> {
+	harness = await openLimitHarness({
+		signIn: { perIpAddress: "none", perAccount: ACCOUNT },
+		probe: NO_LIMIT,
+		connectionAddress: (request) => request.headers.get("x-test-client"),
+	});
+	return harness;
+}
+
+async function attemptFrom(open: Harness, address: string, password = "wrong-horse") {
+	const request = signInRequest("/sign-in/password", {
+		identifier: "owner@example.com",
+		password,
+	});
+	request.headers.set("x-test-client", address);
+	return open.handle(request);
+}
+
+describe("a refused attempt takes no token", () => {
+	it("lets the next token arrive on time however many attempts were refused", async () => {
+		const open = await openAddressedHarness();
+		for (let attempt = 0; attempt < ACCOUNT.capacity; attempt += 1) {
+			expect((await attemptFrom(open, "198.51.100.7")).status).toBe(200);
+		}
+		open.clock.advanceBySeconds(0.5 / ACCOUNT.refillPerSecond);
+		for (let attempt = 0; attempt < 50; attempt += 1) {
+			expect((await attemptFrom(open, "198.51.100.7")).status).toBe(429);
+		}
+
+		open.clock.advanceBySeconds(0.5 / ACCOUNT.refillPerSecond);
+
+		expect((await attemptFrom(open, "198.51.100.7")).status).toBe(200);
+	});
+});

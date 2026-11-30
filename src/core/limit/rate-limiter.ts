@@ -42,7 +42,8 @@ function secondsUntilNextToken(tokens: number, refillPerSecond: number): number 
 	if (!Number.isFinite(refillPerSecond) || refillPerSecond <= 0) {
 		return null;
 	}
-	return Math.max(1, Math.ceil((1 - tokens) / refillPerSecond));
+	//a refused draw left the level at one above what it returned (E-3857)
+	return Math.max(1, Math.ceil(-tokens / refillPerSecond));
 }
 
 function decisionFor(tokens: number, rule: BucketRule): RateLimitDecision {

@@ -58,6 +58,7 @@ request body.
 - Each route has a token bucket per client address (IPv6 per `/64`) and, where
   an account is named, per account. The account key is an HMAC of the normalised
   identifier, so known and unknown names count alike.
+- A refused request takes no token.
 - `toWebHandler` refuses to start without `connectionAddress`. A request it
   gives no address for shares one bucket per route with every other such
   request.
