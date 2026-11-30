@@ -371,7 +371,7 @@ describe("the waiting period function (E-3764)", () => {
 		const retried = await finishRecovery(bench, started.challengeToken, response);
 
 		expect([failed.status, await errorCodeOf(failed)]).toStrictEqual([500, "internal_error"]);
-		//E-3764 and DOCUMENTATION.md say the failure comes before anything is written
+		//E-3764 says the failure comes before anything is written
 		expect(retried.status).toBe(200);
 	});
 });

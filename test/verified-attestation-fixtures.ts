@@ -10,7 +10,7 @@ import { derSignatureOf, encodeCbor, type VirtualAuthenticator } from "./webauth
  * Real attestation for the verified-attestation cases (3.18, S-INTEG-13): a test certificate
  * authority made in the test setup, attestation certificates it issues, and an authenticator that
  * answers a registration with a full packed attestation, a self attestation or none. Every private
- * key lives in memory for one run and is never written anywhere (CLAUDE.md §8). The certificates
+ * key lives in memory for one run and is never written anywhere. The certificates
  * are DER built here by hand, so the verifier under test and this builder share no code.
  */
 
