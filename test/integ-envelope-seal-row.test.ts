@@ -37,6 +37,7 @@ describe("the seal-row half of S-INTEG-1", () => {
 			createVelveAuth(
 				configFor({ database: connection, schema, keys, securityState: { sealing: "migrating" } }),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 		const email = `sealed-${randomBytes(4).toString("hex")}@example.com`;
 		expect(
@@ -80,6 +81,7 @@ describe("the seal-row half of S-INTEG-1", () => {
 			createVelveAuth(
 				configFor({ database: connection, schema, keys, securityState: { sealing: "migrating" } }),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 		const email = `totp-sealed-${randomBytes(4).toString("hex")}@example.com`;
 		expect(

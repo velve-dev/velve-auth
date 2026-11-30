@@ -79,6 +79,11 @@ export async function requestPasskeyRecovery(
 	const address = normalised.accepted ? normalised.value : "";
 	await context.enforceAccountRateLimit(address);
 
+	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
+	if (!(await context.admitsMailTo(address))) {
+		return;
+	}
+
 	const { services } = environment.flow;
 	const owner = ownerAMailedLinkMayReach(await services.users.findUserByEmail(address));
 	//the unknown branch must mint a row too and call send exactly once (E-597)

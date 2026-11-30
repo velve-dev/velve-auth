@@ -32,6 +32,8 @@ export interface RequestContext {
 	/** the frozen plugin context, which for a core route carries no tables of its own */
 	readonly plugin: FrozenContext;
 	enforceAccountRateLimit(normalisedIdentifier: string): Promise<void>;
+	/** whether the recipient's mail bucket, which every mailing route shares, still holds a token */
+	admitsMailTo(normalisedAddress: string): Promise<boolean>;
 }
 
 export interface RouteDeclaration<

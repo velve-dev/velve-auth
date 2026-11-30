@@ -55,7 +55,12 @@ interface Account {
 
 async function signedUp(auth: VelveAuth<"email">): Promise<Account> {
 	const email = `${randomBytes(6).toString("hex")}@example.com`;
-	const result = await auth.signUp.withPassword({ email, password: PASSWORD, origin: TEST_ORIGIN });
+	const result = await auth.signUp.withPassword({
+		ipAddress: "192.0.2.1",
+		email,
+		password: PASSWORD,
+		origin: TEST_ORIGIN,
+	});
 	return { userId: result.user.id, email, sessionToken: result.sessionToken };
 }
 
@@ -99,7 +104,12 @@ async function delivered(): Promise<void> {
 async function signInStatus(auth: VelveAuth<"email">, account: Account): Promise<string> {
 	try {
 		return (
-			await auth.signIn.password({ email: account.email, password: PASSWORD, origin: TEST_ORIGIN })
+			await auth.signIn.password({
+				ipAddress: "192.0.2.1",
+				email: account.email,
+				password: PASSWORD,
+				origin: TEST_ORIGIN,
+			})
 		).status;
 	} catch (error) {
 		return (error as { code?: string }).code ?? "thrown";
@@ -128,6 +138,7 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		const account = await signedUp(auth);
 		const saved = await saveState(account.userId);
 		await auth.factor.recovery.generate({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: account.sessionToken,
 		});
@@ -145,6 +156,7 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		await delivered();
 		const saved = await saveState(account.userId);
 		await auth.factor.recovery.generate({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: account.sessionToken,
 		});
@@ -165,6 +177,7 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		const saved = await saveState(account.userId);
 		anchor.beforeNextAnswer(account.userId, async () => {
 			await auth.factor.recovery.generate({
+				ipAddress: "192.0.2.1",
 				origin: TEST_ORIGIN,
 				sessionToken: account.sessionToken,
 			});
@@ -190,6 +203,7 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		const learned: boolean[] = [];
 		for (let change = 0; change < 5; change += 1) {
 			await auth.factor.recovery.generate({
+				ipAddress: "192.0.2.1",
 				origin: TEST_ORIGIN,
 				sessionToken: account.sessionToken,
 			});

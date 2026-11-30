@@ -65,7 +65,7 @@ export async function mountWidest(
 	});
 	return {
 		auth,
-		handler: toWebHandler(auth),
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
 		connection,
 		schema,
 		log,

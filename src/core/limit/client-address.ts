@@ -45,10 +45,20 @@ function isTrustedProxy(address: string, trustedProxies: readonly string[]): boo
 	});
 }
 
+const BRACKETED_IPV6 = /^\[([^\]]+)\](?::\d{1,5})?$/;
+const IPV4_WITH_PORT = /^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/;
+
+//several platforms and proxies write the port beside the address, and the port names no client (E-3860)
+export function withoutPort(address: string): string {
+	const trimmed = address.trim();
+	const bare = BRACKETED_IPV6.exec(trimmed)?.[1] ?? IPV4_WITH_PORT.exec(trimmed)?.[1];
+	return bare ?? address;
+}
+
 function claimedAddresses(forwardedFor: string | null): readonly string[] {
 	return (forwardedFor ?? "")
 		.split(",")
-		.map((claimed) => claimed.trim())
+		.map((claimed) => withoutPort(claimed.trim()))
 		.filter((claimed) => claimed !== "");
 }
 

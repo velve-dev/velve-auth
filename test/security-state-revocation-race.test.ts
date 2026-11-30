@@ -35,6 +35,7 @@ beforeAll(async () => {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }, 60_000);
 

@@ -883,6 +883,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 					plugins: [recorder],
 				}),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 
 		const flowOf = async (path: string, cookie?: string): Promise<StartedFlow> => {

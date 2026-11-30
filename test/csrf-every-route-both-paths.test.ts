@@ -84,6 +84,7 @@ beforeAll(async () => {
 		password: PASSWORD,
 	});
 	const issued = await mounted.auth.proofOfWork.challenge({
+		ipAddress: "192.0.2.1",
 		route: "signUp.withPassword",
 		origin: TEST_ORIGIN,
 	});
@@ -161,7 +162,10 @@ function withoutFreshRandomness(answer: string): string {
 
 async function codeOfServerCall(route: AnyRoute, origin: string | null): Promise<string> {
 	try {
-		await createServerMethodOfAnyRoute(route, mounted.auth.http)({ origin, sessionToken });
+		await createServerMethodOfAnyRoute(
+			route,
+			mounted.auth.http,
+		)({ ipAddress: "192.0.2.1", origin, sessionToken });
 		return "answered";
 	} catch (cause) {
 		const code = (cause as { code?: unknown }).code;

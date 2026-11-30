@@ -55,7 +55,12 @@ describe("the recovery-code reset refuses rather than locks, and refills for the
 				},
 			}),
 		);
-		mount = { connection, schema, handler: toWebHandler(auth), clock };
+		mount = {
+			connection,
+			schema,
+			handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+			clock,
+		};
 
 		const created = await mount.handler(postTo("/sign-up", { email: ADDRESS, password: PASSWORD }));
 		expect(created.status).toBe(200);
@@ -98,9 +103,11 @@ describe("the recovery-code reset refuses rather than locks, and refills for the
 			[`account|${ROUTE_NAME}|`],
 		);
 
-		expect(rows).toHaveLength(1);
+		expect(rows).toHaveLength(2);
 		for (const fragment of ["rightful", "owner", "example", "@"]) {
-			expect(rows[0]?.bucket_key).not.toContain(fragment);
+			for (const row of rows) {
+				expect(row.bucket_key).not.toContain(fragment);
+			}
 		}
 	});
 });

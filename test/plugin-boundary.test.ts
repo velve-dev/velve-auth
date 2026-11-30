@@ -155,7 +155,7 @@ describe("the plugin boundary against a real instance (S-CACHE-5, S-OWNER-10, S-
 				plugins: [probe.plugin, talkativePlugin],
 			}),
 		);
-		handler = toWebHandler(auth);
+		handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 
 		const userId = await createUser(connection, schema);
 		await resealDirectly(connection, schema, TOKEN_KEYS, userId);

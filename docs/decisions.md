@@ -64,6 +64,7 @@ that states the rule.
 - **S-RATE-8** — The per-route counter only raises the alarm and refuses no request.
 - **S-RATE-9** — A proof-of-work challenge is stateless: random bytes, difficulty, expiry and an HMAC over the route name under a key derived from `cookie-sig`, and every unusable solution answers `proof_of_work_required` alike.
 - **S-RATE-11** — With `rateLimit.proofOfWork`, the sign-up, reset-request, magic-link-request and recovery-request routes ask for a solved challenge on every call, and password and passkey sign-in ask once a failure counter reaches the threshold, before the account bucket, the KDF and the mail.
+- **S-RATE-12** — On a route anyone may call, the account bucket is keyed on the account and the client network (IPv4 `/24`, IPv6 `/48`), so a stranger who names an account cannot spend its owner's tokens.
 - **S-COOKIE-1** — The session cookie has the configured `__Host-` name and carries `HttpOnly`, `Secure`, `SameSite=Lax` by default and `Path=/`.
 - **S-COOKIE-2** — No option turns off `HttpOnly` or `Secure` or adds a `Domain` to the session cookie.
 - **S-COOKIE-3** — The pending cookie `__Host-velve_pending` lives 5 minutes and has the session cookie's attributes.
@@ -274,7 +275,6 @@ that states the rule.
 - **E-353** — A scan reads every file it lists.
 - **E-356** — The global route counter is a threshold per minute.
 - **E-358** — Concurrency test files share one connection budget.
-- **E-380** — A token bucket level is floored at zero before the draw.
 - **E-381** — Rate limiting uses the process clock, not `now()`.
 - **E-384** — An unresolvable client address counts on one shared bucket per route.
 - **E-385** — Bucket lifetime is computed from the refill rate, and no bucket takes over a day to refill.
@@ -847,6 +847,12 @@ that states the rule.
 - **E-3853** — Every L-13 count asks the list, unlinking an identity included.
 - **E-3854** — Every registration refuses a certificate naming a revocation list before the verifier sees it.
 - **E-3855** — A chain naming a revocation list is verified as no attestation, and anything not read strictly is refused.
+- **E-3856** — Beside the account-and-network bucket, an anonymous route keeps a ceiling per account of twenty times the account bucket, drawn only after the caller's own bucket admitted the attempt, and a request the ceiling refuses gives the caller's token back.
+- **E-3857** — A refused draw takes no token: it stores the refilled level less one, which the next draw adds back.
+- **E-3858** — `toWebHandler` refuses to start without a `connectionAddress` function and has no option for a shared bucket; a request it gives no readable address for counts in the shared bucket, and the first is logged.
+- **E-3859** — Every route that mails an address the caller names draws a mail bucket per recipient and client network (IPv4 `/24`, IPv6 `/48`), keyed by the HMAC of the normalised address and sized like the account bucket, under a ceiling per recipient of four times that bucket; a refused request sends nothing and answers as an admitted one, and sign-up holds back the confirmation and the notice alike.
+- **E-3860** — A port, or the brackets around an IPv6 address, is removed before an address is read, and the handler logs once that it saw one.
+- **E-3861** — A server call to a route with an account bucket refuses with `ip_address_required` unless its `ipAddress` reads as an IP address.
 - **E-3895** — An OAuth sign-in never joins an existing account; a new identity with a taken address answers `identity_link_required` (409) before anything is written or asked.
 - **E-3896** — `trustedProviders` only decides whether a verified address is confirmed on an account the provider sign-in creates.
 - **E-3897** — An OAuth sign-up that loses its address to a concurrent sign-up looks the address up again after the rollback and answers as without a race.

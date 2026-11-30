@@ -54,12 +54,17 @@ async function bench(
 }
 
 async function serverSolution(mounted: ProofOfWorkBench, route: ProofOfWorkRoute) {
-	const issued = await mounted.auth.proofOfWork.challenge({ route, origin: TEST_ORIGIN });
+	const issued = await mounted.auth.proofOfWork.challenge({
+		ipAddress: "192.0.2.1",
+		route,
+		origin: TEST_ORIGIN,
+	});
 	return { challenge: issued.challenge, nonce: await solveProofOfWork(issued) };
 }
 
 async function signUp(mounted: ProofOfWorkBench, email: string): Promise<void> {
 	await mounted.auth.signUp.withPassword({
+		ipAddress: "192.0.2.1",
 		email,
 		password: PASSWORD,
 		origin: TEST_ORIGIN,

@@ -26,7 +26,17 @@ export interface RateLimitRule {
 
 export type RateLimitScope =
 	| { readonly kind: "ip_address"; readonly ipAddress: string | null }
-	| { readonly kind: "account"; readonly accountIdentifier: string };
+	| { readonly kind: "account"; readonly accountIdentifier: string }
+	| {
+			readonly kind: "account_and_address";
+			readonly accountIdentifier: string;
+			readonly ipAddress: string | null;
+	  }
+	| {
+			readonly kind: "mail_recipient";
+			readonly address: string;
+			readonly ipAddress: string | null;
+	  };
 
 export interface RateLimitRequest {
 	readonly routeName: string;

@@ -49,6 +49,7 @@ describe("the order of consumption and account lock in a sealing change (section
 					email: { send: async (message: EmailMessage) => void mailed.push(message) },
 				}),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 		const signedUp = await handler(
 			requestTo("/sign-up", {

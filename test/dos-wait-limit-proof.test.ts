@@ -134,6 +134,7 @@ beforeAll(async () => {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 	expect((await handler(postTo("/sign-up", { email: EMAIL, password: PASSWORD }))).status).toBe(
 		200,

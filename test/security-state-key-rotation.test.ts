@@ -73,11 +73,17 @@ async function signInWithTotp(
 	email: string,
 	secretBase32: string,
 ): Promise<string> {
-	const begun = await auth.signIn.password({ email, password: PASSWORD, origin: TEST_ORIGIN });
+	const begun = await auth.signIn.password({
+		ipAddress: "192.0.2.1",
+		email,
+		password: PASSWORD,
+		origin: TEST_ORIGIN,
+	});
 	if (begun.status !== "second_factor_required") {
 		throw new Error(`the account offers a second factor and was answered ${begun.status}`);
 	}
 	const verified = await auth.factor.totp.verify({
+		ipAddress: "192.0.2.1",
 		code: codeNow(secretBase32),
 		origin: TEST_ORIGIN,
 		pendingToken: begun.pendingToken,
@@ -102,15 +108,18 @@ describe("T-KEY-5 with the maintenance step (S-KEY-5)", () => {
 		const processA = await restartWith(ringV1());
 		const processB = await restartWith(ringV1());
 		const first = await processA.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "first@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
 		const { secretBase32 } = await processA.factor.totp.enroll.start({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: first.sessionToken,
 		});
 		await processA.factor.totp.enroll.finish({
+			ipAddress: "192.0.2.1",
 			code: codeNow(secretBase32),
 			origin: TEST_ORIGIN,
 			sessionToken: first.sessionToken,
@@ -118,18 +127,21 @@ describe("T-KEY-5 with the maintenance step (S-KEY-5)", () => {
 
 		const restartedA = await restartWith(ringV2V1());
 		const writtenUnderV1 = await processB.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "written-under-v1@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
 		const restartedB = await restartWith(ringV2V1());
 		const third = await restartedB.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "third@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
 
 		const resolvedAfterStepOne = await restartedA.session.resolve({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: first.sessionToken,
 		});
@@ -164,6 +176,7 @@ describe("T-KEY-5 with the maintenance step (S-KEY-5)", () => {
 		const afterRotation = await restartWith(ringV2());
 		alarms.length = 0;
 		const resolvedAfterStepTwo = await afterRotation.session.resolve({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: first.sessionToken,
 		});
@@ -173,6 +186,7 @@ describe("T-KEY-5 with the maintenance step (S-KEY-5)", () => {
 			secretBase32,
 		);
 		const forgedResolved = await afterRotation.session.resolve({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: forged.token,
 		});

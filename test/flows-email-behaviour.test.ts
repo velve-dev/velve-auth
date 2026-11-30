@@ -367,7 +367,7 @@ describe("T-TIM-6: the two branches run the same statements", () => {
 				email: { send: () => Promise.resolve() },
 			}),
 		);
-		const handler = toWebHandler(auth);
+		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 		const request = (email: string): Request =>
 			requestTo("/password/request-reset", { body: { email } });
 

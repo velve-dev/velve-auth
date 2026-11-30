@@ -91,6 +91,7 @@ function handlerOn(database: Driver): Handler {
 				oauth: oauthConfig(),
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }
 

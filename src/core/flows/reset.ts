@@ -83,6 +83,11 @@ export async function requestReset(
 	const address = normalised.accepted ? normalised.value : "";
 	await context.enforceAccountRateLimit(address);
 
+	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
+	if (!(await context.admitsMailTo(address))) {
+		return;
+	}
+
 	const owner = ownerAMailedLinkMayReach(await environment.services.users.findUserByEmail(address));
 	const { driver } = environment.services;
 	//the unknown branch must mint a row too and call send exactly once (E-597)

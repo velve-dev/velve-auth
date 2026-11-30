@@ -25,7 +25,10 @@ function parseSetCookie(header: string): { name: string; value: string; attribut
 
 async function setCookiesOf(path: string, body: unknown): Promise<readonly string[]> {
 	const { environment } = createHarness();
-	const response = await toWebHandler({ http: environment })(requestTo(path, { body }));
+	const response = await toWebHandler(
+		{ http: environment },
+		{ connectionAddress: () => "192.0.2.1" },
+	)(requestTo(path, { body }));
 	return response.headers.getSetCookie();
 }
 
@@ -120,7 +123,7 @@ describe("cookie policy — S-COOKIE-1 to S-COOKIE-6", () => {
 
 	it("sets no cookie name outside the enumerated set, whatever the configuration says", async () => {
 		const { environment } = createHarness();
-		const handler = toWebHandler({ http: environment });
+		const handler = toWebHandler({ http: environment }, { connectionAddress: () => "192.0.2.1" });
 		const emitted = new Set<string>();
 
 		for (const request of [
@@ -144,7 +147,7 @@ describe("cookie policy — S-COOKIE-1 to S-COOKIE-6", () => {
 	/** T-COOKIE-5: the header the row names, both orders, on a route that resolves a session. */
 	it("rejects a request that carries either enumerated cookie twice (S-COOKIE-5)", async () => {
 		const { environment } = createHarness();
-		const handler = toWebHandler({ http: environment });
+		const handler = toWebHandler({ http: environment }, { connectionAddress: () => "192.0.2.1" });
 
 		for (const cookie of [
 			`${SESSION_COOKIE}=A; ${SESSION_COOKIE}=B`,
@@ -159,7 +162,10 @@ describe("cookie policy — S-COOKIE-1 to S-COOKIE-6", () => {
 
 	it("rejects the duplicate on an anonymous route too, so no route picks a value", async () => {
 		const { environment } = createHarness();
-		const response = await toWebHandler({ http: environment })(
+		const response = await toWebHandler(
+			{ http: environment },
+			{ connectionAddress: () => "192.0.2.1" },
+		)(
 			requestTo("/test/echo", {
 				cookie: `${SESSION_COOKIE}=A; ${SESSION_COOKIE}=B`,
 				body: { value: "x" },

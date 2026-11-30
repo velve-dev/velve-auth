@@ -83,7 +83,10 @@ let userId: string;
 
 beforeAll(async () => {
 	mounted = await mountAuth("sameorigin");
-	handler = toWebHandler(mounted.auth, { basePath: BASE_PATH });
+	handler = toWebHandler(mounted.auth, {
+		connectionAddress: () => "192.0.2.1",
+		basePath: BASE_PATH,
+	});
 	const answer = await mounted.handler(
 		postTo("/sign-up", { email: "reader@example.com", password: "correct-horse-battery-staple" }),
 	);
@@ -156,7 +159,7 @@ describe("a reading GET from the application's own origin (S-CSRF-1, S-CSRF-4)",
 
 describe("every reading GET of the widest mount", () => {
 	const auth = widestVelveAuth();
-	const widest = toWebHandler(auth, { basePath: BASE_PATH });
+	const widest = toWebHandler(auth, { connectionAddress: () => "192.0.2.1", basePath: BASE_PATH });
 	const reading = auth.routes.filter(
 		(route) => route.method === "GET" && route.originCheck === "checked",
 	);
@@ -240,7 +243,7 @@ describe("a plugin's GET route, which nothing proves is reading (S-CSRF-1)", () 
 			createVelveAuth(
 				configFor({ database: mounted.connection, schema: mounted.schema, plugins: [plugin] }),
 			),
-			{ basePath: BASE_PATH },
+			{ connectionAddress: () => "192.0.2.1", basePath: BASE_PATH },
 		)(request);
 
 	it("refuses the same-origin form without an Origin, before the handler", async () => {

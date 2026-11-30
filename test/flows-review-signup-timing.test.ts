@@ -80,7 +80,7 @@ beforeEach(async () => {
 		},
 		email: { send: () => Promise.resolve() },
 	} as VelveAuthConfig<"email">);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 	await post("/sign-up/passwordless", { email: TAKEN });
 });
 

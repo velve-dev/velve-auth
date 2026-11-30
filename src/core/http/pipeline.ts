@@ -134,6 +134,24 @@ async function spendProofOfWorkAfterFailures(
 	}
 }
 
+//anyone may name an account here, so the owner's network keeps a bucket no stranger draws (S-RATE-12)
+async function consumeAccountBuckets(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+	rule: BucketRule,
+	accountIdentifier: string,
+): Promise<void> {
+	await consumeBucket(
+		environment,
+		route.name,
+		rule,
+		route.caller === "anonymous"
+			? { kind: "account_and_address", accountIdentifier, ipAddress: call.ipAddress }
+			: { kind: "account", accountIdentifier },
+	);
+}
+
 //the account key is the normalised identifier, formed before the user is resolved (E-116)
 function createAccountBucket(
 	route: RouteMetadata,
@@ -150,10 +168,7 @@ function createAccountBucket(
 			}
 			const rule = route.rateLimit.perAccount;
 			if (rule !== "none") {
-				await consumeBucket(environment, route.name, rule, {
-					kind: "account",
-					accountIdentifier: normalisedIdentifier,
-				});
+				await consumeAccountBuckets(route, call, environment, rule, normalisedIdentifier);
 			}
 		},
 		wasConsumed: () => consumedFor !== null,
@@ -223,6 +238,25 @@ function warnOnUnconsumedAccountBucket(
 	}
 }
 
+//one inbox takes a bounded number of mails however many networks name it, counted like an account (E-3859)
+async function admitsMailTo(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+	normalisedAddress: string,
+): Promise<boolean> {
+	const rule = route.rateLimit.perAccount;
+	if (rule === "none") {
+		return true;
+	}
+	const decision = await environment.rateLimiter.consume({
+		routeName: route.name,
+		rule,
+		scope: { kind: "mail_recipient", address: normalisedAddress, ipAddress: call.ipAddress },
+	});
+	return decision.allowed;
+}
+
 async function createRequestContext(
 	route: RouteMetadata,
 	call: RouteCall,
@@ -255,6 +289,7 @@ async function createRequestContext(
 		cookies,
 		plugin: environment.pluginContextOf(route),
 		enforceAccountRateLimit: accountBucket.consume,
+		admitsMailTo: (normalisedAddress) => admitsMailTo(route, call, environment, normalisedAddress),
 	};
 	deferredByContext.set(context, deferred);
 	return context;

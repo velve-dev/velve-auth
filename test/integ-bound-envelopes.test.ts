@@ -64,6 +64,7 @@ function instanceUnder(
 				...overrides,
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }
 

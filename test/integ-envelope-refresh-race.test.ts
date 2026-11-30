@@ -65,6 +65,7 @@ function handlerOn(database: Driver, trusted = false) {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }
 

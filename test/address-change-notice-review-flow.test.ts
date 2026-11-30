@@ -95,6 +95,7 @@ beforeAll(async () => {
 				log: log.write,
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }, 120_000);
 
