@@ -57,6 +57,7 @@ The library answers one question: who is signed in. No roles, permissions, organ
 - A new decision takes the next free number above the highest `E-` id in `docs/decisions.md` and adds one line there in the form `- **E-<number>** — <the rule, in one present-tense sentence>`.
 - A check must tell "found nothing" from "found a fault" and from "could not read its input". Before you trust a new check, plant a fault and show that it fails.
 - Write in English everywhere.
+- Use whatever tools you like. You are responsible for every line you submit and should be able to explain it. Pull requests nobody has read are not merged.
 
 ## Secrets
 
