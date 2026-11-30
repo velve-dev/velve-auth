@@ -65,6 +65,10 @@ request body.
   account has a ceiling of twenty such buckets: 100 attempts, then one every 15
   seconds, by default.
 - A refused request takes no token, from either bucket.
+- Every route that mails an address the caller names (reset, magic link,
+  passkey recovery, sign-up of a taken address) shares one bucket per
+  recipient, of the account bucket's size. A request it refuses sends nothing
+  and answers exactly like one it admits.
 - With `rateLimit.proofOfWork` configured, a sign-in after repeated failures
   for the account or the address also asks for a solved proof of work.
 - `toWebHandler` refuses to start without `connectionAddress`, and a server

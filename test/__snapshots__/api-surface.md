@@ -1880,6 +1880,9 @@ type RateLimitScope = {
   readonly accountIdentifier: string;
   readonly ipAddress: string | null;
   readonly kind: "account_and_address";
+} | {
+  readonly address: string;
+  readonly kind: "mail_recipient";
 };
 interface RateLimitRequest {
   readonly routeName: string;
@@ -1944,6 +1947,8 @@ interface RequestContext {
   readonly sessionToken: string | null;
   readonly userAgent: string | null;
   enforceAccountRateLimit(normalisedIdentifier: string): Promise<void>;
+  /** whether the recipient's mail bucket, which every mailing route shares, still holds a token */
+  admitsMailTo(normalisedAddress: string): Promise<boolean>;
 }
 interface RouteDeclaration<Name extends string, Path extends string, Input$1, Output$1, Code extends AnyErrorCode> {
   readonly caller: CallerRequirement;

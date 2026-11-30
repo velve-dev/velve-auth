@@ -27,15 +27,21 @@ export function addressBucketKey(routeName: string, ipAddress: string | null): s
 	);
 }
 
+async function identifierDigest(keys: KeyProvider, normalisedIdentifier: string): Promise<string> {
+	const pepper = await keys.current("token-pepper");
+	const digest = await crypto.subtle.sign("HMAC", pepper.key, utf8.encode(normalisedIdentifier));
+	return encodeBase64Url(new Uint8Array(digest));
+}
+
 //an account identifier must never reach the rate bucket table in the clear (S-RATE-7)
 export async function accountBucketKey(
 	keys: KeyProvider,
 	routeName: string,
 	normalisedIdentifier: string,
 ): Promise<string> {
-	const pepper = await keys.current("token-pepper");
-	const digest = await crypto.subtle.sign("HMAC", pepper.key, utf8.encode(normalisedIdentifier));
-	return ["account", routeName, encodeBase64Url(new Uint8Array(digest))].join(FIELD_SEPARATOR);
+	return ["account", routeName, await identifierDigest(keys, normalisedIdentifier)].join(
+		FIELD_SEPARATOR,
+	);
 }
 
 //a stranger who names an account counts in a bucket of their own network and never in the owner's (S-RATE-12)
@@ -49,6 +55,14 @@ export async function accountAndAddressBucketKey(
 		await accountBucketKey(keys, routeName, normalisedIdentifier),
 		addressNetworkOf(ipAddress, ACCOUNT_NETWORK_PREFIX_LENGTHS),
 	].join(FIELD_SEPARATOR);
+}
+
+//one recipient's bucket is shared by every route that mails the address a caller names (E-3859)
+export async function mailRecipientBucketKey(
+	keys: KeyProvider,
+	normalisedAddress: string,
+): Promise<string> {
+	return ["mail", await identifierDigest(keys, normalisedAddress)].join(FIELD_SEPARATOR);
 }
 
 //a failure counter lives beside the rate buckets under a key no rate bucket can carry (E-3667)

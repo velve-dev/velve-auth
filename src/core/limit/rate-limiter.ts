@@ -8,7 +8,12 @@ import type {
 	RateLimitScope,
 } from "../http/rate-limit.js";
 import type { KeyProvider } from "../keys/provider.js";
-import { accountAndAddressBucketKey, accountBucketKey, addressBucketKey } from "./bucket-key.js";
+import {
+	accountAndAddressBucketKey,
+	accountBucketKey,
+	addressBucketKey,
+	mailRecipientBucketKey,
+} from "./bucket-key.js";
 import { createRouteFloodCounter, type RouteFloodWatch } from "./route-flood.js";
 import { createTokenBucketStore } from "./token-bucket-store.js";
 
@@ -81,6 +86,8 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 					scope.accountIdentifier,
 					scope.ipAddress,
 				);
+			case "mail_recipient":
+				return mailRecipientBucketKey(options.keys, scope.address);
 			case "account":
 				return accountBucketKey(options.keys, routeName, scope.accountIdentifier);
 		}

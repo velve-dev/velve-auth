@@ -31,7 +31,8 @@ export type RateLimitScope =
 			readonly kind: "account_and_address";
 			readonly accountIdentifier: string;
 			readonly ipAddress: string | null;
-	  };
+	  }
+	| { readonly kind: "mail_recipient"; readonly address: string };
 
 export interface RateLimitRequest {
 	readonly routeName: string;
