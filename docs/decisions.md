@@ -82,7 +82,7 @@ that states the rule.
 - **S-OWNER-11** — A plugin cannot override a core route.
 - **S-OWNER-12** — A plugin hook can refuse or observe, but not replace a response or the session resolution.
 - **S-LINK-1** — The only key between a provider identity and an account is `(provider, subject)`.
-- **S-LINK-2** — An automatic link needs a verified provider email, a confirmed local address and a provider in `trustedProviders`.
+- **S-LINK-2** — A provider identity joins an existing account only through `identity.link.start` from a session of that account; a sign-in through a new identity whose address an account has writes nothing and answers `identity_link_required`.
 - **S-LINK-3** — `velve.identity.subject` holds the provider's stable id, never an email address.
 - **S-LINK-4** — When an address is confirmed for the first time and the password was set in another session, the password is deleted and every session revoked.
 - **S-LINK-5** — If a provider reports no email, `velve.user.email` stays NULL in mode `username`.
@@ -687,8 +687,6 @@ that states the rule.
 - **E-3219** — An unreadable envelope blocks an unsealed account, and the reseal does not repair it.
 - **E-3222** — Every write to an account's provider tokens runs under the account lock.
 - **E-3224** — The account rewrite works from the caller's one verified read.
-- **E-3225** — An automatic link takes the account lock before it writes the identity and its tokens.
-- **E-3227** — An automatic link decides again under the account lock which account it joins.
 - **E-3229** — The caller passes its one verified read unchanged to the rewrite.
 - **E-3254** — Sign-up mints its verification token before it issues its session.
 - **E-3256** — A session insert that writes nothing is a broken state, answered as no session.
@@ -770,3 +768,9 @@ that states the rule.
 - **E-3572** — Every job that runs the unit tests checks out the whole history.
 - **E-3574** — The registry check after a publish waits up to fifteen minutes.
 - **E-3600** — A rehash of the verified password keeps the components version.
+- **E-3895** — An OAuth sign-in never joins an existing account; a new identity with a taken address answers `identity_link_required` (409) before anything is written or asked.
+- **E-3896** — `trustedProviders` only decides whether a verified address is confirmed on an account the provider sign-in creates.
+- **E-3897** — An OAuth sign-up that loses its address to a concurrent sign-up looks the address up again after the rollback and answers as without a race.
+- **E-3898** — A provider with a `jwksUri` and no issuer refuses the start with `oauth_provider_issuer_missing`.
+- **E-3899** — A `microsoft` ID token needs a GUID `tid`, and its `iss` must be `https://login.microsoftonline.com/{tid}/v2.0`.
+- **E-3900** — A callback that loses the sign-up race to the same provider identity signs in through the identity the winner created.

@@ -99,7 +99,8 @@ act as a lockout; see the first known limitation below.
 
 ## Known limitations
 
-Both are planned to change in 3.0.0; see the [roadmap](../ROADMAP.md).
+The first is planned to change in 3.0.0; see the [roadmap](../ROADMAP.md). The
+second is yours to narrow.
 
 ### Password sign-in can be blocked for one account
 
@@ -119,16 +120,16 @@ owner in.
 ### Microsoft sign-in accepts every tenant
 
 The built-in `microsoft` provider uses the multi-tenant `/common` endpoints and
-key set of `login.microsoftonline.com` and has no fixed issuer (E-556), so the
-ID token's issuer is not checked against a tenant. The signature, the audience
-and the nonce are checked, so the token is genuine and meant for your client,
-but an account from any Microsoft tenant, personal accounts included, can sign
-in. An `issuer` set on `providers.microsoft` is checked; set it to your
-tenant's issuer if only that tenant may sign in.
+key set of `login.microsoftonline.com`. Its ID token must carry a `tid` claim,
+and its `iss` must be `https://login.microsoftonline.com/{tid}/v2.0` for that
+`tid` (E-3899); the signature, the audience and the nonce are checked as well.
+Any tenant passes, personal accounts included. An `issuer` set on
+`providers.microsoft` replaces the rule; set it to your tenant's issuer if only
+that tenant may sign in.
 
-Automatic linking is off for this provider: it has no claim that reports a
-verified address, so a Microsoft sign-in never joins an existing account by
-email, even when `microsoft` is listed in `trustedProviders`.
+No provider joins an existing account by email. A new provider identity whose
+address an account already has answers `identity_link_required`, and the owner
+links it from a signed-in session (S-LINK-2).
 
 ## What your application must do
 
