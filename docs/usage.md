@@ -74,7 +74,7 @@ import { toWebHandler } from "@velve/auth/http";
 
 const handler = toWebHandler(auth, {
   basePath: "/api/auth",
-  connectionAddress: (request) => clientAddressOf(request), // the socket address your runtime reports
+  connectionAddress: (request) => clientAddressOf(request), // your helper: the socket address your runtime reports
 });
 export const GET = handler;
 export const POST = handler;

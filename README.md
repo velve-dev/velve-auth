@@ -66,7 +66,7 @@ await auth.migrate();
 
 const handler = toWebHandler(auth, {
   basePath: "/api/auth",
-  connectionAddress: (request) => clientAddressOf(request), // the socket address your runtime reports
+  connectionAddress: (request) => clientAddressOf(request), // your helper: the socket address your runtime reports
 });
 
 export const GET = handler;
@@ -74,8 +74,9 @@ export const POST = handler;
 ```
 
 Pass `connectionAddress` so each client gets its own rate-limit bucket. Without
-it, every request shares one bucket per route, and one busy client can slow down
-everyone. Behind a proxy, list the proxy in `trustedProxies`.
+it, every request shares one bucket per route, and one busy client can get every
+other client rate-limited on that route. `clientAddressOf` stands for your own
+code. Behind a proxy, list the proxy in `trustedProxies`.
 
 ## Password hashes it verifies
 
