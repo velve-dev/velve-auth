@@ -97,7 +97,8 @@ yet that imports such hashes from another provider (see
 
 ## Documentation
 
-The four guides take about 30 minutes to read.
+Four guides, about 20 minutes to read together, plus the decision log that
+explains the ids in code comments:
 
 - [Overview](./docs/overview.md)
 - [Architecture](./docs/architecture.md)
