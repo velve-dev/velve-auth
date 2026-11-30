@@ -25,7 +25,7 @@ interface ProviderDescriptor {
 	readonly responseMode?: OAuthResponseMode;
 }
 
-//microsoft has no fixed issuer as the value is the tenant's, so its token names the tenant (E-3899)
+//a microsoft token must name the issuer of the tenant its own tid claim names (E-3899)
 const DESCRIPTORS: Readonly<Record<KnownProvider, ProviderDescriptor>> = {
 	google: {
 		authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
