@@ -4,6 +4,23 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Documentation only. No change to the code, the schema or the configuration.
+
+### Changed
+
+- The README and usage examples pass `connectionAddress` to `toWebHandler`, so
+  each client gets its own address rate-limit bucket.
+- The README states the project status, mentions the optional `hash-wasm` peer,
+  and no longer presents the legacy hash verifiers as a migration path.
+- The security guide lists two known limitations: the per-account password
+  sign-in bucket can be used to block password sign-in for one account, and the
+  Microsoft provider accepts ID tokens from every tenant.
+- `SECURITY.md` gives a first-response target of 7 days and a supported
+  versions table.
+- New `ROADMAP.md` with the plan for 3.0.0.
+
 ## [2.0.1] - 2026-10-17
 
 A patch release. No migration, no breaking change, no new configuration.
@@ -90,6 +107,7 @@ downgrade.
 First stable release. The prereleases `1.0.0-next.1` and `1.0.0-next.2`
 (2026-09-11) came before it.
 
+[Unreleased]: https://github.com/velve-dev/velve-auth/compare/v2.0.1...HEAD
 [2.0.1]: https://github.com/velve-dev/velve-auth/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/velve-dev/velve-auth/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/velve-dev/velve-auth/compare/v1.0.0...v1.1.0
