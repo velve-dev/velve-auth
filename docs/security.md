@@ -140,7 +140,8 @@ spends only that network's mail bucket. From four or more networks they can
 empty the address's ceiling, and while it stays empty no reset, magic link,
 passkey recovery or sign-up mail reaches that address, the owner's own
 requests included; the answers still read as sent. Flooding the inbox stays
-bounded by the same ceiling.
+bounded by the same ceiling. A proof of work, where configured, makes every one
+of those mail requests cost the sender.
 
 ### Microsoft sign-in accepts every tenant
 
