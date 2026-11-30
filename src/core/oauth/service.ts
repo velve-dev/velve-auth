@@ -127,6 +127,12 @@ function sealedIdentityAfter(read: SecurityStateRead, provider: string, subject:
 	return { ...components, identities: [...components.identities, { provider, subject }] };
 }
 
+interface SignInAttempt {
+	readonly provider: ResolvedProvider;
+	readonly account: ProviderAccount;
+	readonly facts: IdentityFacts;
+}
+
 interface IdentityLinkWritten extends IssuedSession {
 	readonly identity: Identity;
 }
@@ -377,10 +383,18 @@ export function createOAuthService(input: {
 		return created;
 	}
 
-	//the address is asked again once the losing transaction rolled back, so a race answers as no race does (E-3897)
-	async function answerAnIdentifierTakenMeanwhile(cause: unknown): Promise<never> {
+	//a sign-up that lost a race must answer as the same sign-in without a race once the winner committed (E-3897)
+	async function answerAnIdentifierTakenMeanwhile(
+		cause: unknown,
+		retry: SignInAttempt,
+	): Promise<ResolvedAccount> {
 		if (!(cause instanceof IdentifierTakenMeanwhile)) {
 			throw cause;
+		}
+		//the identity the winning callback created signs its own account in (E-3900)
+		const identity = { provider: retry.provider.id, subject: retry.account.subject };
+		if ((await identities.findIdentityBySubject(identity)) !== null) {
+			return accountForSignIn(retry.provider, retry.account, retry.facts);
 		}
 		if (cause.email !== null && (await services.users.findUserByEmail(cause.email)) !== null) {
 			throw new VelveError("identity_link_required");
@@ -482,7 +496,7 @@ export function createOAuthService(input: {
 					toRecord: sealed,
 				};
 			})
-			.catch(answerAnIdentifierTakenMeanwhile);
+			.catch((cause) => answerAnIdentifierTakenMeanwhile(cause, { provider, account, facts }));
 	}
 
 	async function issueSessionAround(
