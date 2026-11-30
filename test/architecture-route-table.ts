@@ -58,6 +58,12 @@ const DECLARED_ROWS: readonly DeclaredRow[] = [
 	{ method: "POST", path: "/identity/unlink" },
 	{ method: "GET", path: "/pending" },
 	{ method: "POST", path: "/pending/cancel" },
+	{ method: "POST", path: "/passkey-recovery/request" },
+	{ method: "POST", path: "/passkey-recovery/start" },
+	{ method: "POST", path: "/passkey-recovery/finish" },
+	{ method: "GET", path: "/passkey-recovery" },
+	{ method: "POST", path: "/passkey-recovery/cancel" },
+	{ method: "GET", path: "/proof-of-work/challenge" },
 ];
 
 export function everyRowDeclaredByD3(): readonly DeclaredRow[] {
