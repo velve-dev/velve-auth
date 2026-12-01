@@ -25,7 +25,7 @@ const WRITES_THROUGH_A_NAMED_TABLE = /^update$/;
 const CLOSES_A_TABLE_LIST =
 	/^(?:where|group|order|having|limit|offset|fetch|window|on|set|select|returning|union|intersect|except|values|for|as|with|do|and|or|not)$/;
 
-//a function that leaves the plugin role or runs sql text must be refused by its name (E-2454)
+//a function that leaves the plugin role, runs sql text or reads a relation it is named in text must be refused by its name (E-2454)
 const LEAVES_THE_ROLE_OR_RUNS_TEXT = new Set([
 	"set_config",
 	"query_to_xml",
@@ -33,6 +33,15 @@ const LEAVES_THE_ROLE_OR_RUNS_TEXT = new Set([
 	"query_to_xml_and_xmlschema",
 	"cursor_to_xml",
 	"cursor_to_xmlschema",
+	"table_to_xml",
+	"table_to_xmlschema",
+	"table_to_xml_and_xmlschema",
+	"schema_to_xml",
+	"schema_to_xmlschema",
+	"schema_to_xml_and_xmlschema",
+	"database_to_xml",
+	"database_to_xmlschema",
+	"database_to_xml_and_xmlschema",
 	"ts_stat",
 	"ts_rewrite",
 	"dblink",

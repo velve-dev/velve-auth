@@ -566,7 +566,7 @@ that states the rule.
 - **E-2450** — Plugin SQL runs under `SET LOCAL ROLE` when `pluginDatabaseRole` is set.
 - **E-2451** — The plugin role limits writes, and the statement check limits reads.
 - **E-2453** — The statement check reads a column list after `INTO` as columns.
-- **E-2454** — The statement check refuses `set_config` and functions that run SQL text.
+- **E-2454** — The statement check refuses `set_config`, functions that run SQL text and the `table_`, `schema_` and `database_to_xml` family, which reads a relation named in text.
 - **E-2455** — A bracketed group in a table list is skipped whole.
 - **E-2480** — The runner quotes each declared plugin table name.
 - **E-2481** — A declared plugin table name must be a plain identifier.
