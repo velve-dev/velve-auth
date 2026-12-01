@@ -1047,7 +1047,7 @@ export {
 
 //#region src/core/auth/startup.d.ts
 
-type StartupErrorCode = "connection_address_missing" | "email_callback_missing" | "keys_missing" | "keys_unusable" | "limits_unusable" | "oauth_provider_incomplete" | "oauth_provider_issuer_missing" | "origins_empty" | "passkey_recovery_unusable" | "plugin_anchor_incomplete" | "plugin_database_and_role_both_set" | "plugin_database_reaches_the_core" | "plugin_dependency_cycle" | "plugin_dependency_missing" | "plugin_error_code_not_namespaced" | "plugin_error_code_undeclared" | "plugin_field_unknown" | "plugin_id_duplicated" | "plugin_migration_table_not_an_identifier" | "plugin_migration_table_not_prefixed" | "plugin_rate_limit_rule_unmatched" | "plugin_route_conflict" | "plugin_route_outside_its_namespace" | "plugin_route_exempts_the_origin_check" | "plugin_route_reads_a_core_cookie" | "plugin_route_without_address_rate_limit" | "plugin_table_prefix_conflict" | "proof_of_work_unusable" | "rate_limit_bucket_unusable" | "recovery_code_shape_unusable" | "recovery_codes_required" | "route_name_segment_reserved" | "route_namespace_conflict" | "security_state_sealing_unknown";
+type StartupErrorCode = "connection_address_missing" | "email_callback_missing" | "keys_missing" | "keys_unusable" | "limits_unusable" | "oauth_provider_incomplete" | "oauth_provider_issuer_missing" | "origins_empty" | "passkey_recovery_unusable" | "plugin_anchor_incomplete" | "plugin_database_and_role_both_set" | "plugin_database_reaches_the_core" | "plugin_dependency_cycle" | "plugin_dependency_missing" | "plugin_error_code_not_namespaced" | "plugin_error_code_undeclared" | "plugin_field_unknown" | "plugin_id_duplicated" | "plugin_migration_table_not_an_identifier" | "plugin_migration_table_not_prefixed" | "plugin_rate_limit_rule_unmatched" | "plugin_route_conflict" | "plugin_route_exempts_the_origin_check" | "plugin_route_outside_its_namespace" | "plugin_route_reads_a_core_cookie" | "plugin_route_without_address_rate_limit" | "plugin_table_prefix_conflict" | "proof_of_work_unusable" | "rate_limit_bucket_unusable" | "recovery_code_shape_unusable" | "recovery_codes_required" | "route_name_segment_reserved" | "route_namespace_conflict" | "security_state_sealing_unknown";
 /** the two contributors a route conflict names in its start error */
 interface RouteConflict {
   readonly claimed: string;
@@ -1944,8 +1944,6 @@ interface PluginRequestContext {
   readonly session: Session | null;
   readonly userAgent: string | null;
   enforceAccountRateLimit(normalisedIdentifier: string): Promise<void>;
-  /** whether the recipient's mail bucket, which every mailing route shares, still holds a token */
-  admitsMailTo(normalisedAddress: string): Promise<boolean>;
 }
 interface RequestContext extends PluginRequestContext {
   readonly cookies: CookieWriter;
@@ -1953,6 +1951,8 @@ interface RequestContext extends PluginRequestContext {
   readonly pending: ResolvedPendingAuthentication | null;
   readonly pendingToken: string | null;
   readonly sessionToken: string | null;
+  /** whether the recipient's mail bucket, which every mailing route shares, still holds a token */
+  admitsMailTo(normalisedAddress: string): Promise<boolean>;
 }
 interface RouteDeclaration<Name extends string, Path extends string, Input$1, Output$1, Code extends AnyErrorCode> {
   readonly caller: CallerRequirement;
