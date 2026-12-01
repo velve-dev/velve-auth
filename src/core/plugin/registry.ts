@@ -395,7 +395,7 @@ function assertEveryRouteStaysInItsNamespace(plugin: VelvePlugin, ids: ReadonlyS
 				claimed: byName ? route.name : `${route.method} ${route.path}`,
 				contributors: [ids.has(namespace) ? namespace : THE_CORE, plugin.id],
 			};
-			throw new VelveStartupError("plugin_route_conflict", conflict);
+			throw new VelveStartupError("plugin_route_outside_its_namespace", conflict);
 		}
 		if (
 			route.name.split(".").some((segment) => MEMBER_NAMES_NO_ROUTE_SEGMENT_MAY_TAKE.has(segment))

@@ -121,7 +121,7 @@ describe("a name collision is a start error, not a warning (3.11, S-OWNER-11)", 
 			routes: [routeNamed("session.list", "/x/demo/list")],
 		});
 
-		expect(codeOfRefusal([plugin])).toBe("plugin_route_conflict");
+		expect(codeOfRefusal([plugin])).toBe("plugin_route_outside_its_namespace");
 	});
 
 	it("refuses a plugin route whose method and path are a core route's", () => {
@@ -130,14 +130,14 @@ describe("a name collision is a start error, not a warning (3.11, S-OWNER-11)", 
 			routes: [routeNamed("demo.signOut", "/sign-out")],
 		});
 
-		expect(codeOfRefusal([plugin])).toBe("plugin_route_conflict");
+		expect(codeOfRefusal([plugin])).toBe("plugin_route_outside_its_namespace");
 	});
 
 	it("refuses two plugins contributing the same route name", () => {
 		const first = asJavaScriptPlugin({ id: "one", routes: [routeNamed("shared.x", "/x/one/x")] });
 		const second = asJavaScriptPlugin({ id: "two", routes: [routeNamed("shared.x", "/x/two/x")] });
 
-		expect(codeOfRefusal([first, second])).toBe("plugin_route_conflict");
+		expect(codeOfRefusal([first, second])).toBe("plugin_route_outside_its_namespace");
 	});
 
 	it("refuses a plugin whose id occupies a namespace of the instance surface", () => {

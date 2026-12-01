@@ -27,7 +27,13 @@ function routeOf(name: string, path: string): PluginRoute<"probe"> {
 	} as PluginRoute<"probe">;
 }
 
-function startsWith(route: PluginRoute<"probe">): { started: boolean; thenMember: unknown } {
+interface StartOutcome {
+	readonly started: boolean;
+	readonly code?: string;
+	readonly thenMember: unknown;
+}
+
+function startsWith(route: PluginRoute<"probe">): StartOutcome {
 	try {
 		const auth = createVelveAuth(
 			configFor({
@@ -36,8 +42,8 @@ function startsWith(route: PluginRoute<"probe">): { started: boolean; thenMember
 			}),
 		);
 		return { started: true, thenMember: Reflect.get(auth, "then") };
-	} catch {
-		return { started: false, thenMember: undefined };
+	} catch (cause) {
+		return { started: false, code: (cause as { code?: string }).code, thenMember: undefined };
 	}
 }
 
@@ -56,6 +62,18 @@ describe("a plugin route stays inside its own namespace at run time (3.11, 3.15 
 				false,
 			);
 		}
+	});
+
+	it("names each refusal with a stable start code", () => {
+		expect(startsWith(routeOf("probe.reset", "/password/reset-now")).code).toBe(
+			"plugin_route_outside_its_namespace",
+		);
+		expect(startsWith(routeOf("other.thing", "/x/probe/thing")).code).toBe(
+			"plugin_route_outside_its_namespace",
+		);
+		expect(startsWith(routeOf("probe.then", "/x/probe/then")).code).toBe(
+			"route_name_segment_reserved",
+		);
 	});
 
 	it("starts a route inside its own namespace", () => {

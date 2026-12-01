@@ -84,7 +84,7 @@ describe("a route conflict names both contributors (S-OWNER-11, T-OWNER-11)", ()
 			asJavaScriptPlugin({ id: "demo", routes: [routeNamed("demo.signOut", "/sign-out")] }),
 		]);
 
-		expect(refusal.code).toBe("plugin_route_conflict");
+		expect(refusal.code).toBe("plugin_route_outside_its_namespace");
 		expect(refusal.contributors).toEqual([THE_CORE, "demo"]);
 		expect(refusal.statedInTheMessage).toEqual([THE_CORE, "demo"]);
 		expect(refusal.claimedInTheMessage).toBe(refusal.claimed);
@@ -103,7 +103,7 @@ describe("a route conflict names both contributors (S-OWNER-11, T-OWNER-11)", ()
 			}),
 		]);
 
-		expect(refusal.code).toBe("plugin_route_conflict");
+		expect(refusal.code).toBe("plugin_route_outside_its_namespace");
 		expect(refusal.contributors).toEqual([SHADOWING_ID, SHADOWED_BY]);
 		expect(refusal.statedInTheMessage).toEqual([SHADOWING_ID, SHADOWED_BY]);
 		expect(refusal.claimedInTheMessage).toBe(refusal.claimed);
