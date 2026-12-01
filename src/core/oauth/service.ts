@@ -185,7 +185,8 @@ function linkedSessionOf(flow: ConsumedOAuthFlowRow): LinkedSession | null {
 	return { account: flow.linkTo, previousSessionId: flow.linkFromSessionId };
 }
 
-const OAUTH_FACTORS = ["oauth"] as const;
+//a list every instance in the process shares must be frozen so no caller or plugin can add a factor (S-OWNER-12)
+export const OAUTH_FACTORS = Object.freeze(["oauth"] as const);
 
 const utf8 = new TextEncoder();
 
