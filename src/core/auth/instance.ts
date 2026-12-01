@@ -270,22 +270,14 @@ export const SURFACE_NAMESPACES: readonly string[] = [
 	"weakenings",
 ];
 
-//a plugin taking a core namespace must be a start error, keyed by the route's name (E-780)
-function assertNoPluginTakesACoreNamespace(
-	plugins: readonly VelvePlugin[],
-	contributed: readonly AnyRoute[],
-	ownerOf: (route: RouteMetadata) => string,
-): void {
+//a plugin id that is a core namespace must be a start error, as its routes are held to its id (E-780)
+function assertNoPluginTakesACoreNamespace(plugins: readonly VelvePlugin[]): void {
 	const reserved = new Set(SURFACE_NAMESPACES);
-	const claims: readonly (readonly [string, string])[] = [
-		...plugins.map((plugin) => [plugin.id, plugin.id] as const),
-		...contributed.map((route) => [route.name.split(".")[0] ?? "", ownerOf(route)] as const),
-	];
-	for (const [namespace, claimant] of claims) {
-		if (reserved.has(namespace)) {
+	for (const plugin of plugins) {
+		if (reserved.has(plugin.id)) {
 			const conflict: RouteConflict = {
-				claimed: namespace,
-				contributors: [THE_CORE, claimant],
+				claimed: plugin.id,
+				contributors: [THE_CORE, plugin.id],
 			};
 			throw new VelveStartupError("plugin_route_conflict", conflict);
 		}
@@ -645,7 +637,7 @@ export function assembleVelveAuth<M extends IdentityMode>(
 	const contributedRoutes = pluginRoutes(services);
 	const ownerOfRoute = (route: RouteMetadata): string => pluginRuntime.ownerOf(route);
 	assertNoCoreRouteIsOverwritten(contributedRoutes, coreRoutes, ownerOfRoute);
-	assertNoPluginTakesACoreNamespace(pluginRuntime.plugins, contributedRoutes, ownerOfRoute);
+	assertNoPluginTakesACoreNamespace(pluginRuntime.plugins);
 	assertNoRouteDeclaresTheSolutionField([...coreRoutes, ...contributedRoutes], proofOfWork);
 
 	const environment: HttpEnvironment = {

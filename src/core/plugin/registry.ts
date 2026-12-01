@@ -381,8 +381,13 @@ function liesUnderItsOwnPath(id: string, route: PluginRoute<string>): boolean {
 	return root === "" && prefix === "x" && owner === id && below.length > 0;
 }
 
+//a path outside /x/ lies in the core's namespace whatever its second segment says
 function namespaceClaimedBy(route: PluginRoute<string>, byName: boolean): string {
-	return (byName ? route.name.split(".")[0] : route.path.split("/")[2]) ?? "";
+	if (byName) {
+		return route.name.split(".")[0] ?? "";
+	}
+	const [, prefix, owner] = route.path.split("/");
+	return prefix === "x" ? (owner ?? "") : "";
 }
 
 //a javascript plugin must meet at start the namespace its type states (S-OWNER-11)

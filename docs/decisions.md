@@ -389,7 +389,7 @@ that states the rule.
 - **E-775** — An empty boundary set is refused.
 - **E-776** — The plugin seam registers its own routes.
 - **E-779** — A namespace the core owns stays core even before it is built.
-- **E-780** — A plugin route in a core namespace is a start error, keyed by route name.
+- **E-780** — A plugin whose id is a core namespace is a start error, and its routes are held to that id.
 - **E-781** — A cookie field on a prototype is caught.
 - **E-782** — A plugin boundary refuses what it cannot place, not what is foreign.
 - **E-783** — Test fixtures are spelled out per case.
