@@ -111,6 +111,24 @@ An attacker who also holds the root key can forge everything. Without a plugin
 anchor that keeps seal versions elsewhere, an account can be rolled back to an
 older state that was valid at the time.
 
+## Plugins
+
+A plugin runs in your process as trusted code. The library limits what it
+reaches, not what it can do:
+
+- `ownTables.query` runs one statement on the plugin's own tables and refuses
+  what it cannot read as PostgreSQL does. Set `pluginDatabaseRole` or
+  `pluginDatabase` for a boundary the database enforces.
+- A plugin route gets no session or pending token and cannot write a cookie,
+  and its answer never becomes one. Its name and path must lie in its own
+  namespace.
+- Every hook gets a frozen copy of its event, and a plugin's context, its clock
+  included, is frozen. A hook can refuse an operation but not change it.
+- A plugin's `revokeSession` can end any account's session. Each call names its
+  actor and is logged and announced to `beforeSessionRevoke`.
+- An anchor whose answer throws while it is read counts as unavailable and
+  raises `anchor_unavailable`.
+
 ## What the library does not do
 
 No deliberate account lockout, no minimum response time and no audit log.

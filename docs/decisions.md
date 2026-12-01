@@ -86,9 +86,9 @@ that states the rule.
 - **S-OWNER-7** — The caller's identity comes only from the resolved session.
 - **S-OWNER-8** — "Does not exist" and "belongs to someone else" get the same status, headers and body.
 - **S-OWNER-9** — Ids of user-bound rows are `uuid` values from `gen_random_uuid()`.
-- **S-OWNER-10** — A plugin writes core tables only through repository methods that take an actor, and its core context is frozen.
-- **S-OWNER-11** — A plugin cannot override a core route.
-- **S-OWNER-12** — A plugin hook can refuse or observe, but not replace a response or the session resolution.
+- **S-OWNER-10** — A plugin writes core tables only through repository methods that take an actor, its context is frozen down to its parts, and its SQL is one statement read as PostgreSQL reads it or refused.
+- **S-OWNER-11** — A plugin cannot override a core route, and its routes stay under its own name and path.
+- **S-OWNER-12** — A plugin hook can refuse or observe, but not replace a response or the session resolution; it gets a frozen copy of its event, and a plugin route gets no token and no cookie writer.
 - **S-LINK-1** — The only key between a provider identity and an account is `(provider, subject)`.
 - **S-LINK-2** — A provider identity joins an existing account only through `identity.link.start` from a session of that account; a sign-in through a new identity whose address an account has writes nothing and answers `identity_link_required`.
 - **S-LINK-3** — `velve.identity.subject` holds the provider's stable id, never an email address.
@@ -859,3 +859,11 @@ that states the rule.
 - **E-3898** — A provider with a `jwksUri` and no issuer refuses the start with `oauth_provider_issuer_missing`.
 - **E-3899** — A `microsoft` ID token needs a GUID `tid`, and its `iss` must be `https://login.microsoftonline.com/{tid}/v2.0`.
 - **E-3900** — A callback that loses the sign-up race to the same provider identity signs in through the identity the winner created.
+- **E-3940** — Plugin SQL is read as PostgreSQL reads it: a quote opened by `E`, `U&` or a digit and `e`, and a dollar quote, are refused, and a line comment ends at a carriage return as well as a newline.
+- **E-3941** — Plugin SQL with a semicolon or a backslash anywhere is refused before it is read.
+- **E-3942** — A plugin route's handler gets a frozen `PluginRequestContext` with no token and no cookie writer, and its output becomes no cookie.
+- **E-3943** — Every hook gets a deeply frozen copy of its event, and a factor list that instances share is frozen.
+- **E-3944** — Each plugin holds a frozen clock of its own that reads the core's time, and the system clock is frozen.
+- **E-3945** — A plugin route outside `<id>.` and `/x/<id>/` refuses the start with `plugin_route_outside_its_namespace`, and a name segment a promise or every object reads with `route_name_segment_reserved`.
+- **E-3946** — An anchor floor that throws while it is read is the `anchor_unavailable` alarm.
+- **E-3947** — A plugin's `revokeSession` may end any account's session; every call names its actor, is logged and is announced.
