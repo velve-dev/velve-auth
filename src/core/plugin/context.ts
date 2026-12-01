@@ -128,8 +128,8 @@ function freezeContext(
 	ownTables: OwnTables,
 ): FrozenContext {
 	return Object.freeze({
-		//a plugin must hold its own frozen clock and never the object the core reads time from (S-OWNER-10)
-		clock: Object.freeze({ now: () => services.clock.now() }),
+		//a plugin must hold its own frozen clock and a date of its own, never what the core reads time from (S-OWNER-10)
+		clock: Object.freeze({ now: () => new Date(services.clock.now().getTime()) }),
 		identityMode: services.identityMode,
 		schema: services.schema,
 		repositories,
