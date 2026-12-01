@@ -9,10 +9,10 @@ import { dropSchema } from "./db-fixtures.js";
 import { unreachableDriver } from "./plugin-fixtures.js";
 
 /**
- * 3.11: a plugin may not change the core context, and the context is frozen. `Object.freeze` is
- * shallow, and the context's `clock` is the very object the pipeline reads freshness from, the
- * rate limiter reads its window from and TOTP reads its time step from. Without a configured
- * clock it is the module-level system clock every instance in the process shares.
+ * A plugin may not change the core context, which is frozen down to its parts (S-OWNER-10).
+ * `Object.freeze` is shallow, and the core's clock is what freshness, the rate limiter and TOTP
+ * read time from; without a configured clock it is the system clock every instance shares. A
+ * plugin therefore holds a frozen clock of its own.
  */
 
 const PLANTED = new Date("2001-01-01T00:00:00.000Z");
@@ -51,7 +51,7 @@ afterAll(async () => {
 	await mounted.connection.close();
 });
 
-describe("the clock a plugin is handed is part of the frozen context (3.11)", () => {
+describe("the clock a plugin is handed is part of the frozen context (S-OWNER-10)", () => {
 	it("hands a plugin a clock it cannot change", async () => {
 		let frozen: boolean | null = null;
 		rewrite = (clock) => {

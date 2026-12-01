@@ -6,10 +6,9 @@ import { type MountedAuth, mountAuth, requestTo, TEST_ORIGIN } from "./auth-fixt
 import { dropSchema } from "./db-fixtures.js";
 
 /**
- * 3.15 G.1 closes on "the plugin writes only into its own table and has no access to session
- * tokens or passwords", and 3.11 forbids a plugin to replace the session resolution. A plugin
- * route is a handler the pipeline runs with the core's own `RequestContext`, and its output goes
- * through the same `moveTokensIntoCookies` the core's sign-in routes use.
+ * A plugin has no access to session tokens and cannot replace the session resolution (S-OWNER-12).
+ * Its route handler therefore gets no token and no cookie writer, and its output never goes
+ * through the `moveTokensIntoCookies` the core's sign-in routes use.
  */
 
 const SESSION_COOKIE = "__Host-velve_session";
@@ -84,7 +83,7 @@ function sessionCookieSetBy(response: Response): string | null {
 	return null;
 }
 
-describe("a plugin route has no access to the session token (3.15 G.1, 3.11)", () => {
+describe("a plugin route has no access to the session token (S-OWNER-12)", () => {
 	it("does not hand an anonymous plugin route the caller's plaintext session token", async () => {
 		seenTokens.length = 0;
 		const response = await mounted.handler(

@@ -6,10 +6,9 @@ import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 
 /**
- * 3.15 G: a hook observes or refuses and cannot replace the response, and "all event fields are
- * readonly". `readonly` is a compile-time word; `SessionCreateEvent.factors` is handed over as the
- * very array the flow then writes into the session row and its token MAC. A listener that pushes
- * into it decides which factors the new session claims.
+ * A hook observes or refuses and cannot change what it is told (S-OWNER-12). `readonly` is only a
+ * compile-time word, so a listener that pushes into `SessionCreateEvent.factors` must meet a frozen
+ * copy and never the array the flow writes into the session row and its token MAC.
  */
 
 let pushInto = false;
@@ -83,7 +82,7 @@ async function resetOn(
 		.session.factors;
 }
 
-describe("a hook cannot change the factors a session records (3.11, 3.15 G)", () => {
+describe("a hook cannot change the factors a session records (S-OWNER-12)", () => {
 	it("issues a sign-up session with the password alone when a beforeSessionCreate listener pushes a factor", async () => {
 		pushInto = true;
 		let answered: readonly AuthenticationFactor[] = [];

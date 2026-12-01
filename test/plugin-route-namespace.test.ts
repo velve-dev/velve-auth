@@ -6,10 +6,9 @@ import { configFor } from "./auth-fixtures.js";
 import { unreachableDriver } from "./plugin-fixtures.js";
 
 /**
- * 3.15 G: a plugin route's `name` begins with `${Id}.` and its path with `/x/${Id}/`. The type
- * says so; at run time a plugin written in JavaScript is held only to the core's reserved first
- * segments, so a route can be mounted under another plugin's prefix, outside `/x/` altogether, or
- * at the root of the instance under a name no core namespace lists.
+ * A plugin route's `name` begins with `${Id}.` and its path with `/x/${Id}/` (S-OWNER-11). The type
+ * says so, and a plugin written in JavaScript is held to it at start, so no route is mounted under
+ * another plugin's prefix, outside `/x/` or at the root of the instance.
  */
 
 function routeOf(name: string, path: string): PluginRoute<"probe"> {
@@ -47,7 +46,7 @@ function startsWith(route: PluginRoute<"probe">): StartOutcome {
 	}
 }
 
-describe("a plugin route stays inside its own namespace at run time (3.11, 3.15 G)", () => {
+describe("a plugin route stays inside its own namespace at run time (S-OWNER-11)", () => {
 	it("refuses a route whose path lies outside /x/<id>/", () => {
 		expect(startsWith(routeOf("probe.reset", "/password/reset-now")).started).toBe(false);
 	});

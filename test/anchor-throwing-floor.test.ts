@@ -7,10 +7,10 @@ import {
 } from "../src/core/security-state/anchor.js";
 
 /**
- * 3.15 G: an anchor whose `minimumVersion` throws or answers anything other than `null` or a valid
- * floor is a broken state, and the request is refused with the alarm `anchor_unavailable` (3.18,
- * S-INTEG-2). A floor whose field is a getter that throws is such an answer, and it must be read as
- * one rather than reject the whole reading.
+ * An anchor whose `minimumVersion` throws or answers anything other than `null` or a valid floor is
+ * a broken state, refused with the alarm `anchor_unavailable` (S-INTEG-2). A floor whose field is a
+ * getter that throws is such an answer, and it must be read as one rather than reject the whole
+ * reading.
  */
 
 function portAnswering(answer: () => unknown): SecurityStateAnchorPort {
@@ -20,7 +20,7 @@ function portAnswering(answer: () => unknown): SecurityStateAnchorPort {
 	};
 }
 
-describe("an anchor floor that throws while it is read (3.15 G, S-INTEG-2)", () => {
+describe("an anchor floor that throws while it is read (S-INTEG-2)", () => {
 	it("reads a floor whose version getter throws as an unavailable anchor", async () => {
 		const floor = {
 			get version(): number {
