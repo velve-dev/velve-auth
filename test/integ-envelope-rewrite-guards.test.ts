@@ -8,6 +8,7 @@ import { lockAccountRow } from "../src/core/db/lock.js";
 import { encryptWithPurposeKey } from "../src/core/keys/envelope.js";
 import { decryptBound, encryptBound } from "../src/core/keys/envelope-binding.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
+import type { EncryptionKeyPurpose } from "../src/core/keys/purpose.js";
 import { createOAuthIdentityRepository } from "../src/core/oauth/identity-repository.js";
 import { sealPhc } from "../src/core/password/credential.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
@@ -21,6 +22,7 @@ const ring = testKeyRing(2);
 const beforeRotation = ring.providerAt(1, [1]);
 const afterRotation = ring.providerAt(2, [1, 2]);
 const LOCK_HELD_MS = 500;
+const BOUND_FORM_MARKER = 0x02;
 
 const STORED_PHC = `$argon2id$v=19$m=19456,t=2,p=1$${"c2FsdA".repeat(4)}$${"aGFzaA".repeat(7)}`;
 
@@ -40,6 +42,24 @@ afterAll(async () => {
 	await dropSchema(connection, schema);
 	await connection.close();
 });
+
+/**
+ * An unbound ciphertext opens with a random nonce, so one in 256 starts with the bound form's marker
+ * and fails the bound reading with its own code. The refusal cases below draw one that does not, so
+ * they always meet the unbound refusal; test/envelope-marker-nonce.test.ts holds the other case.
+ */
+async function unboundWithoutTheMarker(purpose: EncryptionKeyPurpose, plaintext: string) {
+	for (;;) {
+		const sealed = await encryptWithPurposeKey(
+			beforeRotation,
+			purpose,
+			new TextEncoder().encode(plaintext),
+		);
+		if (sealed.ciphertext[0] !== BOUND_FORM_MARKER) {
+			return sealed;
+		}
+	}
+}
 
 function rewrite(userId: string, keys = afterRotation) {
 	return inOneTransaction(connection, (driver) =>
@@ -183,11 +203,7 @@ describe("the rewrite of one account's envelopes (S-INTEG-1)", () => {
 describe("the rewrite never opens the old form of a sealed account (S-INTEG-1)", () => {
 	it("refuses an unbound TOTP secret copied onto a sealed account and leaves the row as it was", async () => {
 		const userId = await sealedAccount();
-		const copied = await encryptWithPurposeKey(
-			beforeRotation,
-			"totp-enc",
-			new TextEncoder().encode("12345678901234567890"),
-		);
+		const copied = await unboundWithoutTheMarker("totp-enc", "12345678901234567890");
 		await connection.query(
 			`INSERT INTO ${schema}.totp_credential (user_id, secret_enc, key_version, confirmed_at)
 			 VALUES ($1, $2, $3, now())`,
@@ -220,11 +236,7 @@ describe("the rewrite never opens the old form of a sealed account (S-INTEG-1)",
 			tokenLifetimeInSeconds: 3600,
 			tokens: { accessToken: "access", refreshToken: null, idToken: null },
 		});
-		const copied = await encryptWithPurposeKey(
-			beforeRotation,
-			"oauth-token-enc",
-			new TextEncoder().encode("attacker-token"),
-		);
+		const copied = await unboundWithoutTheMarker("oauth-token-enc", "attacker-token");
 		await connection.query(`UPDATE ${schema}.identity SET access_token_enc = $2 WHERE id = $1`, [
 			identity?.id,
 			copied.ciphertext,
@@ -338,7 +350,7 @@ describe("the rewrite opens and swaps only what the one verified read returned (
 
 	it("keeps the old form closed when the seal row the read saw is deleted before the rewrite", async () => {
 		const userId = await sealedAccount();
-		const copied = await encryptWithPurposeKey(beforeRotation, "totp-enc", utf8.encode("copied"));
+		const copied = await unboundWithoutTheMarker("totp-enc", "copied");
 		await connection.query(
 			`INSERT INTO ${schema}.totp_credential (user_id, secret_enc, key_version, confirmed_at)
 			 VALUES ($1, $2, $3, now())`,
