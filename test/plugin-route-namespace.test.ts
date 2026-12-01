@@ -28,7 +28,7 @@ function routeOf(name: string, path: string): PluginRoute<"probe"> {
 
 interface StartOutcome {
 	readonly started: boolean;
-	readonly code?: string;
+	readonly code?: string | undefined;
 	readonly thenMember: unknown;
 }
 
