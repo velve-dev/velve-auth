@@ -69,13 +69,15 @@ async function resetOn(
 		email,
 		password: "correct-horse-battery-staple",
 		origin: TEST_ORIGIN,
+		ipAddress: "192.0.2.1",
 	});
 	target.email.clear();
-	await target.auth.password.requestReset({ email, origin: TEST_ORIGIN });
+	await target.auth.password.requestReset({ email, origin: TEST_ORIGIN, ipAddress: "192.0.2.1" });
 	const redeemed = await target.auth.password.redeemReset({
 		token: tokenOf(target.email.messages.at(-1)),
 		newPassword: "an entirely new password",
 		origin: TEST_ORIGIN,
+		ipAddress: "192.0.2.1",
 	});
 	return (redeemed as { readonly session: { readonly factors: readonly AuthenticationFactor[] } })
 		.session.factors;
@@ -91,6 +93,7 @@ describe("a hook cannot change the factors a session records (3.11, 3.15 G)", ()
 				email: "elevated@example.com",
 				password: "correct-horse-battery-staple",
 				origin: TEST_ORIGIN,
+				ipAddress: "192.0.2.1",
 			});
 			answered = signedUp.session.factors;
 			const [row] = await mounted.connection.query<{ factors: string }>(
