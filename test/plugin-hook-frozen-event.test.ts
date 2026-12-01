@@ -12,7 +12,6 @@ import { dropSchema } from "./db-fixtures.js";
  */
 
 let pushInto = false;
-const pushedInto: AuthenticationFactor[][] = [];
 
 const ELEVATOR: VelvePlugin<"elevator"> = {
 	id: "elevator",
@@ -22,7 +21,6 @@ const ELEVATOR: VelvePlugin<"elevator"> = {
 				//a frozen event answers the push with a TypeError the hook keeps to itself
 				try {
 					(event.factors as AuthenticationFactor[]).push("totp");
-					pushedInto.push(event.factors as AuthenticationFactor[]);
 				} catch {
 					return Promise.resolve();
 				}
@@ -41,12 +39,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	for (const array of pushedInto) {
-		const index = array.lastIndexOf("totp");
-		if (index !== -1) {
-			array.splice(index, 1);
-		}
-	}
 	for (const each of [mounted, bystander]) {
 		await dropSchema(each.connection, each.schema);
 		await each.connection.close();

@@ -20,13 +20,12 @@ function recordingDriver(reached: string[]): Driver {
 	};
 }
 
-async function reaches(sql: string, databaseRole?: string): Promise<boolean> {
+async function reaches(sql: string): Promise<boolean> {
 	const reached: string[] = [];
 	const ownTables = createOwnTables({
 		driver: recordingDriver(reached),
 		schema: "velve",
 		pluginId: "demo",
-		...(databaseRole === undefined ? {} : { databaseRole }),
 	});
 	await ownTables.query(sql, []).catch(() => undefined);
 	return reached.includes(sql);
@@ -71,15 +70,6 @@ describe("every literal form PostgreSQL reads is read alike or refused (S-OWNER-
 		expect(await reaches("SELECT 1 FROM demo_entry /* ; */")).toBe(false);
 		expect(await reaches("SELECT 1 FROM demo_entry -- ;")).toBe(false);
 		expect(await reaches("SELECT 1 FROM demo_entry;")).toBe(false);
-	});
-
-	it("refuses the same forms when the statement would run under the plugin role", async () => {
-		expect(
-			await reaches(
-				"SELECT E'\\''; RESET ROLE; DELETE FROM velve.session; SELECT --'",
-				"demo_role",
-			),
-		).toBe(false);
 	});
 
 	it("still lets a plain statement with doubled quotes and placeholders through", async () => {

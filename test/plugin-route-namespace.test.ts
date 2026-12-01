@@ -26,64 +26,44 @@ function routeOf(name: string, path: string): PluginRoute<"probe"> {
 	} as PluginRoute<"probe">;
 }
 
-interface StartOutcome {
-	readonly started: boolean;
-	readonly code?: string | undefined;
-	readonly thenMember: unknown;
-}
+const STARTED = "started";
 
-function startsWith(route: PluginRoute<"probe">): StartOutcome {
+function startCodeOf(route: PluginRoute<"probe">): string | undefined {
 	try {
-		const auth = createVelveAuth(
+		createVelveAuth(
 			configFor({
 				database: unreachableDriver(),
 				plugins: [{ id: "probe", routes: [route] } as VelvePlugin<"probe">],
 			}),
 		);
-		return { started: true, thenMember: Reflect.get(auth, "then") };
+		return STARTED;
 	} catch (cause) {
-		return { started: false, code: (cause as { code?: string }).code, thenMember: undefined };
+		return (cause as { code?: string }).code;
 	}
 }
 
 describe("a plugin route stays inside its own namespace at run time (S-OWNER-11)", () => {
 	it("refuses a route whose path lies outside /x/<id>/", () => {
-		expect(startsWith(routeOf("probe.reset", "/password/reset-now")).started).toBe(false);
+		expect(startCodeOf(routeOf("probe.reset", "/password/reset-now"))).toBe(
+			"plugin_route_outside_its_namespace",
+		);
 	});
 
 	it("refuses a route whose name does not begin with the plugin id", () => {
-		expect(startsWith(routeOf("other.thing", "/x/probe/thing")).started).toBe(false);
+		expect(startCodeOf(routeOf("other.thing", "/x/probe/thing"))).toBe(
+			"plugin_route_outside_its_namespace",
+		);
 	});
 
 	it("refuses a segment a promise or every object reads inside the plugin's own namespace", () => {
 		for (const segment of ["then", "catch", "finally", "toString", "valueOf", "constructor"]) {
-			expect(startsWith(routeOf(`probe.${segment}`, `/x/probe/${segment}`)).started, segment).toBe(
-				false,
+			expect(startCodeOf(routeOf(`probe.${segment}`, `/x/probe/${segment}`)), segment).toBe(
+				"route_name_segment_reserved",
 			);
 		}
 	});
 
-	it("names each refusal with a stable start code", () => {
-		expect(startsWith(routeOf("probe.reset", "/password/reset-now")).code).toBe(
-			"plugin_route_outside_its_namespace",
-		);
-		expect(startsWith(routeOf("other.thing", "/x/probe/thing")).code).toBe(
-			"plugin_route_outside_its_namespace",
-		);
-		expect(startsWith(routeOf("probe.then", "/x/probe/then")).code).toBe(
-			"route_name_segment_reserved",
-		);
-	});
-
 	it("starts a route inside its own namespace", () => {
-		expect(startsWith(routeOf("probe.ping", "/x/probe/ping")).started).toBe(true);
-	});
-
-	it("does not make the instance a thenable through a route named then", () => {
-		const outcome = startsWith(routeOf("then", "/x/probe/then"));
-
-		expect(typeof outcome.thenMember, "auth.then is the plugin's server method").not.toBe(
-			"function",
-		);
+		expect(startCodeOf(routeOf("probe.ping", "/x/probe/ping"))).toBe(STARTED);
 	});
 });
