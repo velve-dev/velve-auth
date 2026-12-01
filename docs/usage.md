@@ -264,16 +264,23 @@ needs a fresh session.
 A plugin (`VelvePlugin`) has an `id` and can add:
 
 - `routes` named `<id>.…` under `/x/<id>/`; any other name or path refuses the
-  start with `plugin_route_outside_its_namespace`. They always run the origin
-  check and cannot replace a core route. The handler gets a
+  start with `plugin_route_outside_its_namespace`, and a name segment every
+  object or a promise reads (`then`, `toString`, `constructor`, …) with
+  `route_name_segment_reserved`. They always run the origin check and cannot
+  replace a core route. The handler gets a
   `PluginRequestContext`: `session`, `ipAddress`, `userAgent`, `plugin` and
   `enforceAccountRateLimit`, but no token and no cookie writer.
 - `migrations` that create tables named `<id>_…`. `migrate()` applies them after
   the core migrations.
 - `hooks`: `beforeSignIn`, `afterSignIn`, `beforeUserCreate`,
-  `afterUserCreate`, `beforeSessionCreate`, `afterSessionCreate` and
-  `beforeSessionRevoke`. A hook refuses by throwing and never replaces a response.
-  It gets a frozen copy of its event; copy a field before changing it.
+  `afterUserCreate`, `beforeSessionCreate`, `afterSessionCreate`,
+  `beforeSessionRevoke`, `afterEmailChange` and `afterPasskeyRecoveryStart`. A
+  hook that runs before the commit refuses by throwing and nothing is written.
+  A hook that runs after the commit (`afterEmailChange`,
+  `afterPasskeyRecoveryStart`) cannot refuse: its throw is logged and the
+  answer fails with `internal_error`, while the change stands. A hook never
+  replaces a response, and it gets a frozen copy of its event; copy a field
+  before changing it.
 - `errorCodes` named `<id>.…`, `rateLimitRules` for its routes, `dependsOn` and
   a `securityStateAnchor`.
 

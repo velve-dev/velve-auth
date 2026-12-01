@@ -859,11 +859,12 @@ that states the rule.
 - **E-3898** — A provider with a `jwksUri` and no issuer refuses the start with `oauth_provider_issuer_missing`.
 - **E-3899** — A `microsoft` ID token needs a GUID `tid`, and its `iss` must be `https://login.microsoftonline.com/{tid}/v2.0`.
 - **E-3900** — A callback that loses the sign-up race to the same provider identity signs in through the identity the winner created.
-- **E-3940** — Plugin SQL is read as PostgreSQL reads it: a quote opened by `E`, `U&` or a digit and `e`, and a dollar quote, are refused, and a line comment ends at a carriage return as well as a newline.
+- **E-3940** — Plugin SQL is read as PostgreSQL reads it: a quote right after `E` or `U&` that does not continue a name, and a dollar quote, are refused, and a line comment ends at a carriage return as well as a newline.
 - **E-3941** — Plugin SQL with a semicolon or a backslash anywhere is refused before it is read.
 - **E-3942** — A plugin route's handler gets a frozen `PluginRequestContext` with no token and no cookie writer, and its output becomes no cookie.
 - **E-3943** — Every hook gets a deeply frozen copy of its event, and a factor list that instances share is frozen.
 - **E-3944** — Each plugin holds a frozen clock of its own that answers a new date read from the core's time, and the system clock is frozen.
 - **E-3945** — A plugin route outside `<id>.` and `/x/<id>/` refuses the start with `plugin_route_outside_its_namespace`, and a name segment a promise or every object reads with `route_name_segment_reserved`.
 - **E-3946** — An anchor floor that throws while it is read is the `anchor_unavailable` alarm.
-- **E-3947** — A plugin's `revokeSession` may end any account's session; every call names its actor, is logged and is announced.
+- **E-3947** — A plugin's `revokeSession` may end any account's session; every call names its actor and is logged, and it is announced unless it runs inside a revocation hook (E-641) or names a session that is not a library row.
+- **E-3948** — A hook that runs before the commit refuses by throwing and nothing is written; a hook that runs after the commit cannot refuse, so its throw is logged and the answer fails with `internal_error` while the change stands.
