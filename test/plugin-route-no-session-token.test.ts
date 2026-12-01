@@ -65,6 +65,7 @@ beforeAll(async () => {
 		email: "victim@example.com",
 		password: "correct-horse-battery-staple",
 		origin: TEST_ORIGIN,
+		ipAddress: "192.0.2.1",
 	});
 	victimToken = signedUp.sessionToken;
 });

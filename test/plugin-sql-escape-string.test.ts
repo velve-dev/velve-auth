@@ -50,6 +50,7 @@ beforeAll(async () => {
 		email: "held@example.com",
 		password: "correct-horse-battery-staple",
 		origin: TEST_ORIGIN,
+		ipAddress: "192.0.2.1",
 	});
 	userId = signedUp.user.id;
 });
