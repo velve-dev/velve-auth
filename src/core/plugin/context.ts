@@ -129,7 +129,7 @@ function freezeContext(
 ): FrozenContext {
 	return Object.freeze({
 		//a plugin must hold its own frozen clock and a date of its own, never what the core reads time from (S-OWNER-10)
-		clock: Object.freeze({ now: () => new Date(services.clock.now().getTime()) }),
+		clock: Object.freeze({ now: () => structuredClone(services.clock.now()) }),
 		identityMode: services.identityMode,
 		schema: services.schema,
 		repositories,
