@@ -19,7 +19,7 @@ class ForeignTableError extends Error {
 
 //keywords are patterns as the static sql scan would read a keyword literal as sql
 const READABLE_STATEMENT = /^(?:select|insert|update|delete|with)$/;
-const OPENS_A_TABLE_LIST = /^(?:from|join|into|using)$/;
+const OPENS_A_TABLE_LIST = /^(?:from|join|into|using|table)$/;
 const WRITES_THROUGH_A_NAMED_TABLE = /^update$/;
 //the words that close a table list are not claimed complete (E-762)
 const CLOSES_A_TABLE_LIST =
@@ -44,9 +44,9 @@ const LEAVES_THE_ROLE_OR_RUNS_TEXT = new Set([
 	"database_to_xml_and_xmlschema",
 	"ts_stat",
 	"ts_rewrite",
-	"dblink",
-	"dblink_exec",
 ]);
+//every function of the dblink extension runs sql text or opens a connection that can
+const RUNS_TEXT_ON_ITS_OWN_CONNECTION = /^dblink/;
 
 const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const IDENTIFIER_OR_QUALIFIED = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?$/;
@@ -201,7 +201,10 @@ function namesAnEscapingFunction(token: string): boolean {
 	return token
 		.toLowerCase()
 		.split(".")
-		.some((part) => LEAVES_THE_ROLE_OR_RUNS_TEXT.has(part));
+		.some(
+			(part) =>
+				LEAVES_THE_ROLE_OR_RUNS_TEXT.has(part) || RUNS_TEXT_ON_ITS_OWN_CONNECTION.test(part),
+		);
 }
 
 function refuse(pluginId: string, schema: string, what: string): never {

@@ -77,3 +77,21 @@ describe("every literal form PostgreSQL reads is read alike or refused (S-OWNER-
 		expect(await reaches("INSERT INTO demo_entry (note) VALUES ($1) -- a note\n")).toBe(true);
 	});
 });
+
+describe("a statement reaches no core table through a function or a nested TABLE (S-OWNER-10)", () => {
+	it("refuses every dblink function, which runs SQL text on a connection of its own", async () => {
+		for (const call of [
+			"dblink_connect('c', 'dbname=velve')",
+			"dblink_send_query('c', 'DELETE FROM velve.session')",
+			"dblink_open('c', 'k', 'SELECT * FROM velve.session')",
+			"public.dblink_exec('DELETE FROM velve.session')",
+		]) {
+			expect(await reaches(`SELECT ${call} FROM demo_entry`), call).toBe(false);
+		}
+	});
+
+	it("checks the table a nested TABLE command reads", async () => {
+		expect(await reaches("SELECT 1 FROM demo_entry WHERE EXISTS (TABLE other_entry)")).toBe(false);
+		expect(await reaches("SELECT 1 FROM demo_entry WHERE EXISTS (TABLE demo_other)")).toBe(true);
+	});
+});
