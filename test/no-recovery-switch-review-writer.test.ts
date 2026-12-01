@@ -308,6 +308,7 @@ describe("a writer who plays the whole state back to before the switch went on (
 		accounts += 1;
 		const email = `review-writer-${accounts}@example.com`;
 		const signedUp = await anchored.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email,
 			password: PASSWORD,
 			origin: "https://app.example.com",
@@ -349,6 +350,7 @@ describe("a writer who plays the whole state back to before the switch went on (
 		);
 		const refused = await anchored.password
 			.redeemResetWithRecoveryCode({
+				ipAddress: "192.0.2.1",
 				email: account.email,
 				recoveryCode: codes[2] ?? "",
 				newPassword: REPLACEMENT,

@@ -182,11 +182,13 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 	it("seals 200 accounts across an interruption, leaves none half converted and writes nothing twice", async () => {
 		const auth = mount(connection);
 		const holder = await auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "holder@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
 		const changer = await auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "changer@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -224,11 +226,13 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 		expect(afterInterruption.filter((row) => row.sealed)).toHaveLength(INTERRUPTED_AFTER);
 		expect(await halfConverted(afterInterruption)).toStrictEqual([]);
 		const resolved = await auth.session.resolve({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: holder.sessionToken,
 		});
 		expect(resolved?.user.id, "a session of an account not yet converted").toBe(holder.user.id);
 		await auth.factor.recovery.generate({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: changer.sessionToken,
 		});
@@ -259,6 +263,7 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 		expect(await rowVersions(), "the second run wrote no row").toBe(before);
 
 		const begun = await auth.signIn.password({
+			ipAddress: "192.0.2.1",
 			email: "changer@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -267,6 +272,7 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 			throw new Error(`the converted account answered ${begun.status}`);
 		}
 		const verified = await auth.factor.totp.verify({
+			ipAddress: "192.0.2.1",
 			code: totpCodeForStep(changerSecret, timeStepAt(clock.now())),
 			origin: TEST_ORIGIN,
 			pendingToken: begun.pendingToken,

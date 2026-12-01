@@ -5,9 +5,16 @@ import type {
 	RateLimitDecision,
 	RateLimiter,
 	RateLimitRequest,
+	RateLimitScope,
 } from "../http/rate-limit.js";
 import type { KeyProvider } from "../keys/provider.js";
-import { accountBucketKey, addressBucketKey } from "./bucket-key.js";
+import {
+	accountAndAddressBucketKey,
+	accountBucketKey,
+	addressBucketKey,
+	mailCeilingBucketKey,
+	mailRecipientBucketKey,
+} from "./bucket-key.js";
 import { createRouteFloodCounter, type RouteFloodWatch } from "./route-flood.js";
 import { createTokenBucketStore } from "./token-bucket-store.js";
 
@@ -42,7 +49,8 @@ function secondsUntilNextToken(tokens: number, refillPerSecond: number): number 
 	if (!Number.isFinite(refillPerSecond) || refillPerSecond <= 0) {
 		return null;
 	}
-	return Math.max(1, Math.ceil((1 - tokens) / refillPerSecond));
+	//a refused draw left the level at one above what it returned (E-3857)
+	return Math.max(1, Math.ceil(-tokens / refillPerSecond));
 }
 
 function decisionFor(tokens: number, rule: BucketRule): RateLimitDecision {
@@ -53,16 +61,95 @@ function decisionFor(tokens: number, rule: BucketRule): RateLimitDecision {
 	return retryAfterSeconds === null ? { allowed: false } : { allowed: false, retryAfterSeconds };
 }
 
+//an account across every network may spend what twenty networks may (E-3856)
+const ACCOUNT_CEILING_IN_NETWORKS = 20;
+
+//an inbox across every network takes what four networks may send it (E-3859)
+const MAIL_CEILING_IN_NETWORKS = 4;
+
+interface Ceiling {
+	readonly bucketKey: string;
+	readonly rule: BucketRule;
+}
+
+function ceilingOf(rule: BucketRule, networks: number): BucketRule {
+	return {
+		capacity: rule.capacity * networks,
+		refillPerSecond: rule.refillPerSecond * networks,
+	};
+}
+
 export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 	const store = createTokenBucketStore({ driver: options.driver, schema: options.schema });
 	const watch = options.config?.routeFlood;
 	const floodCounter = watch === undefined ? null : createRouteFloodCounter(watch);
 
-	async function bucketKeyFor(request: RateLimitRequest): Promise<string> {
-		if (request.scope.kind === "ip_address") {
-			return addressBucketKey(request.routeName, request.scope.ipAddress);
+	async function bucketKeyFor(routeName: string, scope: RateLimitScope): Promise<string> {
+		switch (scope.kind) {
+			case "ip_address":
+				return addressBucketKey(routeName, scope.ipAddress);
+			case "account_and_address":
+				return accountAndAddressBucketKey(
+					options.keys,
+					routeName,
+					scope.accountIdentifier,
+					scope.ipAddress,
+				);
+			case "mail_recipient":
+				return mailRecipientBucketKey(options.keys, scope.address, scope.ipAddress);
+			case "account":
+				return accountBucketKey(options.keys, routeName, scope.accountIdentifier);
 		}
-		return accountBucketKey(options.keys, request.routeName, request.scope.accountIdentifier);
+	}
+
+	async function draw(
+		bucketKey: string,
+		rule: BucketRule,
+		observedAt: Date,
+	): Promise<RateLimitDecision> {
+		const tokens = await store.draw({
+			bucketKey,
+			capacity: rule.capacity,
+			refillPerSecond: rule.refillPerSecond,
+			lifetimeInSeconds: bucketLifetimeInSeconds(rule),
+			observedAt,
+		});
+		return decisionFor(tokens, rule);
+	}
+
+	//a request the ceiling refuses gives the caller's own token back, so a refusal takes none (E-3856)
+	async function drawOwnThenCeiling(
+		request: RateLimitRequest,
+		ceiling: Ceiling,
+		observedAt: Date,
+	): Promise<RateLimitDecision> {
+		const ownKey = await bucketKeyFor(request.routeName, request.scope);
+		const own = await draw(ownKey, request.rule, observedAt);
+		if (!own.allowed) {
+			return own;
+		}
+		const shared = await draw(ceiling.bucketKey, ceiling.rule, observedAt);
+		if (!shared.allowed) {
+			await store.giveBack({ bucketKey: ownKey, capacity: request.rule.capacity });
+		}
+		return shared;
+	}
+
+	async function ceilingOver(request: RateLimitRequest): Promise<Ceiling | null> {
+		const { scope } = request;
+		if (scope.kind === "account_and_address") {
+			return {
+				bucketKey: await accountBucketKey(options.keys, request.routeName, scope.accountIdentifier),
+				rule: ceilingOf(request.rule, ACCOUNT_CEILING_IN_NETWORKS),
+			};
+		}
+		if (scope.kind === "mail_recipient") {
+			return {
+				bucketKey: await mailCeilingBucketKey(options.keys, scope.address),
+				rule: ceilingOf(request.rule, MAIL_CEILING_IN_NETWORKS),
+			};
+		}
+		return null;
 	}
 
 	return {
@@ -71,15 +158,11 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 			if (request.scope.kind === "ip_address") {
 				floodCounter?.observe(request.routeName, observedAt);
 			}
-
-			const tokens = await store.draw({
-				bucketKey: await bucketKeyFor(request),
-				capacity: request.rule.capacity,
-				refillPerSecond: request.rule.refillPerSecond,
-				lifetimeInSeconds: bucketLifetimeInSeconds(request.rule),
-				observedAt,
-			});
-			return decisionFor(tokens, request.rule);
+			const ceiling = await ceilingOver(request);
+			if (ceiling !== null) {
+				return drawOwnThenCeiling(request, ceiling, observedAt);
+			}
+			return draw(await bucketKeyFor(request.routeName, request.scope), request.rule, observedAt);
 		},
 	};
 }

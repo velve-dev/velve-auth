@@ -139,6 +139,7 @@ const ARTEFACT_CREATORS: Readonly<Record<string, () => Promise<string>>> = {
 					fetch: provider.fetch,
 				}),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 		recorded.length = 0;
 		const answer = await handler(

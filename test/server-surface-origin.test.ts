@@ -151,7 +151,9 @@ describe("every state-changing method on the instance checks the origin (S-CSRF-
 			CALLBACKS_EXEMPT_FROM_THE_ORIGIN_CHECK.includes(path),
 		);
 		const codes = await Promise.all(
-			callbacks.map(([, method]) => codeOf(method({ origin: FOREIGN_ORIGIN }))),
+			callbacks.map(([, method]) =>
+				codeOf(method({ ipAddress: "192.0.2.1", origin: FOREIGN_ORIGIN })),
+			),
 		);
 
 		expect(callbacks).toHaveLength(2);
@@ -167,7 +169,12 @@ describe("every state-changing method on the instance checks the origin (S-CSRF-
 		const answers = await Promise.all(
 			checked.map(async ([path, method]) => {
 				const code = await codeOf(
-					method({ ...originFields, sessionToken, pendingToken: "x".repeat(43) }),
+					method({
+						...originFields,
+						ipAddress: "192.0.2.1",
+						sessionToken,
+						pendingToken: "x".repeat(43),
+					}),
 				);
 				return `${path} ${code}`;
 			}),
@@ -206,11 +213,19 @@ describe("pending.cancel runs the route's pipeline on the direct call (3.11, E-5
 		const begun = await createPendingFor(row?.id ?? "");
 
 		await expect(
-			mounted.auth.pending.cancel({ pendingToken: begun, origin: FOREIGN_ORIGIN }),
+			mounted.auth.pending.cancel({
+				ipAddress: "192.0.2.1",
+				pendingToken: begun,
+				origin: FOREIGN_ORIGIN,
+			}),
 		).rejects.toMatchObject({ code: "origin_not_allowed" });
 		expect(await rowsOfPendingState()).toBe(1);
 
-		await mounted.auth.pending.cancel({ pendingToken: begun, origin: TEST_ORIGIN });
+		await mounted.auth.pending.cancel({
+			ipAddress: "192.0.2.1",
+			pendingToken: begun,
+			origin: TEST_ORIGIN,
+		});
 		expect(await rowsOfPendingState()).toBe(0);
 	});
 

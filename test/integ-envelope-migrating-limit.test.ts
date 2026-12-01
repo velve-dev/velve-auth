@@ -36,6 +36,7 @@ describe("an old-form password copied across accounts (S-INTEG-1, E-3122)", () =
 				createVelveAuth(
 					configFor({ database: connection, schema, keys, securityState: { sealing } }),
 				),
+				{ connectionAddress: () => "192.0.2.1" },
 			);
 		const migrating = handlerUnder("migrating");
 		const required = handlerUnder("required");

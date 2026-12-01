@@ -74,7 +74,7 @@ function filledPath(route: AnyRoute): string {
 
 describe("T-CSRF-1 without an Origin, every route of the widest mount", () => {
 	const auth = widestVelveAuth();
-	const handler = toWebHandler(auth, { basePath: BASE_PATH });
+	const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1", basePath: BASE_PATH });
 
 	it("refuses every Sec-Fetch-Site form, and its absence, on every checked route that is not reading", async () => {
 		const others = auth.routes.filter(
@@ -164,7 +164,7 @@ describe("a plugin GET route is never reading (S-CSRF-6)", () => {
 						plugins: order.map((id) => pluginOf(id, reached)),
 					}),
 				),
-				{ basePath: BASE_PATH },
+				{ connectionAddress: () => "192.0.2.1", basePath: BASE_PATH },
 			);
 
 			for (const id of order) {
@@ -188,7 +188,10 @@ describe("a plugin GET route is never reading (S-CSRF-6)", () => {
 		const auth = createVelveAuth(
 			configFor({ database: database.connection, schema: database.schema }),
 		);
-		const handler = toWebHandler(auth, { basePath: BASE_PATH });
+		const handler = toWebHandler(auth, {
+			connectionAddress: () => "192.0.2.1",
+			basePath: BASE_PATH,
+		});
 		const late = defineRoute({
 			...recordingRoute("late", reached),
 			name: "late.read",

@@ -122,7 +122,12 @@ describe("T-DEFAULT-2 — no option switches off the revocation of other session
 		const email = "hooked@example.com";
 		const signedUp = await mounted.handler(postTo("/sign-up", { email, password }));
 		const calling = sessionCookieOf(signedUp);
-		const other = await mounted.auth.signIn.password({ email, password, origin: TEST_ORIGIN });
+		const other = await mounted.auth.signIn.password({
+			ipAddress: "192.0.2.1",
+			email,
+			password,
+			origin: TEST_ORIGIN,
+		});
 		if (other.status !== "signed_in") {
 			throw new Error(`the second sign-in was answered ${other.status}`);
 		}
@@ -143,6 +148,7 @@ describe("T-DEFAULT-2 — no option switches off the revocation of other session
 		expect(await signsInWith(password)).toBe(true);
 		expect(
 			await mounted.auth.session.resolve({
+				ipAddress: "192.0.2.1",
 				origin: TEST_ORIGIN,
 				sessionToken: other.sessionToken,
 			}),

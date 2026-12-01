@@ -140,7 +140,7 @@ async function openBench(
 	});
 	const bench: Bench = Object.assign(asked, {
 		auth,
-		handler: toWebHandler(auth),
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
 		from: (request: Request, address: string) => {
 			request.headers.set(ADDRESS_HEADER, address);
 			return addressed(request);
@@ -274,8 +274,10 @@ describe("a flooder reusing one solution (S-RATE-9, S-RATE-10)", () => {
 		await bench.auth.signUp.withPassword({
 			...signUpBody("taken@example.com"),
 			origin: TEST_ORIGIN,
+			ipAddress: "192.0.2.1",
 			proofOfWork: await (async () => {
 				const challenge = await bench.auth.proofOfWork.challenge({
+					ipAddress: "192.0.2.1",
 					route: "signUp.withPassword",
 					origin: TEST_ORIGIN,
 				});
@@ -394,6 +396,7 @@ describe("a flooder editing the challenge (S-RATE-9)", () => {
 				.withPassword({
 					...signUpBody("direct@example.com"),
 					origin: TEST_ORIGIN,
+					ipAddress: "192.0.2.1",
 					proofOfWork,
 				} as unknown as Parameters<typeof bench.auth.signUp.withPassword>[0])
 				.then(
@@ -568,8 +571,10 @@ describe("an enumerator (S-RATE-11, S-TIM-6)", () => {
 		await bench.auth.signUp.withPassword({
 			...signUpBody("known@example.com"),
 			origin: TEST_ORIGIN,
+			ipAddress: "192.0.2.1",
 			proofOfWork: await (async () => {
 				const challenge = await bench.auth.proofOfWork.challenge({
+					ipAddress: "192.0.2.1",
 					route: "signUp.withPassword",
 					origin: TEST_ORIGIN,
 				});
@@ -596,8 +601,10 @@ describe("an enumerator (S-RATE-11, S-TIM-6)", () => {
 		await bench.auth.signUp.withPassword({
 			...signUpBody("known@example.com"),
 			origin: TEST_ORIGIN,
+			ipAddress: "192.0.2.1",
 			proofOfWork: await (async () => {
 				const challenge = await bench.auth.proofOfWork.challenge({
+					ipAddress: "192.0.2.1",
 					route: "signUp.withPassword",
 					origin: TEST_ORIGIN,
 				});
@@ -630,8 +637,10 @@ describe("an enumerator (S-RATE-11, S-TIM-6)", () => {
 		await bench.auth.signUp.withPassword({
 			...signUpBody("known@example.com"),
 			origin: TEST_ORIGIN,
+			ipAddress: "192.0.2.1",
 			proofOfWork: await (async () => {
 				const challenge = await bench.auth.proofOfWork.challenge({
+					ipAddress: "192.0.2.1",
 					route: "signUp.withPassword",
 					origin: TEST_ORIGIN,
 				});
@@ -756,6 +765,7 @@ describe("everything is absent without rateLimit.proofOfWork (S-RATE-12)", () =>
 		const direct = await bench.auth.signUp.withPassword({
 			...signUpBody("d@example.com"),
 			origin: TEST_ORIGIN,
+			ipAddress: "192.0.2.1",
 			proofOfWork: { challenge: "nonsense", nonce: 1 },
 		});
 		for (let attempt = 0; attempt < 5; attempt += 1) {

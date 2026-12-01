@@ -22,6 +22,11 @@ only, with no install script and no native code. The optional peer dependency
 A driver is any object with `query(sql, params)` and `transaction(fn)`. The `pg`
 driver ships; for another client, write those two functions.
 
+Importing `@velve/auth` changes the process: through `@simplewebauthn/server`,
+`reflect-metadata` adds 10 metadata functions to `Reflect` and `tslib` adds 32
+helpers named `__…` to `globalThis`, shared with any other copy in your process.
+The other entry points change neither.
+
 ## Configuration
 
 ```ts
@@ -54,7 +59,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 | `recoveryCodes` | 10 codes in groups of 5 | required in mode `"username"` |
 | `session` | idle `7d`, absolute `30d`, freshness `15m` | deadlines, `cookieName` (starts with `__Host-`), `cookie.sameSite` |
 | `password` | Argon2id m=19456, t=2, p=1 | parameters (only upward), `acceptLegacy`, `minimumLength`, `validate`, `concurrentHashLimit` |
-| `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts |
+| `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts; [security](security.md#rate-limits-and-enumeration-resistance) says how the account bucket is kept |
 | `trustedProxies` | none | CIDR ranges whose `X-Forwarded-For` is believed |
 | `webauthn` | off | `relyingPartyId`, `relyingPartyName`, `origins`, `userVerification` |
 | `oauth` | off | `providers`, `callbackBaseUrl`, `trustedProviders`, `storeTokens` |
@@ -83,10 +88,13 @@ export const POST = handler;
 It takes a Web `Request` and returns a `Response`, and serves every route your
 configuration enables, such as `POST /sign-in/password` or `GET /session`.
 
-`connectionAddress` returns the address the connection came from, which a Web
-`Request` does not carry, so your runtime or adapter has to supply it. Pass it,
-so per-address limits work: without it, every request shares one bucket per
-route. Behind a proxy it returns the proxy's address, and `trustedProxies` then
+`connectionAddress` is required: it returns the client's IP address as your
+platform gives it, usually the socket's remote address, which a Web `Request`
+does not carry. `toWebHandler` refuses to start without it
+(`connection_address_missing`). A port is ignored. A request it returns `null`
+or no IP address for shares one bucket per route with every other such
+request, and the first one is logged.
+Behind a proxy it returns the proxy's address, and `trustedProxies` then
 decides whether `X-Forwarded-For` is read.
 
 ## Who is signed in
@@ -128,11 +136,18 @@ token. The sign-in field is `emailOrUsername` in mode `"username_email"` and
 
 Every route is also a method on the instance, taking the same input plus
 `origin` (required), `sessionToken`, `pendingToken`, `ipAddress` and
-`userAgent`. Origin check and rate limits run as over HTTP. The result carries
-`sessionToken`, and setting the cookie is then up to you.
+`userAgent`. Origin check and rate limits run as over HTTP. A route with an
+account bucket needs `ipAddress`, the client's IP address, and refuses without
+it (`ip_address_required`). The result carries `sessionToken`, and setting the
+cookie is then up to you.
 
 ```ts
-await auth.signIn.password({ email, password, origin: request.headers.get("Origin") });
+await auth.signIn.password({
+  email,
+  password,
+  origin: request.headers.get("Origin"),
+  ipAddress: clientAddressOf(request), // your helper, as for connectionAddress
+});
 ```
 
 `auth.user.findById`, `findByEmail`, `findByUsername`, `disable`, `enable` and
@@ -159,6 +174,12 @@ await client.password.redeemReset({ token, newPassword });
 The other redeem calls are `client.email.redeemVerification`,
 `client.email.redeemChange` and `client.signIn.magicLink.redeem`, each taking
 `{ token }`.
+
+Each address takes a limited number of mails from one network (5, then one
+every 5 minutes, by default) and four times that from all networks together.
+A request over the limit sends nothing and answers as if it had. That includes
+sign-up: the new account is created and signed in, but gets no confirmation
+mail; the user asks for it again later with `client.email.requestVerification`.
 
 ## Factors
 
@@ -205,14 +226,23 @@ returns `authorizationUrl`; send the browser there. The provider calls back to
 `callbackBaseUrl/google`, and the handler signs the user in and redirects to
 `redirectPath`, which must be a path on your site.
 
+A generic OIDC provider (one with a `jwksUri`) needs `issuer`, the value from its
+discovery document; without it the start fails with `oauth_provider_issuer_missing`.
+For `microsoft` the ID token's `iss` must be the issuer its own `tid` names.
+
 A signed-in user manages linked providers with `client.identity.list`,
 `client.identity.link.start({ provider, redirectPath })` and
 `client.identity.unlink({ identityId })`, with a fresh session. A link takes the
 same round trip as a sign-in, adds the identity to the current account and
 replaces the session. An identity linked anywhere already answers
-`identity_already_linked`. A sign-in joins an existing account automatically
-only for a provider in `trustedProviders` that reports the address verified,
-when the local address is confirmed.
+`identity_already_linked`.
+
+A sign-in never joins an existing account. When a new provider identity reports
+an address an account already has, the callback answers `identity_link_required`
+(409) and writes nothing; show "sign in to your account and link this provider
+there", and the person links it with `identity.link.start` from a signed-in
+session. `trustedProviders` only decides whether a verified address counts as
+confirmed for an account the sign-in creates.
 
 An account always keeps one way in: a password, a passkey or a linked identity.
 Removing the last one answers `last_sign_in_method`. A confirmed address and

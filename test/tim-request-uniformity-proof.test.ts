@@ -71,6 +71,7 @@ beforeAll(async () => {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 	const created = await handler(postTo("/sign-up", { email: KNOWN, password: drawTestPassword() }));
 	expect(created.status).toBe(200);
@@ -131,7 +132,7 @@ describe("T-TIM-6 — a request for an unknown address does the work a known one
 			).not.toBe(unknown.sends[0]);
 			expect(known.bucketsForTheIdentifier).toBe(1);
 			expect(unknown.bucketsForTheIdentifier).toBe(1);
-			expect([known.accountBuckets, unknown.accountBuckets]).toStrictEqual([1, 1]);
+			expect([known.accountBuckets, unknown.accountBuckets]).toStrictEqual([2, 2]);
 		},
 	);
 });

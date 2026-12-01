@@ -71,7 +71,7 @@ describe("a password sign-in whose session issue writes nothing (S-INTEG-9, E-32
 				schema: migrated.schema,
 			}),
 		);
-		const handler = toWebHandler(auth);
+		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 		const signUp = await handler(
 			requestTo("/sign-up", { body: { email: "m@example.com", password: PASSWORD } }),
 		);

@@ -113,6 +113,7 @@ beforeAll(async () => {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 	const present = await handler(
 		postTo("/sign-up", { email: "present@example.com", password: PASSWORD }),

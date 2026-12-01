@@ -80,7 +80,7 @@ beforeAll(async () => {
 	bystander = createVelveAuth(
 		configFor({ database: pool, schema: migrated.schema, keys, clock, rateLimit: limits }),
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }, 60_000);
 
 afterAll(async () => {

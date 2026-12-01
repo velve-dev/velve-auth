@@ -58,12 +58,18 @@ interface Account {
 
 async function signedUp(auth: VelveAuth<"email">): Promise<Account> {
 	const email = `${randomBytes(6).toString("hex")}@example.com`;
-	const result = await auth.signUp.withPassword({ email, password: PASSWORD, origin: TEST_ORIGIN });
+	const result = await auth.signUp.withPassword({
+		ipAddress: "192.0.2.1",
+		email,
+		password: PASSWORD,
+		origin: TEST_ORIGIN,
+	});
 	return { userId: result.user.id, email, sessionToken: result.sessionToken };
 }
 
 async function signedIn(auth: VelveAuth<"email">, account: Account): Promise<string> {
 	const result = await auth.signIn.password({
+		ipAddress: "192.0.2.1",
 		email: account.email,
 		password: PASSWORD,
 		origin: TEST_ORIGIN,
@@ -91,7 +97,11 @@ async function sealOf(userId: string): Promise<{ version: number; epoch: number 
 }
 
 async function saveSessionRow(sessionToken: string, auth: VelveAuth<"email">): Promise<string> {
-	const resolved = await auth.session.resolve({ origin: TEST_ORIGIN, sessionToken });
+	const resolved = await auth.session.resolve({
+		ipAddress: "192.0.2.1",
+		origin: TEST_ORIGIN,
+		sessionToken,
+	});
 	const saved = `saved_${randomBytes(4).toString("hex")}`;
 	await connection.query(
 		`CREATE TABLE ${schema}.${saved} AS SELECT * FROM ${schema}.session WHERE user_id = $1`,
@@ -118,14 +128,23 @@ describe("T-INTEG-7: the administrator reseal", () => {
 		const account = await signedUp(auth);
 		const earlyEpoch = (await sealOf(account.userId))?.epoch ?? 0;
 		const savedEarly = await saveSessionRow(account.sessionToken, auth);
-		await auth.session.revokeAll({ origin: TEST_ORIGIN, sessionToken: account.sessionToken });
+		await auth.session.revokeAll({
+			ipAddress: "192.0.2.1",
+			origin: TEST_ORIGIN,
+			sessionToken: account.sessionToken,
+		});
 		const current = await signedIn(auth, account);
 		await insertPasskey(connection, schema, account.userId);
 
 		const stillBroken: string[] = [];
 		for (let attempt = 0; attempt < 10; attempt += 1) {
 			await expect(
-				auth.signIn.password({ email: account.email, password: PASSWORD, origin: TEST_ORIGIN }),
+				auth.signIn.password({
+					ipAddress: "192.0.2.1",
+					email: account.email,
+					password: PASSWORD,
+					origin: TEST_ORIGIN,
+				}),
 			).rejects.toMatchObject({ code: "invalid_credentials" });
 			stillBroken.push(await verdictOf(account.userId));
 		}
@@ -203,12 +222,23 @@ describe("T-INTEG-7: the administrator reseal", () => {
 		);
 		expect(replayed).toHaveLength(1);
 		expect(
-			await auth.session.resolve({ origin: TEST_ORIGIN, sessionToken: account.sessionToken }),
+			await auth.session.resolve({
+				ipAddress: "192.0.2.1",
+				origin: TEST_ORIGIN,
+				sessionToken: account.sessionToken,
+			}),
 			"the session row replayed from the lowered epoch",
 		).toBeNull();
-		expect(await auth.session.resolve({ origin: TEST_ORIGIN, sessionToken: current })).toBeNull();
+		expect(
+			await auth.session.resolve({
+				ipAddress: "192.0.2.1",
+				origin: TEST_ORIGIN,
+				sessionToken: current,
+			}),
+		).toBeNull();
 		//the ratified passkey is a second factor, so the sign-in that is no longer refused asks for it
 		const signIn = await auth.signIn.password({
+			ipAddress: "192.0.2.1",
 			email: account.email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -283,7 +313,11 @@ describe("T-INTEG-7: the administrator reseal", () => {
 			const account = await signedUp(auth);
 			const saved = await saveSessionRow(account.sessionToken, auth);
 			const early = await sealOf(account.userId);
-			await auth.session.revokeAll({ origin: TEST_ORIGIN, sessionToken: account.sessionToken });
+			await auth.session.revokeAll({
+				ipAddress: "192.0.2.1",
+				origin: TEST_ORIGIN,
+				sessionToken: account.sessionToken,
+			});
 			await connection.query(
 				`UPDATE ${schema}.security_state SET version = $2, session_epoch = $3 WHERE user_id = $1`,
 				[account.userId, early?.version, early?.epoch],
@@ -299,7 +333,11 @@ describe("T-INTEG-7: the administrator reseal", () => {
 
 			expect(ratified.sessionEpoch).not.toBe(early?.epoch);
 			expect(
-				await auth.session.resolve({ origin: TEST_ORIGIN, sessionToken: account.sessionToken }),
+				await auth.session.resolve({
+					ipAddress: "192.0.2.1",
+					origin: TEST_ORIGIN,
+					sessionToken: account.sessionToken,
+				}),
 			).toBeNull();
 			if (withAnchor) {
 				expect(floor).toBeGreaterThan(early?.version ?? 0);

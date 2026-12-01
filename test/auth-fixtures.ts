@@ -148,7 +148,15 @@ export async function mountAuthInMode<M extends IdentityMode>(
 		...overrides,
 	} as VelveAuthConfig<M>);
 	const reseal = (userId: string) => resealDirectly(connection, schema, keys, userId);
-	return { auth, handler: toWebHandler(auth), connection, schema, log, email, reseal };
+	return {
+		auth,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		connection,
+		schema,
+		log,
+		email,
+		reseal,
+	};
 }
 
 export async function mountAuth(
@@ -170,7 +178,15 @@ export async function mountAuth(
 		}),
 	);
 	const reseal = (userId: string) => resealDirectly(connection, schema, keys, userId);
-	return { auth, handler: toWebHandler(auth), connection, schema, log, email, reseal };
+	return {
+		auth,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		connection,
+		schema,
+		log,
+		email,
+		reseal,
+	};
 }
 
 export function requestTo(

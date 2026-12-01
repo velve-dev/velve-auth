@@ -58,6 +58,26 @@ request body.
 - Each route has a token bucket per client address (IPv6 per `/64`) and, where
   an account is named, per account. The account key is an HMAC of the normalised
   identifier, so known and unknown names count alike.
+- On a route anyone may call (sign-in, sign-up, reset and magic-link requests,
+  recovery-code reset, passkey recovery), the account bucket is kept per account
+  and client network (IPv4 `/24`, IPv6 `/48`), so a stranger who names an
+  account spends their own tokens and not the owner's. Across all networks the
+  account has a ceiling of twenty such buckets: 100 attempts, then one every 15
+  seconds, by default.
+- A refused request takes no token, from either bucket.
+- Every route that mails an address the caller names (reset, magic link,
+  passkey recovery, sign-up) shares one mail bucket per recipient and client
+  network, of the account bucket's size, under a ceiling per recipient of four
+  such buckets: 20 mails, then one every 75 seconds, by default. A request it
+  refuses sends nothing and answers exactly like one it admits; sign-up then
+  sends neither the confirmation nor the notice to an existing owner.
+- With `rateLimit.proofOfWork` configured, a sign-in after repeated failures
+  for the account or the address also asks for a solved proof of work.
+- `toWebHandler` refuses to start without `connectionAddress`, and a server
+  call to a route with an account bucket refuses without `ipAddress`
+  (`ip_address_required`). A port is ignored. A request whose address does not
+  read as an IP address shares one bucket per route with every other such
+  request, and the first is logged.
 - `X-Forwarded-For` is read only behind `trustedProxies`.
 - The password length (8 characters to 4096 bytes) is checked before any lookup.
   At most `min(4, hardware concurrency)` key derivations run at once, and
@@ -94,41 +114,48 @@ older state that was valid at the time.
 ## What the library does not do
 
 No deliberate account lockout, no minimum response time and no audit log.
-[overview](overview.md) lists the rest. The per-account rate limit can still
-act as a lockout; see the first known limitation below.
+[overview](overview.md) lists the rest. The per-account ceiling can still act
+as a lockout; see the first known limitation below.
 
 ## Known limitations
 
-Both are planned to change in 3.0.0; see the [roadmap](../ROADMAP.md).
+Both are what remains after the 3.0.0 changes, and both are yours to narrow:
+the first with a proof of work or a passkey, the second with an `issuer`.
 
 ### Password sign-in can be blocked for one account
 
-`POST /sign-in/password` spends a token from the per-account bucket before it
-looks anything up. That bucket is keyed on the normalised email address or
-username alone, not on the client address. By default it holds 5 tokens and
-refills one every 300 seconds.
+Each network has its own account bucket on `POST /sign-in/password`, so one
+network cannot block the owner. Two ways remain. Someone in the owner's own
+`/24` or `/48`, such as a shared office or carrier NAT, shares the owner's
+bucket. And the account's ceiling across all networks can be emptied: by
+default someone who controls twenty or more `/24`s or `/48`s and sends one
+attempt every five minutes from each keeps it empty, and the owner's password
+sign-ins then answer `rate_limited`, even with the correct password. A proof of
+work, where configured, makes each of those attempts cost the sender. Other
+routes count in buckets of their own, so a passkey or an OAuth provider, where
+enabled, still signs the owner in.
 
-Anyone who knows an account's email address or username can empty the bucket
-with five attempts, from any number of addresses, and keep it empty with one
-more attempt every five minutes. Meanwhile the owner's own password sign-ins
-answer `rate_limited`, even with the correct password. In effect it is a soft
-lockout that an attacker controls. Other routes count in buckets of their own,
-so a passkey, a magic link or an OAuth provider, where enabled, still signs the
-owner in.
+The mails to one address are bounded the same way. A stranger in one network
+spends only that network's mail bucket. From four or more networks they can
+empty the address's ceiling, and while it stays empty no reset, magic link,
+passkey recovery or sign-up mail reaches that address, the owner's own
+requests included; the answers still read as sent. Flooding the inbox stays
+bounded by the same ceiling. A proof of work, where configured, makes every one
+of those mail requests cost the sender.
 
 ### Microsoft sign-in accepts every tenant
 
 The built-in `microsoft` provider uses the multi-tenant `/common` endpoints and
-key set of `login.microsoftonline.com` and has no fixed issuer (E-556), so the
-ID token's issuer is not checked against a tenant. The signature, the audience
-and the nonce are checked, so the token is genuine and meant for your client,
-but an account from any Microsoft tenant, personal accounts included, can sign
-in. An `issuer` set on `providers.microsoft` is checked; set it to your
-tenant's issuer if only that tenant may sign in.
+key set of `login.microsoftonline.com`. Its ID token must carry a `tid` claim,
+and its `iss` must be `https://login.microsoftonline.com/{tid}/v2.0` for that
+`tid` (E-3899); the signature, the audience and the nonce are checked as well.
+Any tenant passes, personal accounts included. An `issuer` set on
+`providers.microsoft` replaces the rule; set it to your tenant's issuer if only
+that tenant may sign in.
 
-Automatic linking is off for this provider: it has no claim that reports a
-verified address, so a Microsoft sign-in never joins an existing account by
-email, even when `microsoft` is listed in `trustedProviders`.
+No provider joins an existing account by email. A new provider identity whose
+address an account already has answers `identity_link_required`, and the owner
+links it from a signed-in session (S-LINK-2).
 
 ## What your application must do
 

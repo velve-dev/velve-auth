@@ -20,6 +20,7 @@ type StartupErrorCode =
 	| "recovery_codes_required"
 	| "recovery_code_shape_unusable"
 	| "oauth_provider_incomplete"
+	| "oauth_provider_issuer_missing"
 	| "rate_limit_bucket_unusable"
 	| "plugin_id_duplicated"
 	| "plugin_dependency_missing"
@@ -43,7 +44,8 @@ type StartupErrorCode =
 	| "security_state_sealing_unknown"
 	| "limits_unusable"
 	| "passkey_recovery_unusable"
-	| "proof_of_work_unusable";
+	| "proof_of_work_unusable"
+	| "connection_address_missing";
 
 const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> = {
 	keys_missing: "keys is required: every purpose key is derived from a root key of 32 bytes",
@@ -58,6 +60,8 @@ const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> 
 		"recoveryCodes.count and recoveryCodes.groupSize must each be a positive whole number: a count of nothing is a set with no way back in, and a group of nothing never ends",
 	oauth_provider_incomplete:
 		"a provider id that is not one of the fourteen built in needs authorizationEndpoint, tokenEndpoint and subjectClaim",
+	oauth_provider_issuer_missing:
+		"a provider with a jwksUri needs an issuer: an ID token whose iss is compared with nothing may come from any issuer whose keys the set holds (OpenID Connect Core 3.1.3.7)",
 	rate_limit_bucket_unusable:
 		'rateLimit.perIpAddress and rateLimit.perAccount must each be a bucket of a finite capacity and refill rate of at least zero; "none" would take every core route out of that bucket, and S-DEFAULT-3 leaves no option that switches the rate limit off',
 	plugin_id_duplicated: "two plugins claim the same id, so neither owns its namespace",
@@ -104,6 +108,8 @@ const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> 
 		'webauthn.recovery must be an object carrying the function waitingPeriodInSeconds, and it needs the identity mode "email" or "username_email", since the recovery begins at an address',
 	proof_of_work_unusable:
 		"rateLimit.proofOfWork must be an object carrying the functions difficulty and signInFailuresBeforeProof, since both are asked on every request they decide",
+	connection_address_missing:
+		"toWebHandler needs connectionAddress, a function that returns the client's IP address as your platform gives it, such as the socket's remote address; without it every client shares one rate bucket per route, and one client can get a route refused for all",
 };
 
 /** the two contributors a route conflict names in its start error */

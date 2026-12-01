@@ -70,7 +70,12 @@ async function signedUp(
 	auth: VelveAuth<"email">,
 ): Promise<{ userId: string; email: string; sessionToken: string }> {
 	const email = `${randomBytes(6).toString("hex")}@example.com`;
-	const result = await auth.signUp.withPassword({ email, password: PASSWORD, origin: TEST_ORIGIN });
+	const result = await auth.signUp.withPassword({
+		ipAddress: "192.0.2.1",
+		email,
+		password: PASSWORD,
+		origin: TEST_ORIGIN,
+	});
 	return { userId: result.user.id, email, sessionToken: result.sessionToken };
 }
 
@@ -136,6 +141,7 @@ describe("T-INTEG-8: a tampered migration state", () => {
 		const report = await required.maintenance.sealSecurityState();
 		await deliveredAlarms();
 		const signIn = required.signIn.password({
+			ipAddress: "192.0.2.1",
 			email: account.email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -160,6 +166,7 @@ describe("T-INTEG-8: a tampered migration state", () => {
 			[account.userId],
 		);
 		await auth.password.change({
+			ipAddress: "192.0.2.1",
 			currentPassword: PASSWORD,
 			newPassword: drawTestPassword(),
 			origin: TEST_ORIGIN,
@@ -218,6 +225,7 @@ describe("T-INTEG-8: a tampered migration state", () => {
 					return;
 				}
 				change = requests.factor.recovery.generate({
+					ipAddress: "192.0.2.1",
 					origin: TEST_ORIGIN,
 					sessionToken: account.sessionToken,
 				});

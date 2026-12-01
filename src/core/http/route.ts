@@ -36,6 +36,8 @@ export interface RequestContext extends PluginRequestContext {
 	readonly pendingToken: string | null;
 	readonly oauthStateToken: string | null;
 	readonly cookies: CookieWriter;
+	/** whether the recipient's mail bucket, which every mailing route shares, still holds a token */
+	admitsMailTo(normalisedAddress: string): Promise<boolean>;
 }
 
 export interface RouteDeclaration<

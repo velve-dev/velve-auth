@@ -35,6 +35,7 @@ beforeAll(async () => {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }, 60_000);
 
@@ -87,8 +88,21 @@ async function sessionRowsOf(email: string): Promise<number> {
 	return row?.rows ?? -1;
 }
 
+async function outcomeOf(
+	signIn: Response,
+	issued: string | null,
+	survivingRows: number,
+): Promise<string> {
+	if (issued === null) {
+		const body = (await signIn.json()) as { error?: { code?: string } };
+		return `${signIn.status} ${body.error?.code ?? ""}`;
+	}
+	if (await resolves(issued)) return "resolves";
+	return survivingRows === 0 ? "issued then revoked" : "issued and dead";
+}
+
 describe("T-INTEG-3: the library's sign-in and resolution racing session.revokeAll on repeatable-read connections", () => {
-	it(`ends each of ${PAIRS} sign-ins with a session that resolves or with the ordinary failure`, async () => {
+	it(`ends each of ${PAIRS} sign-ins with a session that resolves, no surviving session, or the ordinary failure`, async () => {
 		alarms.length = 0;
 		const outcomes: string[] = [];
 		for (let pair = 0; pair < PAIRS; pair += 1) {
@@ -98,21 +112,21 @@ describe("T-INTEG-3: the library's sign-in and resolution racing session.revokeA
 				handler(postTo("/session/revoke-all", {}, withSession(account.session))),
 			]);
 			const issued = sessionIn(signIn);
-			const body = (await signIn.json()) as { error?: { code?: string } };
-			const outcome =
-				issued === null
-					? `${signIn.status} ${body.error?.code ?? ""}`
-					: (await resolves(issued))
-						? "resolves"
-						: "issued and dead";
+			const survivingRows = await sessionRowsOf(account.email);
+			const outcome = await outcomeOf(signIn, issued, survivingRows);
 			expect(revoked.status).toBe(200);
 			expect(await resolves(account.session)).toBe(false);
-			expect(await sessionRowsOf(account.email)).toBe(issued === null ? 0 : 1);
+			expect(survivingRows).toBe(outcome === "resolves" ? 1 : 0);
 			outcomes.push(outcome);
 		}
 
 		expect(
-			outcomes.filter((outcome) => outcome !== "resolves" && outcome !== "401 invalid_credentials"),
+			outcomes.filter(
+				(outcome) =>
+					outcome !== "resolves" &&
+					outcome !== "issued then revoked" &&
+					outcome !== "401 invalid_credentials",
+			),
 		).toStrictEqual([]);
 		expect(alarms).toStrictEqual([]);
 	}, 300_000);

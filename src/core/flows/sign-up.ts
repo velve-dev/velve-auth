@@ -245,10 +245,11 @@ async function announce(
 	registration: Registration,
 	address: string | null,
 	occupancy: AddressOccupancy,
+	mailAdmitted: boolean,
 ): Promise<void> {
 	//the cover mints an artefact too and keeps both branches the same length (E-627)
 	const minted = registration.artefact;
-	if (flow.email === undefined || address === null || minted === null) {
+	if (flow.email === undefined || address === null || minted === null || !mailAdmitted) {
 		return;
 	}
 	const { driver, schema, keys } = flow.environment.services;
@@ -400,6 +401,8 @@ export async function signUp(
 		await addressOwner(environment, columns.email),
 	);
 	context.cookies.setSession(attempted.registration.result.sessionToken);
-	await announce(flow, attempted.registration, columns.email, attempted.occupancy);
+	//both branches draw the recipient's mail bucket, and an empty one holds back either message (E-3859)
+	const mailAdmitted = columns.email === null || (await context.admitsMailTo(columns.email));
+	await announce(flow, attempted.registration, columns.email, attempted.occupancy, mailAdmitted);
 	return attempted.registration.result;
 }

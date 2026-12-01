@@ -73,10 +73,12 @@ export const GET = handler;
 export const POST = handler;
 ```
 
-Pass `connectionAddress` so each client gets its own rate-limit bucket. Without
-it, every request shares one bucket per route, and one busy client can get every
-other client rate-limited on that route. `clientAddressOf` stands for your own
-code. Behind a proxy, list the proxy in `trustedProxies`.
+`connectionAddress` is required, and `toWebHandler` refuses to start without
+it. Return the client's IP address as your platform gives it, usually the
+socket's remote address; `clientAddressOf` stands for that code of yours. Rate
+limits count per address, so a request it returns `null` for shares one bucket
+per route with every other such request. Behind a proxy, list the proxy in
+`trustedProxies`.
 
 ## Password hashes it verifies
 

@@ -135,7 +135,7 @@ export async function openRecoveryBench(
 	);
 	return Object.assign(bench, {
 		auth,
-		handler: toWebHandler(auth),
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
 		close: async () => {
 			await dropSchema(migrated.connection, migrated.schema);
 			await migrated.connection.close();

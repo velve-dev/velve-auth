@@ -5,6 +5,9 @@ import { type IpAddressPrefixLengths, ipAddressNetwork } from "../net/ip-address
 //rotating addresses inside an ipv6 /64 prefix must not buy an attacker a second bucket
 const RATE_LIMIT_PREFIX_LENGTHS: IpAddressPrefixLengths = { ipv4: 32, ipv6: 64 };
 
+//an attacker must not hold a second bucket on one account per subscriber, who is often handed a /48 or shares a /24 (S-RATE-12)
+const ACCOUNT_NETWORK_PREFIX_LENGTHS: IpAddressPrefixLengths = { ipv4: 24, ipv6: 48 };
+
 //an unresolved or rejected address must count on one shared bucket per route (E-384)
 const ADDRESS_UNRESOLVED = "unresolved";
 
@@ -13,10 +16,21 @@ const FIELD_SEPARATOR = "|";
 
 const utf8 = new TextEncoder();
 
+function addressNetworkOf(ipAddress: string | null, prefixLengths: IpAddressPrefixLengths): string {
+	const network = ipAddress === null ? null : ipAddressNetwork(ipAddress, prefixLengths);
+	return network ?? ADDRESS_UNRESOLVED;
+}
+
 export function addressBucketKey(routeName: string, ipAddress: string | null): string {
-	const network =
-		ipAddress === null ? null : ipAddressNetwork(ipAddress, RATE_LIMIT_PREFIX_LENGTHS);
-	return ["ip", routeName, network ?? ADDRESS_UNRESOLVED].join(FIELD_SEPARATOR);
+	return ["ip", routeName, addressNetworkOf(ipAddress, RATE_LIMIT_PREFIX_LENGTHS)].join(
+		FIELD_SEPARATOR,
+	);
+}
+
+async function identifierDigest(keys: KeyProvider, normalisedIdentifier: string): Promise<string> {
+	const pepper = await keys.current("token-pepper");
+	const digest = await crypto.subtle.sign("HMAC", pepper.key, utf8.encode(normalisedIdentifier));
+	return encodeBase64Url(new Uint8Array(digest));
 }
 
 //an account identifier must never reach the rate bucket table in the clear (S-RATE-7)
@@ -25,9 +39,42 @@ export async function accountBucketKey(
 	routeName: string,
 	normalisedIdentifier: string,
 ): Promise<string> {
-	const pepper = await keys.current("token-pepper");
-	const digest = await crypto.subtle.sign("HMAC", pepper.key, utf8.encode(normalisedIdentifier));
-	return ["account", routeName, encodeBase64Url(new Uint8Array(digest))].join(FIELD_SEPARATOR);
+	return ["account", routeName, await identifierDigest(keys, normalisedIdentifier)].join(
+		FIELD_SEPARATOR,
+	);
+}
+
+//a stranger who names an account counts in a bucket of their own network and never in the owner's (S-RATE-12)
+export async function accountAndAddressBucketKey(
+	keys: KeyProvider,
+	routeName: string,
+	normalisedIdentifier: string,
+	ipAddress: string | null,
+): Promise<string> {
+	return [
+		await accountBucketKey(keys, routeName, normalisedIdentifier),
+		addressNetworkOf(ipAddress, ACCOUNT_NETWORK_PREFIX_LENGTHS),
+	].join(FIELD_SEPARATOR);
+}
+
+//one recipient's ceiling is shared by every route that mails the address a caller names (E-3859)
+export async function mailCeilingBucketKey(
+	keys: KeyProvider,
+	normalisedAddress: string,
+): Promise<string> {
+	return ["mail", await identifierDigest(keys, normalisedAddress)].join(FIELD_SEPARATOR);
+}
+
+//a stranger who names an inbox spends the bucket of their own network and never the owner's (E-3859)
+export async function mailRecipientBucketKey(
+	keys: KeyProvider,
+	normalisedAddress: string,
+	ipAddress: string | null,
+): Promise<string> {
+	return [
+		await mailCeilingBucketKey(keys, normalisedAddress),
+		addressNetworkOf(ipAddress, ACCOUNT_NETWORK_PREFIX_LENGTHS),
+	].join(FIELD_SEPARATOR);
 }
 
 //a failure counter lives beside the rate buckets under a key no rate bucket can carry (E-3667)

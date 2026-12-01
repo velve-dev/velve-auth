@@ -36,6 +36,11 @@ export async function requestMagicLink(
 	const address = normalised.accepted ? normalised.value : "";
 	await context.enforceAccountRateLimit(address);
 
+	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
+	if (!(await context.admitsMailTo(address))) {
+		return;
+	}
+
 	const owner = ownerAMailedLinkMayReach(await environment.services.users.findUserByEmail(address));
 	const { driver } = environment.services;
 	const minted = await driver.transaction((transaction) =>

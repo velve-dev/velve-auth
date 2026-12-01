@@ -15,7 +15,7 @@ interface MountedHandler {
 }
 
 function mountHandler(options: { readonly origin: string | null } = { origin: TEST_ORIGIN }) {
-	const handler = toWebHandler(widestVelveAuth());
+	const handler = toWebHandler(widestVelveAuth(), { connectionAddress: () => "192.0.2.1" });
 	const statuses: number[] = [];
 	const mounted: MountedHandler = {
 		fetch: async (url, init) => {

@@ -92,7 +92,7 @@ export const SECURITY_OPTIONS: readonly SecurityOption[] = [
 		option: "oauth",
 		safeDefault: "no default: third-party sign-in is optional, and no token is stored",
 		weakenedBy:
-			"an entry in trustedProviders, which is the third of S-LINK-2's three conditions, or storeTokens: true",
+			"an entry in trustedProviders, which takes that provider's word that an address is verified for an account its sign-in creates, or storeTokens: true",
 	},
 	{
 		option: "fetch",

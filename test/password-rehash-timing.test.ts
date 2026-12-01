@@ -113,6 +113,7 @@ beforeAll(async () => {
 				},
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 	const phc = await createArgon2idHash(new TextEncoder().encode(PASSWORD), PRODUCTION_ARGON2ID);
 	accountsOf.stale.push(...(await createAccounts("stale", staleKeys, phc)));

@@ -1,10 +1,12 @@
 name: CI
 
+# Runs on main and on pull requests into main, not on every pushed work branch.
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
   # release.yml calls this workflow for a tag.
   workflow_call:
 
@@ -49,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # On a tag the checkout is detached, so main is fetched by name for the tests.

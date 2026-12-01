@@ -18,6 +18,16 @@ Please include:
 You will get a first response within 7 days. It confirms that the report
 arrived and says what happens next.
 
+## Credit
+
+If you report a vulnerability, we thank you by name, if you want that, in the
+release notes of the fix and in the hall of fame below. Tell us the name or
+handle you'd like us to use.
+
+### Hall of fame
+
+No reports yet. Yours could be the first.
+
 ## Supported versions
 
 Only the latest major version receives security fixes.

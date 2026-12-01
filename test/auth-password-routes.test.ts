@@ -568,7 +568,12 @@ describe("what an unusable password costs (S-DOS-2)", () => {
 			transaction: (work) => connection.transaction(work),
 		};
 		const auth = createVelveAuth(configFor({ database: driver, schema }));
-		counted = { connection, schema, handler: toWebHandler(auth), statements };
+		counted = {
+			connection,
+			schema,
+			handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+			statements,
+		};
 	});
 
 	afterAll(async () => {
@@ -650,7 +655,13 @@ describe("every refusal of the real sign-in answers alike (S-ENUM-1)", () => {
 				},
 			}),
 		);
-		uniform = { connection, schema, handler: toWebHandler(auth), auth, log };
+		uniform = {
+			connection,
+			schema,
+			handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+			auth,
+			log,
+		};
 
 		await accountWith("present@example.com", PASSWORD);
 		await accountWith("credentialless@example.com");
@@ -766,7 +777,11 @@ describe("one account, one bucket, however it is spelled (S-RATE-7)", () => {
 				},
 			}),
 		);
-		counted = { connection, schema, handler: toWebHandler(auth) };
+		counted = {
+			connection,
+			schema,
+			handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		};
 	});
 
 	afterAll(async () => {
@@ -811,7 +826,12 @@ describe("what an unusable password spends (S-RATE-7)", () => {
 				},
 			}),
 		);
-		cheap = { connection, schema, handler: toWebHandler(auth), log };
+		cheap = {
+			connection,
+			schema,
+			handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+			log,
+		};
 	});
 
 	afterAll(async () => {
