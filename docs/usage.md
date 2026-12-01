@@ -274,13 +274,15 @@ A plugin (`VelvePlugin`) has an `id` and can add:
   the core migrations.
 - `hooks`: `beforeSignIn`, `afterSignIn`, `beforeUserCreate`,
   `afterUserCreate`, `beforeSessionCreate`, `afterSessionCreate`,
-  `beforeSessionRevoke`, `afterEmailChange` and `afterPasskeyRecoveryStart`. A
-  hook that runs before the commit refuses by throwing and nothing is written.
-  A hook that runs after the commit (`afterEmailChange`,
-  `afterPasskeyRecoveryStart`) cannot refuse: its throw is logged and the
-  answer fails with `internal_error`, while the change stands. A hook never
-  replaces a response, and it gets a frozen copy of its event; copy a field
-  before changing it.
+  `beforeSessionRevoke`, `afterEmailChange` and `afterPasskeyRecoveryStart`.
+  Every `before…` hook refuses by throwing, and nothing is written.
+  `afterUserCreate`, and `afterSessionCreate` during sign-up, run inside the
+  transaction that creates the account, so their throw undoes it as well.
+  Every other `after…` hook (`afterSignIn`, `afterSessionCreate` elsewhere,
+  `afterEmailChange`, `afterPasskeyRecoveryStart`) is told about a write that
+  stands: its throw is logged and the answer fails with `internal_error`, and
+  no cookie is set. A hook never replaces a response, and it gets a frozen copy
+  of its event; copy a field before changing it.
 - `errorCodes` named `<id>.…`, `rateLimitRules` for its routes, `dependsOn` and
   a `securityStateAnchor`.
 

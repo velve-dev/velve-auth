@@ -126,10 +126,11 @@ limits what a plugin reaches:
   and its answer never becomes one. Its name and path must lie in its own
   namespace.
 - Every hook gets a frozen copy of its event, and a plugin's context, its clock
-  included, is frozen. A hook that runs before the commit refuses by throwing
-  and nothing is written. A hook that runs after the commit cannot refuse: its
-  throw is logged and the answer fails with `internal_error`, while the change
-  stands.
+  included, is frozen. A `before…` hook, or an `after…` hook inside the
+  sign-up transaction, refuses by throwing and nothing is written. Any other
+  `after…` hook comes after the write and cannot undo it: its throw is logged
+  and the answer fails with `internal_error`
+  ([usage](usage.md#plugins) lists which).
 - A plugin's `revokeSession` can end any account's session. Each call names its
   actor and is logged, and it is announced to `beforeSessionRevoke` unless it
   runs inside a revocation hook or names a session that is not a library row.

@@ -867,4 +867,4 @@ that states the rule.
 - **E-3945** — A plugin route outside `<id>.` and `/x/<id>/` refuses the start with `plugin_route_outside_its_namespace`, and a name segment a promise or every object reads with `route_name_segment_reserved`.
 - **E-3946** — An anchor floor that throws while it is read is the `anchor_unavailable` alarm.
 - **E-3947** — A plugin's `revokeSession` may end any account's session; every call names its actor and is logged, and it is announced unless it runs inside a revocation hook (E-641) or names a session that is not a library row.
-- **E-3948** — A hook that runs before the commit refuses by throwing and nothing is written; a hook that runs after the commit cannot refuse, so its throw is logged and the answer fails with `internal_error` while the change stands.
+- **E-3948** — A `before…` hook, and `afterUserCreate` or a sign-up's `afterSessionCreate` inside the sign-up transaction, refuse by throwing and nothing is written; every other `after…` hook comes after the write, so its throw is logged and the answer fails with `internal_error` while the write stands.
