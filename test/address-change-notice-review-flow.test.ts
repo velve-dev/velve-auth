@@ -36,6 +36,7 @@ let failTheNotice: Error | null = null;
 let failTheHook: Error | null = null;
 let refuseRevocation = false;
 let mutateTheEvent = false;
+let rewrite: { readonly refusal: unknown; readonly userIdAfter: string } | null = null;
 
 async function send(message: EmailMessage): Promise<void> {
 	if (message.kind === "email_change_notice" && failTheNotice !== null) {
@@ -51,7 +52,12 @@ const listener: VelvePlugin = {
 		afterEmailChange: async (event) => {
 			heard.push({ ...event });
 			if (mutateTheEvent) {
-				(event as { userId: string }).userId = "00000000-0000-4000-8000-000000000000";
+				try {
+					(event as { userId: string }).userId = "00000000-0000-4000-8000-000000000000";
+				} catch (refusal) {
+					rewrite = { refusal, userIdAfter: event.userId };
+					throw refusal;
+				}
 			}
 			if (failTheHook !== null) {
 				throw failTheHook;
@@ -111,6 +117,7 @@ beforeEach(() => {
 	failTheHook = null;
 	refuseRevocation = false;
 	mutateTheEvent = false;
+	rewrite = null;
 });
 
 function sessionCookieOf(answer: Response): Record<string, string> {
@@ -291,16 +298,29 @@ describe("the notice and the hook carry nothing and change nothing (S-LINK-8)", 
 		expect(flat).not.toContain(cookie.slice(cookie.indexOf("=") + 1));
 	});
 
-	it("a hook that rewrites its event changes neither the answer nor the account", async () => {
+	/**
+	 * A hook gets a frozen copy of its event, so the write throws inside the hook. A throwing
+	 * afterEmailChange is a failed answer like any other throwing hook, and the change it was told
+	 * about has already committed: the account and the notice are the core's alone.
+	 */
+	it("a hook cannot rewrite its event, and the committed change and its notice stand", async () => {
 		const { userId, session } = await signUp("mutate@example.com");
 		const token = await requestChange(session, "mutate-new@example.com");
 		mutateTheEvent = true;
+		const before = log.lines.length;
 
 		const answer = await redeemOn(mounted.handler, token);
 
-		expect(answer.status).toBe(200);
-		const body = (await answer.json()) as { user: { id: string; email: string } };
-		expect(body.user).toMatchObject({ id: userId, email: "mutate-new@example.com" });
+		expect(rewrite?.refusal).toBeInstanceOf(TypeError);
+		expect(rewrite?.userIdAfter).toBe(userId);
+		expect(answer.status).toBe(500);
+		expect(await normalisedAnswer(answer)).toContain("internal_error");
+		expect(await addressOf(userId)).toBe("mutate-new@example.com");
+		expect(notices()).toStrictEqual([
+			{ kind: "email_change_notice", to: "mutate@example.com", userId },
+		]);
+		expect(heard).toStrictEqual([{ userId }]);
+		expect(JSON.stringify(log.lines.slice(before))).toContain("read only");
 	});
 });
 

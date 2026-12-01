@@ -263,19 +263,34 @@ needs a fresh session.
 
 A plugin (`VelvePlugin`) has an `id` and can add:
 
-- `routes` named `<id>.…` under `/x/<id>/`. They always run the origin check
-  and cannot replace a core route.
+- `routes` named `<id>.…` under `/x/<id>/`; any other name or path refuses the
+  start with `plugin_route_outside_its_namespace`, and a name segment every
+  object or a promise reads (`then`, `toString`, `constructor`, …) with
+  `route_name_segment_reserved`. They always run the origin check and cannot
+  replace a core route. The handler gets a
+  `PluginRequestContext`: `session`, `ipAddress`, `userAgent`, `plugin` and
+  `enforceAccountRateLimit`, but no token and no cookie writer.
 - `migrations` that create tables named `<id>_…`. `migrate()` applies them after
   the core migrations.
 - `hooks`: `beforeSignIn`, `afterSignIn`, `beforeUserCreate`,
-  `afterUserCreate`, `beforeSessionCreate`, `afterSessionCreate` and
-  `beforeSessionRevoke`. A hook refuses by throwing and never replaces a response.
+  `afterUserCreate`, `beforeSessionCreate`, `afterSessionCreate`,
+  `beforeSessionRevoke`, `afterEmailChange` and `afterPasskeyRecoveryStart`.
+  Every `before…` hook refuses by throwing, and nothing is written.
+  `afterUserCreate`, and `afterSessionCreate` during sign-up, run inside the
+  transaction that creates the account, so their throw undoes it as well.
+  Every other `after…` hook (`afterSignIn`, `afterSessionCreate` elsewhere,
+  `afterEmailChange`, `afterPasskeyRecoveryStart`) is told about a write that
+  stands: its throw is logged and the answer fails with `internal_error`, and
+  no cookie is set. A hook never replaces a response, and it gets a frozen copy
+  of its event; copy a field before changing it.
 - `errorCodes` named `<id>.…`, `rateLimitRules` for its routes, `dependsOn` and
   a `securityStateAnchor`.
 
-Hooks and routes get a frozen context: read-only repositories, `log`, and
-`ownTables.query(sql, params)`, limited to the plugin's own tables. That limit
-is a guardrail, not a sandbox. For a database boundary set either
+Hooks and routes get a frozen context: read-only repositories, `log`, a clock,
+and `ownTables.query(sql, params)`, limited to the plugin's own tables. It runs
+one statement: a `;` or `\` anywhere, an escape string (`E'…'`, `U&'…'`) and a
+dollar quote are refused, so pass such values as parameters. That limit is a
+guardrail, not a sandbox. For a database boundary set either
 `pluginDatabaseRole` (plugin SQL runs under `SET LOCAL ROLE`) or
 `pluginDatabase` (a driver that logs in as a role without rights on the core
 tables). Any name conflict is a start error.

@@ -125,8 +125,8 @@ describe("a plugin may take neither a namespace nor a name the core owns (3.11, 
 			routes: [routeNamed("session.mine", "/x/demo/session-mine")],
 		} as VelvePlugin;
 
-		expect(codeOfRefusal(takingIdentity)).toBe("plugin_route_conflict");
-		expect(codeOfRefusal(takingSession)).toBe("plugin_route_conflict");
+		expect(codeOfRefusal(takingIdentity)).toBe("plugin_route_outside_its_namespace");
+		expect(codeOfRefusal(takingSession)).toBe("plugin_route_outside_its_namespace");
 	});
 
 	it("starts for a plugin that takes neither", () => {

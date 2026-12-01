@@ -111,6 +111,32 @@ An attacker who also holds the root key can forge everything. Without a plugin
 anchor that keeps seal versions elsewhere, an account can be rolled back to an
 older state that was valid at the time.
 
+## Plugins
+
+A plugin is trusted code in your process. The statement check on its SQL
+catches mistakes; it is not a wall against a hostile plugin. A hard read
+boundary needs `pluginDatabase`, a login role of its own, and
+`pluginDatabaseRole` bounds what plugin SQL can write. Within that the library
+limits what a plugin reaches:
+
+- `ownTables.query` runs one statement on the plugin's own tables and refuses
+  what it cannot read as PostgreSQL does, and built-ins that run SQL text or
+  read a relation named in text.
+- A plugin route gets no session or pending token and cannot write a cookie,
+  and its answer never becomes one. Its name and path must lie in its own
+  namespace.
+- Every hook gets a frozen copy of its event, and a plugin's context, its clock
+  included, is frozen. A `before…` hook, or an `after…` hook inside the
+  sign-up transaction, refuses by throwing and nothing is written. Any other
+  `after…` hook comes after the write and cannot undo it: its throw is logged
+  and the answer fails with `internal_error`
+  ([usage](usage.md#plugins) lists which).
+- A plugin's `revokeSession` can end any account's session. Each call names its
+  actor and is logged, and it is announced to `beforeSessionRevoke` unless it
+  runs inside a revocation hook or names a session that is not a library row.
+- An anchor whose answer throws while it is read counts as unavailable and
+  raises `anchor_unavailable`.
+
 ## What the library does not do
 
 No deliberate account lockout, no minimum response time and no audit log.

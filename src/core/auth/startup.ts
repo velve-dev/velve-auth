@@ -26,6 +26,7 @@ type StartupErrorCode =
 	| "plugin_dependency_missing"
 	| "plugin_dependency_cycle"
 	| "plugin_route_conflict"
+	| "plugin_route_outside_its_namespace"
 	| "plugin_field_unknown"
 	| "plugin_anchor_incomplete"
 	| "plugin_route_reads_a_core_cookie"
@@ -69,21 +70,23 @@ const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> 
 		"a plugin declares a dependency on a plugin that is not configured, so nothing can order the two",
 	plugin_dependency_cycle: "the plugins depend on one another in a cycle, which has no order",
 	plugin_route_conflict:
-		"a plugin route collides with a core route or with another plugin's; 3.11 makes that a start error and not a warning",
+		"a plugin's id or one of its routes takes a core namespace, route name or path, which only the core may answer",
+	plugin_route_outside_its_namespace:
+		"a plugin route's name does not begin with its plugin's id and a dot, or its path does not lie below /x/<id>/; a plugin owns that namespace and no other, so the route would take a name or path of the core's or another plugin's (S-OWNER-11)",
 	plugin_field_unknown:
 		"a plugin carries a field the interface does not enumerate; the extension points are enumerated and the security middleware is not one of them (S-CSRF-6)",
 	plugin_anchor_incomplete:
 		"a plugin's securityStateAnchor is not an object carrying the functions recordSeal and minimumVersion, so it could not be asked for a floor and every check would be refused",
 	plugin_route_reads_a_core_cookie:
-		'a plugin route declares caller "pending", pendingCookie or oauthStateCookie; 3.6 names the four routes __Host-velve_pending authorises and the two that read it, and a plugin route is none of them',
+		'a plugin route declares caller "pending", pendingCookie or oauthStateCookie; those cookies authorise only the core routes that read them, and a plugin route is none of them',
 	plugin_route_exempts_the_origin_check:
 		'a plugin route declares an originCheck other than "checked"; S-CSRF-1 leaves the OAuth callback as the only route without it, and exempting one is how a plugin bypasses it (S-CSRF-6)',
 	plugin_route_without_address_rate_limit:
-		'a plugin route declares perIpAddress "none" or no usable address bucket; 3.11 puts the rate limit in front of every plugin route and S-DEFAULT-3 leaves no option that switches it off',
+		'a plugin route declares perIpAddress "none" or no usable address bucket; every plugin route is limited by address and S-DEFAULT-3 leaves no option that switches it off',
 	plugin_table_prefix_conflict:
 		"one plugin id is the table prefix of another, so a table would belong to both of them (S-DEFAULT-5)",
 	plugin_migration_table_not_prefixed:
-		"a plugin migration declares a table outside its own prefix; 3.11 gives a plugin the tables named <plugin-id>_ and no others",
+		"a plugin migration declares a table outside its own prefix; a plugin owns the tables named <plugin-id>_ and no others",
 	plugin_migration_table_not_an_identifier:
 		"a plugin migration declares a table name that is not a plain lowercase identifier of at most 63 bytes, so the name could not be read back as the one table it spells",
 	plugin_error_code_not_namespaced:
@@ -99,7 +102,7 @@ const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> 
 	route_namespace_conflict:
 		"two route names fold onto the same object path, so one server method would shadow the other",
 	route_name_segment_reserved:
-		"a route name has a segment every object already carries — __proto__, constructor or prototype — and the object path it folds into is not the library's to give away",
+		"a route name has a segment every object or a promise already reads, such as __proto__, constructor, then or toString, and the object path it folds into is not the library's to give away",
 	security_state_sealing_unknown:
 		'securityState.sealing must be "required" or "migrating"; any other value leaves unsaid whether an account must carry a seal',
 	limits_unusable:
