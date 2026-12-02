@@ -10,6 +10,7 @@ import {
 	sealChange,
 } from "../../security-state/runtime.js";
 import { componentsAfter, SealingRefusedError } from "../../security-state/sealing.js";
+import type { AdditionGuard } from "../addition.js";
 import { verifyUnderPendingAttemptLimit } from "../pending/attempt-limit.js";
 import type { PendingAuthenticationService } from "../pending/service.js";
 import type { PendingToken } from "../pending/token.js";
@@ -34,7 +35,10 @@ export interface RecoveryCodeServiceOptions {
 
 export interface RecoveryCodeService {
 	/** returns the plaintext codes exactly once, and only their HMAC is stored */
-	generate(input: { readonly actor: Actor }): Promise<{ readonly codes: readonly string[] }>;
+	generate(input: {
+		readonly actor: Actor;
+		readonly guard?: AdditionGuard;
+	}): Promise<{ readonly codes: readonly string[] }>;
 	/** returns the resolution and the seal the spent code left and does not consume the pending state */
 	verify(input: {
 		readonly pendingToken: PendingToken;
@@ -80,7 +84,7 @@ export function createRecoveryCodeService(
 
 	return {
 		//a new set must retire the old one in the same transaction or both would be valid
-		async generate({ actor }) {
+		async generate({ actor, guard }) {
 			const plaintext = createRecoveryCodeSet(options.shape ?? DEFAULT_RECOVERY_CODE_SHAPE);
 			const peppered = await Promise.all(
 				plaintext.map((code) => pepperRecoveryCode(options.keys, code)),
@@ -90,7 +94,8 @@ export function createRecoveryCodeService(
 				actor,
 				{
 					epoch: "keep",
-					write: (tx, read) => {
+					write: async (tx, read) => {
+						await guard?.(tx, read);
 						//an account that turned recovery off holds no recovery code (S-INTEG-11)
 						if (recoveryIsDisabledFor(read)) {
 							throw new VelveError("recovery_disabled");

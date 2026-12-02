@@ -4,6 +4,7 @@ import { qualifiedTableName } from "../db/identifier.js";
 import type { SecondFactor } from "../factor/pending/repository.js";
 import { ConcealedError } from "../http/error-map.js";
 import type { PluginRuntime } from "../plugin/registry.js";
+import { hooksOnTheTransaction } from "../plugin/registry.js";
 import { announceEachRevocation } from "../plugin/revocation.js";
 import type { SecurityStateRead } from "../security-state/read.js";
 import {
@@ -11,10 +12,16 @@ import {
 	sealChange,
 	secondFactorsOf,
 } from "../security-state/runtime.js";
-import { componentsAfter, type SealTarget, type SealWritten } from "../security-state/sealing.js";
+import {
+	componentsAfter,
+	type GenerationMoves,
+	type SealTarget,
+	type SealWritten,
+} from "../security-state/sealing.js";
 import { sessionRowsOn } from "../session/rows.js";
-import type { SessionService } from "../session/service.js";
+import type { IssuedSession, ObservedRequest, SessionService } from "../session/service.js";
 import type { SpentToken } from "../token/one-time-token.js";
+import { ONE_TIME_TOKEN_PURPOSES } from "../token/purpose.js";
 import { movesOfSpentToken, refuseATokenWrittenBack } from "./artefact.js";
 import { createPasswordProvenance } from "./credential.js";
 import type { ConfirmingSession } from "./environment.js";
@@ -34,6 +41,8 @@ interface ConfirmationOutcome extends ConfirmationWrite {
 	readonly secondFactors: readonly SecondFactor[];
 	/** the seal written in the caller's transaction, which the caller records once that commits */
 	readonly toRecord: SealWritten<unknown>;
+	/** the session that replaced the one a first confirmation was redeemed in, where one was asked for */
+	readonly replacing: IssuedSession | null;
 }
 
 interface AddressConfirmation {
@@ -49,18 +58,17 @@ interface AddressConfirmation {
 	readonly securityState: SecurityStateRuntime;
 	/** the token whose redemption confirms the address, which moves the account's token generation */
 	readonly spent: SpentToken;
+	/** the request a fresh session replaces the confirming session for, absent where the caller signs in itself */
+	readonly replacesTheConfirmingSession?: {
+		readonly presentedToken: string | null;
+		readonly observed: ObservedRequest;
+	};
 }
 
 /** what a confirmation writes with, for a path that proves the mailbox inside a sealed change of its own */
 type ConfirmationUnderTheLock = Pick<
 	AddressConfirmation,
-	| "transaction"
-	| "schema"
-	| "pluginRuntime"
-	| "sessions"
-	| "actor"
-	| "newEmail"
-	| "trustedProviders"
+	"transaction" | "schema" | "actor" | "newEmail" | "trustedProviders"
 >;
 
 function markFirstConfirmationStatement(schema: string): string {
@@ -124,26 +132,74 @@ export function changedByConfirmation(
 	};
 }
 
+/** the generations a link that proves the mailbox moves, which on a first confirmation are every link and pending sign-in */
+export function movesOfAMailboxProof(spent: SpentToken, read: SecurityStateRead): GenerationMoves {
+	//a link or a pending sign-in obtained before anybody proved the address dies with its first confirmation (S-LINK-4)
+	return read.emailVerified
+		? movesOfSpentToken(spent)
+		: { ...movesOfSpentToken(spent), retire: ONE_TIME_TOKEN_PURPOSES, retirePending: true };
+}
+
+//every session goes and a refusal rolls the redemption and the removed ways in back with it (E-2730)
+async function endEverySession(input: AddressConfirmation, tx: Driver): Promise<void> {
+	const sessionRows = sessionRowsOn(input.sessions, tx);
+	if (input.pluginRuntime.listensTo("beforeSessionRevoke")) {
+		await announceEachRevocation(
+			input.pluginRuntime,
+			{
+				userId: input.actor,
+				sessionIds: await sessionRows.listEverySessionIdOwnedBy({ actor: input.actor }),
+				reason: "email_verified",
+			},
+			tx,
+		);
+	}
+	await sessionRows.deleteEverySessionOwnedBy({ actor: input.actor });
+}
+
 //the deletion is unconditional as a guard would spare a pre-registered account (S-LINK-4)
 export async function confirmAddress(input: AddressConfirmation): Promise<ConfirmationOutcome> {
 	const sessionId = sessionIdOnTheAccount(input.confirmingSession, input.actor);
+	const factors = input.confirmingSession?.factors ?? [];
+	const replacement = sessionId === null ? undefined : input.replacesTheConfirmingSession;
+	const outcome: { replacing: IssuedSession | null } = { replacing: null };
 	//the first confirmation revokes every session and so draws a new epoch (S-INTEG-3)
 	const sealed = await sealChange(
 		input.securityState,
 		input.actor,
 		{
 			epoch: (read) => (read.emailVerified ? "keep" : "raise"),
-			moves: () => movesOfSpentToken(input.spent),
-			write: (tx, read) => {
+			moves: (read) => movesOfAMailboxProof(input.spent, read),
+			write: async (tx, read) => {
 				refuseATokenWrittenBack(input.securityState, input.actor, input.spent, read);
-				return confirmUnderTheLock(
-					{ ...input, transaction: tx },
-					sessionId,
-					input.newEmail ?? read.email,
-				);
+				//a refused session refuses the confirmation before anything is written (E-2796)
+				if (!read.emailVerified && replacement !== undefined) {
+					await hooksOnTheTransaction(input.pluginRuntime.hooks, tx).beforeSessionCreate({
+						userId: input.actor,
+						factors,
+					});
+				}
+				const written = await confirmUnderTheLock({ ...input, transaction: tx }, sessionId);
+				if (written.wasTheFirstConfirmation) {
+					await endEverySession(input, tx);
+				}
+				return written;
 			},
 			after: (read, written) =>
 				componentsAfter(read, changedByConfirmation(read, input.newEmail ?? read.email, written)),
+			afterSeal: async (tx, next, written) => {
+				if (!written.wasTheFirstConfirmation || replacement === undefined) {
+					return;
+				}
+				outcome.replacing = await input.sessions.boundTo(tx).issueReplacingPresented({
+					completes: "address_confirmation",
+					authorisedBy: next,
+					presentedToken: replacement.presentedToken,
+					userId: input.actor,
+					factors,
+					observed: replacement.observed,
+				});
+			},
 		},
 		{
 			driver: input.transaction,
@@ -157,15 +213,18 @@ export async function confirmAddress(input: AddressConfirmation): Promise<Confir
 		//the first confirmation leaves no second factor standing (S-LINK-4)
 		secondFactors: sealed.written.wasTheFirstConfirmation ? [] : secondFactorsOf(sealed.read),
 		toRecord: sealed,
+		replacing: outcome.replacing,
 	};
 }
 
-//an identity proves the address only where a trusted provider verified that same address (E-3949)
+//an identity proves the address only where a trusted provider verified the address it now confirms (E-3949)
 function deleteUnprovenIdentitiesStatement(schema: string): string {
 	return `DELETE FROM ${qualifiedTableName(schema, "identity")}
 WHERE user_id = $1
   AND NOT coalesce(provider IN (SELECT jsonb_array_elements_text($2::jsonb))
-                   AND provider_email_verified AND lower(provider_email) = $3, false)
+                   AND provider_email_verified
+                   AND lower(provider_email) = (SELECT owner.email FROM ${qualifiedTableName(schema, "user")} owner
+                                                WHERE owner.id = $1), false)
 RETURNING id::text AS id`;
 }
 
@@ -182,14 +241,13 @@ function deleteEveryFactorStatements(schema: string): readonly string[] {
 
 async function deleteEveryOtherWayInNobodyProved(
 	input: ConfirmationUnderTheLock,
-	address: string | null,
 ): Promise<readonly string[]> {
 	for (const statement of deleteEveryFactorStatements(input.schema)) {
 		await input.transaction.query(statement, [input.actor]);
 	}
 	const removed = await input.transaction.query<{ id: string }>(
 		deleteUnprovenIdentitiesStatement(input.schema),
-		[input.actor, JSON.stringify(input.trustedProviders), address],
+		[input.actor, JSON.stringify(input.trustedProviders)],
 	);
 	return removed.map((row) => row.id);
 }
@@ -198,7 +256,6 @@ async function deleteEveryOtherWayInNobodyProved(
 export async function confirmUnderTheLock(
 	input: ConfirmationUnderTheLock,
 	sessionId: string | null,
-	address: string | null,
 ): Promise<ConfirmationWrite> {
 	const marked = await input.transaction.query(markFirstConfirmationStatement(input.schema), [
 		input.actor,
@@ -222,22 +279,15 @@ export async function confirmUnderTheLock(
 		driver: input.transaction,
 		schema: input.schema,
 	}).deleteUnlessSetInSession({ actor: input.actor, sessionId });
-	const removedIdentityIds = await deleteEveryOtherWayInNobodyProved(input, address);
-
-	const sessionRows = sessionRowsOn(input.sessions, input.transaction);
-	//a refusal must roll the redemption and the deleted ways in back with it (E-2730)
-	if (input.pluginRuntime.listensTo("beforeSessionRevoke")) {
-		await announceEachRevocation(
-			input.pluginRuntime,
-			{
-				userId: input.actor,
-				sessionIds: await sessionRows.listEverySessionIdOwnedBy({ actor: input.actor }),
-				reason: "email_verified",
-			},
-			input.transaction,
-		);
-	}
-	await sessionRows.deleteEverySessionOwnedBy({ actor: input.actor });
-
+	const removedIdentityIds = await deleteEveryOtherWayInNobodyProved(input);
 	return { wasTheFirstConfirmation, passwordCredentialDeleted, removedIdentityIds };
+}
+
+/** marks the address confirmed where a path that proved the mailbox already removed every other way in */
+export async function markTheAddressConfirmed(
+	transaction: Driver,
+	schema: string,
+	actor: Actor,
+): Promise<void> {
+	await transaction.query(markFirstConfirmationStatement(schema), [actor]);
 }

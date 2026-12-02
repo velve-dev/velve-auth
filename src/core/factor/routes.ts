@@ -2,10 +2,11 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import type { SignInResult } from "../auth/results.js";
 import {
 	accountRateLimitKeyOf,
+	additionGuardOf,
 	addressAndAccount,
 	addressOnly,
 	type RouteServices,
-	refuseUntilTheAddressIsConfirmed,
+	refuseAStartBeforeTheAddressIsConfirmed,
 } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import { completeResetBySecondFactor } from "../flows/reset.js";
@@ -273,8 +274,11 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		//an unconfirmed row guards nothing so an abandoned enrolment is harmless
 		handler: async (_input, context): Promise<TotpEnrollment> => {
 			const actor = actorOf(services, context.session);
-			await refuseUntilTheAddressIsConfirmed(services, actor);
-			return totp.enroll.start({ actor, accountName: await accountNameOf(services, actor) });
+			return totp.enroll.start({
+				actor,
+				accountName: await accountNameOf(services, actor),
+				guard: additionGuardOf(services, context.session),
+			});
 		},
 	});
 
@@ -295,9 +299,12 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		rateLimit: addressAndAccount(services),
 		handler: async (input, context): Promise<void> => {
 			const actor = actorOf(services, context.session);
-			await refuseUntilTheAddressIsConfirmed(services, actor);
 			await spendAccountToken(services, context, actor);
-			await totp.enroll.finish({ actor, code: input.code });
+			await totp.enroll.finish({
+				actor,
+				code: input.code,
+				guard: additionGuardOf(services, context.session),
+			});
 		},
 	});
 
@@ -360,11 +367,11 @@ function recoveryRoutes(services: RouteServices, recovery: RecoveryCodeService) 
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//the plaintext codes must leave the process here and never again
-		handler: async (_input, context): Promise<{ codes: readonly string[] }> => {
-			const actor = actorOf(services, context.session);
-			await refuseUntilTheAddressIsConfirmed(services, actor);
-			return recovery.generate({ actor });
-		},
+		handler: async (_input, context): Promise<{ codes: readonly string[] }> =>
+			recovery.generate({
+				actor: actorOf(services, context.session),
+				guard: additionGuardOf(services, context.session),
+			}),
 	});
 
 	const verify = defineRoute({
@@ -424,7 +431,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		rateLimit: addressOnly(services),
 		handler: async (_input, context): Promise<WebAuthnRegistrationChallenge> => {
 			const actor = actorOf(services, context.session);
-			await refuseUntilTheAddressIsConfirmed(services, actor);
+			await refuseAStartBeforeTheAddressIsConfirmed(services, actor);
 			return webauthn.register.start({ actor, userName: await accountNameOf(services, actor) });
 		},
 	});
@@ -446,16 +453,14 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//a label is required so several credentials stay distinguishable
-		handler: async (input, context): Promise<{ credential: WebAuthnCredential }> => {
-			const actor = actorOf(services, context.session);
-			await refuseUntilTheAddressIsConfirmed(services, actor);
-			return webauthn.register.finish({
-				actor,
+		handler: async (input, context): Promise<{ credential: WebAuthnCredential }> =>
+			webauthn.register.finish({
+				actor: actorOf(services, context.session),
 				challengeToken: input.challengeToken,
 				response: input.response as unknown as RegistrationResponseJSON,
 				label: input.label,
-			});
-		},
+				guard: additionGuardOf(services, context.session),
+			}),
 	});
 
 	const authenticateStart = defineRoute({

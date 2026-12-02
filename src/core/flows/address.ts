@@ -3,15 +3,14 @@ import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
 import { normaliseEmail } from "../identity/normalise.js";
-import { createSessionUnderHooks } from "../plugin/sign-in.js";
+import { tellAfterSessionCreate } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
-import type { SealTarget } from "../security-state/sealing.js";
+import type { IssuedSession } from "../session/service.js";
 import { ONE_TIME_TOKEN_PURPOSES } from "../token/purpose.js";
 import { mintArtefact, redeemOrRefuse, sendOrUndo } from "./artefact.js";
 import { confirmAddress } from "./confirmation.js";
 import {
 	accountOrDisabledOfRedemption,
-	type ConfirmingSession,
 	DisabledRedemption,
 	type FlowEnvironment,
 	mailerOf,
@@ -95,6 +94,10 @@ export async function redeemVerification(
 			trustedProviders: trustedProvidersOf(environment),
 			securityState: environment.services.securityState,
 			spent: redeemed.spent,
+			replacesTheConfirmingSession: {
+				presentedToken: context.sessionToken,
+				observed: observedIn(context),
+			},
 		});
 		return { userId: account.user.id, confirmed };
 	});
@@ -104,45 +107,23 @@ export async function redeemVerification(
 	}
 	const { userId, confirmed } = redemption;
 	recordSealLater(environment.services.securityState, confirmed.toRecord, "token_redemption");
-	const replaced = await replaceTheConfirmingSession(environment, context, {
-		userId,
-		confirmed,
-		confirmingSession,
-	});
+	const replaced = await answerWithTheReplacingSession(environment, context, confirmed.replacing);
 
 	return { user: await readUserOrRefuse(environment, driver, userId), ...replaced };
 }
 
-//a first confirmation revoked the session it was redeemed in and its holder gets a fresh one (E-3950)
-async function replaceTheConfirmingSession(
+//a first confirmation replaced the session it was redeemed in, and the hooks hear of it once it committed (E-3950)
+async function answerWithTheReplacingSession(
 	environment: FlowEnvironment,
 	context: RequestContext,
-	input: {
-		readonly userId: string;
-		readonly confirmed: { readonly wasTheFirstConfirmation: boolean; readonly sealed: SealTarget };
-		readonly confirmingSession: ConfirmingSession | null;
-	},
+	replacing: IssuedSession | null,
 ): Promise<Pick<ChangedUser, "sessionToken" | "session">> {
-	const { confirmed, confirmingSession, userId } = input;
-	if (!confirmed.wasTheFirstConfirmation || confirmingSession?.userId !== userId) {
+	if (replacing === null) {
 		return {};
 	}
-	const { factors } = confirmingSession;
-	const issued = await createSessionUnderHooks(
-		environment.services.pluginRuntime.hooks,
-		{ userId, factors },
-		() =>
-			environment.services.sessions.issueReplacingPresented({
-				completes: "address_confirmation",
-				authorisedBy: confirmed.sealed,
-				presentedToken: context.sessionToken,
-				userId,
-				factors,
-				observed: observedIn(context),
-			}),
-	);
-	context.cookies.setSession(issued.token);
-	return { sessionToken: issued.token, session: issued.session };
+	await tellAfterSessionCreate(environment.services.pluginRuntime.hooks, replacing.session);
+	context.cookies.setSession(replacing.token);
+	return { sessionToken: replacing.token, session: replacing.session };
 }
 
 //a taken target address must only be detected when the token is redeemed (E-606)
@@ -217,6 +198,10 @@ export async function redeemChange(
 			trustedProviders: trustedProvidersOf(environment),
 			securityState: environment.services.securityState,
 			spent: redeemed.spent,
+			replacesTheConfirmingSession: {
+				presentedToken: context.sessionToken,
+				observed: observedIn(context),
+			},
 		});
 		const change: CommittedChange = {
 			userId: account.user.id,
@@ -233,11 +218,7 @@ export async function redeemChange(
 	const { change, confirmed } = redemption;
 	recordSealLater(environment.services.securityState, confirmed.toRecord, "token_redemption");
 	await tellOfTheCommittedChange(environment, change);
-	const replaced = await replaceTheConfirmingSession(environment, context, {
-		userId: change.userId,
-		confirmed,
-		confirmingSession,
-	});
+	const replaced = await answerWithTheReplacingSession(environment, context, confirmed.replacing);
 
 	return { user: await readUserOrRefuse(environment, driver, change.userId), ...replaced };
 }

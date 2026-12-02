@@ -1,4 +1,5 @@
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
+import type { AdditionGuard } from "../factor/addition.js";
 import type { SecondFactorCompletion } from "../factor/pending/complete.js";
 import { type PendingAuthenticationService, toPendingToken } from "../factor/pending/index.js";
 import type { PendingAuthentication, Session } from "../http/caller.js";
@@ -20,6 +21,7 @@ import type { PluginRuntime } from "../plugin/registry.js";
 import { announceEachRevocation } from "../plugin/revocation.js";
 import { sealedComponentsOf } from "../security-state/read.js";
 import { type SecurityStateRuntime, sealChange } from "../security-state/runtime.js";
+import { sessionRowsOn } from "../session/rows.js";
 import type { SessionResolution, SessionService } from "../session/service.js";
 import type { TokenBindingRefusalReport } from "../token/binding.js";
 import type { OneTimeTokens } from "../token/one-time-token.js";
@@ -110,19 +112,37 @@ export async function accountRateLimitKeyOf(
 	return comparisonFormOf(user?.email ?? user?.username ?? userId);
 }
 
-//an address once confirmed is never unconfirmed again, so the account row read outside the lock decides (E-3951)
-export async function refuseUntilTheAddressIsConfirmed(
+function refuseUnlessTheAddressIsConfirmed(services: RouteServices, confirmed: boolean): void {
+	//whatever an account adds before anyone proved its address would outlive the owner's confirmation (S-LINK-10)
+	if (services.identity.mode !== "username" && !confirmed) {
+		throw new VelveError("address_not_confirmed");
+	}
+}
+
+//a start writes no way in, so it refuses early from the account row and its write checks again (E-3951)
+export async function refuseAStartBeforeTheAddressIsConfirmed(
 	services: RouteServices,
 	actor: Actor,
 ): Promise<void> {
-	if (services.identity.mode === "username") {
-		return;
-	}
 	const user = await services.users.findUserById(actor);
-	//whatever an account adds before anyone proved its address would outlive the owner's confirmation (S-LINK-10)
-	if (user !== null && user.emailVerifiedAt === null) {
-		throw new VelveError("address_not_confirmed");
+	if (user !== null) {
+		refuseUnlessTheAddressIsConfirmed(services, user.emailVerifiedAt !== null);
 	}
+}
+
+//an addition is decided under the account lock, after a first confirmation that ended its session (E-3951)
+export function additionGuardOf(services: RouteServices, session: Session | null): AdditionGuard {
+	const resolved = requireSession(services, session);
+	return async (transaction, read) => {
+		refuseUnlessTheAddressIsConfirmed(services, read.emailVerified);
+		const standing = await sessionRowsOn(services.sessions, transaction).listEverySessionIdOwnedBy({
+			actor: actorOfResolvedSession(resolved),
+		});
+		//a call whose session a concurrent revocation ended is refused as that first (E-2701)
+		if (!standing.includes(resolved.session.id)) {
+			throw new ConcealedError("session_not_found");
+		}
+	};
 }
 
 const UNLIMITED: RateLimitRule = { perIpAddress: "none", perAccount: "none" };

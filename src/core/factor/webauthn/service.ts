@@ -34,6 +34,7 @@ import {
 } from "../../security-state/runtime.js";
 import { componentsAfter } from "../../security-state/sealing.js";
 import type { TokenBindingRefusalReport } from "../../token/binding.js";
+import type { AdditionGuard } from "../addition.js";
 import type { PendingResolution } from "../pending/index.js";
 import { attestationObjectToVerify, attestedAaguidOf } from "./attestation.js";
 import {
@@ -117,6 +118,7 @@ export interface WebAuthnService {
 			challengeToken: string;
 			response: RegistrationResponseJSON;
 			label: string;
+			guard?: AdditionGuard;
 		}): Promise<{ credential: WebAuthnCredential }>;
 	};
 	/** the second factor after a password, acting on the intermediate state and not a session */
@@ -550,7 +552,7 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 				return { publicKeyOptions, challengeToken };
 			},
 
-			async finish({ actor, challengeToken, response, label }) {
+			async finish({ actor, challengeToken, response, label, guard }) {
 				await consumeChallengeOrReject({ challengeToken, purpose: "register", userId: actor });
 				const registered = await verifiedRegistration({
 					challengeToken,
@@ -560,7 +562,8 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 				//a registration counts the passkeys of the read under the lock and reseals with the new one (S-INTEG-10)
 				const sealed = await sealChange(options.securityState, actor, {
 					epoch: "keep",
-					write: (tx, read) => {
+					write: async (tx, read) => {
+						await guard?.(tx, read);
 						assertBelowCredentialLimit(read, "passkey", options.securityState.limits);
 						refuseAnAuthenticatorOutsideTheList(read, registered);
 						return createWebAuthnCredentialRepository({ driver: tx, schema })

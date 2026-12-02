@@ -190,7 +190,11 @@ export async function mountAuth(
 	};
 }
 
-/** confirms the address by SQL and seals the account again, as an account adds no way in before (S-LINK-10) */
+/**
+ * Setup only: sets the address confirmed by SQL and reseals, so a test can add a way in (S-LINK-10).
+ * It is not the library's first confirmation: it moves no epoch, ends no session, retires no link
+ * and removes nothing.
+ */
 export async function confirmAddressOf(
 	mount: Pick<MountedAuth<IdentityMode>, "connection" | "schema" | "reseal">,
 	email: string,
@@ -205,7 +209,7 @@ export async function confirmAddressOf(
 	await mount.reseal(row.id);
 }
 
-/** the same confirmation for a test that builds its own instance and holds the keys it sealed under */
+/** the same setup step for a test that builds its own instance and holds the keys it sealed under */
 export function confirmAddressUnder(
 	migrated: { readonly connection: TestConnection; readonly schema: string },
 	keys: KeyProvider,

@@ -52,7 +52,6 @@ import type { SessionIssuePath } from "../session/service.js";
 import { randomUuid } from "../token/random.js";
 import {
 	mintArtefact,
-	movesOfSpentToken,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
 	refuseATokenWrittenBack,
@@ -60,7 +59,11 @@ import {
 	sendOrUndo,
 	subjectOfAddress,
 } from "./artefact.js";
-import { changedByConfirmation, confirmUnderTheLock } from "./confirmation.js";
+import {
+	changedByConfirmation,
+	confirmUnderTheLock,
+	movesOfAMailboxProof,
+} from "./confirmation.js";
 import { type DerivedPassword, derivePassword, writePassword } from "./credential.js";
 import {
 	type FlowEnvironment,
@@ -187,8 +190,8 @@ async function replacePassword(
 		readonly refusal: ConcealedReason;
 		readonly occasion: "token_redemption" | "change" | "factor_check";
 		readonly claim: (tx: Driver, read: SecurityStateRead) => Promise<ClaimedUnderLock>;
-		/** the generation the spent artefact moves, where the replacement redeems a link */
-		readonly moves?: GenerationMoves;
+		/** the generations the spent artefact moves, decided on the read, where the replacement redeems a link */
+		readonly moves?: (read: SecurityStateRead) => GenerationMoves;
 		/** the second factors that hold the replacement back, read under the lock, where the path asks for one */
 		readonly heldBackBy?: (read: SecurityStateRead) => readonly SecondFactor[];
 		/** set where the replacement redeems a mailed link, which proves the mailbox as a confirmation does */
@@ -208,7 +211,7 @@ async function replacePassword(
 		{
 			//a reset held back for a second factor revokes nothing and keeps the epoch (S-FIX-7)
 			epoch: (read) => (heldBackBy(read).length > 0 ? "keep" : "raise"),
-			moves: () => input.moves ?? {},
+			moves: (read) => input.moves?.(read) ?? {},
 			write: async (tx, read) => {
 				const claimed = await input.claim(tx, read);
 				const heldBackFor = heldBackBy(read);
@@ -236,19 +239,16 @@ async function replacePassword(
 				const revoked = await sessionRows.deleteEverySessionOwnedBy({ actor: claimed.actor });
 				//a link into an account whose address nobody confirmed is its first confirmation (S-LINK-4)
 				const confirmed =
-					input.provesTheMailbox === true && !read.emailVerified
+					input.provesTheMailbox === true
 						? await confirmUnderTheLock(
 								{
 									transaction: tx,
 									schema,
-									pluginRuntime,
-									sessions,
 									actor: claimed.actor,
 									newEmail: null,
 									trustedProviders: trustedProvidersOf(environment),
 								},
 								null,
-								read.email,
 							)
 						: null;
 				//the storing session must be written with the password in one statement (E-626)
@@ -352,7 +352,7 @@ export async function redeemReset(
 			derived,
 			refusal: "broken_state_on_token_redemption",
 			occasion: "token_redemption",
-			moves: movesOfSpentToken(redeemed.spent),
+			moves: (read) => movesOfAMailboxProof(redeemed.spent, read),
 			//recovery codes count as a second factor here as they do at sign-in (E-3633)
 			heldBackBy: secondFactorsOfAConfirmedAccount,
 			provesTheMailbox: true,

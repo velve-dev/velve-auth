@@ -156,7 +156,17 @@ async function everyAdditionAnswers(mount: MountedAuth, cookie: string): Promise
 	return Promise.all(additions.map(async (answer) => [answer.status, await codeOf(answer)]));
 }
 
-const REFUSED_AS_UNCONFIRMED = Array.from({ length: 6 }, () => [409, "address_not_confirmed"]);
+const UNCONFIRMED = [409, "address_not_confirmed"];
+
+//the passkey finish spends its challenge first, and no start an unconfirmed account made issued one
+const REFUSED_AS_UNCONFIRMED = [
+	UNCONFIRMED,
+	UNCONFIRMED,
+	UNCONFIRMED,
+	UNCONFIRMED,
+	[400, "webauthn_challenge_invalid"],
+	UNCONFIRMED,
+];
 
 describe("an account whose address nobody has confirmed", () => {
 	it("refuses a TOTP secret, recovery codes, a passkey and a linked identity", async () => {

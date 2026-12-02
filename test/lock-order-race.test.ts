@@ -170,7 +170,8 @@ describe("no interleaving of two account writes deadlocks (CONTRIBUTING.md)", ()
 		);
 
 		expect(deadlocksReportedTo([held, watched])).toBe(0);
-		expect(statuses(outcomes)).toEqual([200, 200]);
+		//the first confirmation retires the reset link mailed before it (S-LINK-4)
+		expect(statuses(outcomes)).toEqual([200, 400]);
 	}, 60_000);
 
 	it("regenerates recovery codes while one of them is redeemed on the same account", async () => {

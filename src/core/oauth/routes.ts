@@ -1,5 +1,5 @@
 import type { Identity, OAuthRedirect } from "../auth/results.js";
-import { type RouteServices, refuseUntilTheAddressIsConfirmed } from "../auth/routes.js";
+import { type RouteServices, refuseAStartBeforeTheAddressIsConfirmed } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import type { Session } from "../http/caller.js";
@@ -184,7 +184,7 @@ export function oauthRoutes(services: RouteServices) {
 		rateLimit: addressOnly(services),
 		handler: async (input, context): Promise<OAuthRedirect> => {
 			const linkTo = linkStartOf(services, context.session);
-			await refuseUntilTheAddressIsConfirmed(services, linkTo.actor);
+			await refuseAStartBeforeTheAddressIsConfirmed(services, linkTo.actor);
 			return answerWithStatePointer(
 				context,
 				await oauth.beginFlow({

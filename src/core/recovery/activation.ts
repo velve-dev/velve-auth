@@ -11,6 +11,7 @@ import {
 	type RegisteredWebAuthnCredential,
 } from "../factor/webauthn/service.js";
 import { sendOrUndo } from "../flows/artefact.js";
+import { markTheAddressConfirmed } from "../flows/confirmation.js";
 import { type FlowEnvironment, mailerOf } from "../flows/environment.js";
 import { ConcealedError } from "../http/error-map.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
@@ -61,6 +62,7 @@ function isTheSealedPasskey(read: SecurityStateRead, moved: MovedPasskey): boole
 /** the components an account holds once a recovery replaced every way in with its one passkey */
 export function componentsWithOnly(read: SecurityStateRead, passkey: MovedPasskey) {
 	return componentsAfter(read, {
+		emailVerified: true,
 		password: null,
 		passwordResetRequired: false,
 		totp: null,
@@ -93,6 +95,8 @@ export async function replaceEveryWayIn(
 	}
 	await sessionRows.deleteEverySessionOwnedBy({ actor });
 	await createPasskeyRecoveryRepository({ driver: tx, schema }).removeEverySignInMethod({ actor });
+	//the mailed link proved the mailbox, so a later confirmation finds nothing to take back (S-LINK-4)
+	await markTheAddressConfirmed(tx, schema, actor);
 	return newPasskey();
 }
 
