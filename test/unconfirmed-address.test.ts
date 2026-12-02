@@ -310,6 +310,74 @@ describe("the first confirmation of an address", () => {
 	});
 });
 
+async function ownerResetsThePassword(mount: MountedAuth, password: string): Promise<Response> {
+	await post(mount, "/password/request-reset", { email: OWNER });
+	return post(mount, "/password/redeem-reset", {
+		token: lastTokenOf(mount, "password_reset"),
+		newPassword: password,
+	});
+}
+
+async function emailVerified(mount: MountedAuth): Promise<boolean> {
+	const [row] = await mount.connection.query<{ verified: boolean }>(
+		`SELECT email_verified_at IS NOT NULL AS verified FROM ${mount.schema}.user WHERE email = $1`,
+		[OWNER],
+	);
+	return row?.verified ?? false;
+}
+
+describe("a mailed password reset on an account whose address nobody has confirmed", () => {
+	it("confirms the address and removes an identity an untrusted provider attached", async () => {
+		const { mount } = await mountWith("resetidentity", {
+			trusted: false,
+			claims: { email: OWNER, email_verified: false },
+		});
+		const creatorsCookie = requireSessionCookie(await signInThroughTheProvider(mount));
+		const userId = await userIdOf(mount);
+
+		const reset = await ownerResetsThePassword(mount, "the owner's own new password");
+		const returning = await signInThroughTheProvider(mount);
+		const owner = await post(mount, "/sign-in/password", {
+			email: OWNER,
+			password: "the owner's own new password",
+		});
+
+		expect(((await reset.json()) as { status: string }).status).toBe("password_reset");
+		expect(await emailVerified(mount)).toBe(true);
+		expect(await countOf(mount, "identity", userId)).toBe(0);
+		expect(sessionCookieOf(returning)).toBeNull();
+		expect(await readsAnAccount(mount, creatorsCookie)).toBe(false);
+		expect(await readsAnAccount(mount, requireSessionCookie(owner))).toBe(true);
+	});
+
+	it("asks for no second factor set before and removes every factor with it", async () => {
+		const { mount } = await mountWith("resetfactors", {
+			trusted: false,
+			claims: { email: "elsewhere@example.com" },
+		});
+		await post(mount, "/sign-up", { email: OWNER, password: PASSWORD });
+		const userId = await userIdOf(mount);
+		await insertPasskey(mount.connection, mount.schema, userId);
+		await insertRecoveryCode(mount.connection, mount.schema, userId);
+		await mount.connection.query(
+			`INSERT INTO ${mount.schema}.totp_credential (user_id, secret_enc, key_version, confirmed_at)
+			 VALUES ($1, $2, 1, now())`,
+			[userId, Buffer.alloc(48, 1)],
+		);
+		await mount.reseal(userId);
+
+		const reset = await ownerResetsThePassword(mount, "the owner's own new password");
+
+		expect(((await reset.json()) as { status: string }).status).toBe("password_reset");
+		expect(await emailVerified(mount)).toBe(true);
+		for (const table of ["webauthn_credential", "totp_credential", "recovery_code"]) {
+			expect(await countOf(mount, table, userId)).toBe(0);
+		}
+		expect(await countOf(mount, "password_credential", userId)).toBe(1);
+		expect(await countOf(mount, "session", userId)).toBe(1);
+	});
+});
+
 describe("a confirmed account with a second factor", () => {
 	it("keeps its password and sessions while a magic link waits for the second factor", async () => {
 		const { mount } = await mountWith("confirmedmailbox", {
