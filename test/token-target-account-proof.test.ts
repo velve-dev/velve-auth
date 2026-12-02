@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { withoutComments } from "../tools/source-text.mjs";
-import { type MountedAuth, mountAuth, requestTo } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, requestTo } from "./auth-fixtures.js";
 import { widestVelveAuth } from "./client-fixtures.js";
 import { dropSchema, readUserOwnedTables } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
@@ -47,6 +47,7 @@ async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `target${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PROOF_PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const sessionToken = issuedCookieValue(answer, DEFAULT_COOKIE_NAMES.session);
 	const body = (await answer.json()) as { user?: { id: string } };
 	if (answer.status !== 200 || sessionToken === null || body.user === undefined) {

@@ -12,7 +12,7 @@ import { toVisibleFailure } from "../src/core/http/error-map.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createVelveAuth } from "../src/index.js";
 import { createTestClock } from "../src/testing/index.js";
-import { configFor } from "./auth-fixtures.js";
+import { ANY_ADDITION, configFor } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { resealDirectly, testSecurityState } from "./security-state-fixtures.js";
@@ -58,7 +58,10 @@ async function accountWithBothFactorsUnderVersionOne(): Promise<{
 }> {
 	const userId = await createUser(connection, schema);
 	const secretBytes = await enrolConfirmedCredential(connection, schema, bothVersions, userId);
-	const { codes } = await recoveryOn(bothVersions).generate({ actor: actorOfTestUser(userId) });
+	const { codes } = await recoveryOn(bothVersions).generate({
+		guard: ANY_ADDITION,
+		actor: actorOfTestUser(userId),
+	});
 	return { userId, secretBytes, codes };
 }
 

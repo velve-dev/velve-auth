@@ -8,7 +8,7 @@ import { createPasswordCredentialRepository } from "../src/core/password/credent
 import { MAXIMUM_STORED_MEMORY_KIB } from "../src/core/password/limits.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
-import { configFor, createLogSink, testKeyProvider } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, createLogSink, testKeyProvider } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import {
 	actorOfTestUser,
@@ -200,6 +200,7 @@ async function signedUp(): Promise<{ email: string; userId: string; session: str
 	accounts += 1;
 	const email = `changed${accounts}@example.com`;
 	const answer = await handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressUnder(migrated, keys, email);
 	expect(answer.status).toBe(200);
 	return { email, userId: await userIdOf(email), session: sessionIn(answer) ?? "" };
 }

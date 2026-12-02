@@ -11,7 +11,7 @@ import { toWebHandler } from "../src/core/http/web-handler.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { rebindTokenRowsUnderCurrentKey } from "../src/core/token/rebind.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
-import { configFor, createLogSink, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, createLogSink, TEST_ORIGIN } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
@@ -131,6 +131,7 @@ async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `reset-integrity-${accounts}@example.com`;
 	const answer = await handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressUnder(migrated, keys, email);
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session);
 	const body = (await answer.json()) as { user: { id: string } };
 	if (answer.status !== 200 || sessionToken === null) {

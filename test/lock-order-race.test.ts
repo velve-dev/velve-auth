@@ -6,7 +6,7 @@ import { lockAccountRowStatement } from "../src/core/db/lock.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth } from "../src/index.js";
-import { configFor, TEST_ORIGIN, testKeyProvider } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN, testKeyProvider } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema, readUserOwnedTables } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import {
@@ -170,12 +170,14 @@ describe("no interleaving of two account writes deadlocks (CONTRIBUTING.md)", ()
 		);
 
 		expect(deadlocksReportedTo([held, watched])).toBe(0);
-		expect(statuses(outcomes)).toEqual([200, 200]);
+		//the first confirmation retires the reset link mailed before it (S-LINK-4)
+		expect(statuses(outcomes)).toEqual([200, 400]);
 	}, 60_000);
 
 	it("regenerates recovery codes while one of them is redeemed on the same account", async () => {
 		const address = "cycle-b@example.com";
 		const cookie = await signUp(address);
+		await confirmAddressUnder({ connection: observer, schema }, keys, address);
 		const generated = await post(first, "/factor/recovery/generate", {}, cookie);
 		const { codes } = (await generated.json()) as { codes: readonly string[] };
 		expect(codes).toHaveLength(10);

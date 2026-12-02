@@ -3,7 +3,13 @@ import type { EmailMessage } from "../src/core/auth/config.js";
 import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, requestTo, TEST_ORIGIN } from "./auth-fixtures.js";
+import {
+	confirmAddressOf,
+	type MountedAuth,
+	mountAuth,
+	requestTo,
+	TEST_ORIGIN,
+} from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { codeCarrying, createStubProvider, oauthConfigFor } from "./oauth-provider.js";
@@ -85,10 +91,12 @@ function lastMessage(kind: EmailMessage["kind"]): EmailMessage & { token: string
 }
 
 async function signUp(email: string): Promise<string> {
-	return sessionOf(
+	const session = sessionOf(
 		"POST /sign-up",
 		await mounted.handler(postTo("/sign-up", { email, password: PASSWORD })),
 	);
+	await confirmAddressOf(mounted, email);
+	return session;
 }
 
 async function pendingAfterPassword(email: string): Promise<string> {

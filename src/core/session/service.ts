@@ -64,6 +64,7 @@ export type SessionIssuePath =
 	| "password_set"
 	| "password_change"
 	| "password_reset"
+	| "address_confirmation"
 	| "oauth_link";
 
 //a missed issue is reported with what it completes and answered as that path's ordinary failure (S-INTEG-5)
@@ -88,6 +89,7 @@ const MISSED_ISSUE_BY_PATH: Readonly<Record<SessionIssuePath, MissedIssue>> = {
 	password_set: { occasion: "change", reason: "session_issue_missed_on_password_set" },
 	password_change: { occasion: "change", reason: "session_issue_missed_on_password_change" },
 	password_reset: { occasion: "change", reason: "session_issue_missed_on_token_redemption" },
+	address_confirmation: { occasion: "change", reason: "session_issue_missed_on_token_redemption" },
 	oauth_link: { occasion: "change", reason: "session_issue_missed_on_oauth_flow" },
 };
 

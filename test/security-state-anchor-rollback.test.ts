@@ -4,7 +4,7 @@ import { encodeBase64Url } from "../src/core/keys/base64url.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createVelveAuth, type VelveAuth, type VelvePlugin } from "../src/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { drawTestPassword } from "./password-fixtures.js";
@@ -61,6 +61,7 @@ async function signedUp(auth: VelveAuth<"email">): Promise<Account> {
 		password: PASSWORD,
 		origin: TEST_ORIGIN,
 	});
+	await confirmAddressUnder({ connection, schema }, keys, email);
 	return { userId: result.user.id, email, sessionToken: result.sessionToken };
 }
 

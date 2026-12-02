@@ -30,7 +30,8 @@ up outside the database and keep every version stored rows still use.
 - Two cookies of the same name in one request are refused.
 - Every sign-in, second factor, password change and newly linked identity
   creates a new session row and deletes the old one in the same transaction.
-- A password change or reset ends every other session of the account.
+- A password change or reset ends every other session of the account, and the
+  first confirmation of an address ends every session of the account.
 - Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
 
 ## Origins and redirects
@@ -90,6 +91,35 @@ request body.
   a sign-in link instead. Reset and change requests answer the same for unknown
   addresses.
 - The real reason of a refusal goes only to your `log`.
+
+## Unconfirmed addresses
+
+Anyone can create an account at an address they do not own: with a password,
+without one, or through a provider that does not vouch for the address. So in
+modes `"email"` and `"username_email"`, until the address is confirmed:
+
+- The account signs in and out as usual, but cannot enrol TOTP, generate
+  recovery codes, register a passkey or link a provider. Each answers
+  `address_not_confirmed`.
+- An account a trusted provider creates with a verified address counts as
+  confirmed from the start.
+
+The first confirmation (confirmation link, magic link, address change, mailed
+password reset or passkey recovery) removes, in the transaction that confirms:
+
+- every passkey, TOTP secret, recovery code and waiting passkey recovery;
+- every linked identity, unless a trusted provider verified that same address;
+- the password, unless it was set in the session the link is redeemed in;
+- every mailed link and pending sign-in from before;
+- every session. The magic link and the reset sign the browser in, and a
+  confirmation or address-change link redeemed in a session of the account
+  replaces that session with a fresh one.
+
+Each adding request checks under the account lock that the address is confirmed
+and its session still exists, and an address-change or confirmation link asked
+for in a session is kept only while that session still exists. A reset with a
+recovery code proves only the code and confirms nothing; an unconfirmed account
+cannot hold codes.
 
 ## The sealed security state
 

@@ -7,6 +7,7 @@ import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createPasswordCredentialRepository, openPhc } from "../src/core/password/credential.js";
 import { MAXIMUM_STORED_MEMORY_KIB } from "../src/core/password/limits.js";
 import {
+	confirmAddressOf,
 	type MountedAuth,
 	mountAuth,
 	requestTo,
@@ -221,6 +222,7 @@ export async function driveOneUserThroughEveryFlow(prefix: string): Promise<Driv
 		);
 
 	await post("/sign-up", { email: ADDRESS, password: REST_PASSWORD });
+	await confirmAddressOf(mounted, ADDRESS);
 	const [user] = await mounted.connection.query<{ id: string }>(
 		`SELECT id FROM ${mounted.schema}.user WHERE email = $1`,
 		[ADDRESS],

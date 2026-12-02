@@ -3,7 +3,13 @@ import { performance } from "node:perf_hooks";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { DEFAULT_LIMITS } from "../src/core/security-state/limits.js";
-import { type MountedAuth, mountAuth, requestTo, TEST_ORIGIN } from "./auth-fixtures.js";
+import {
+	confirmAddressOf,
+	type MountedAuth,
+	mountAuth,
+	requestTo,
+	TEST_ORIGIN,
+} from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
@@ -66,6 +72,7 @@ function withSession(token: string): Record<string, string> {
 
 async function signUp(email: string): Promise<{ userId: string; session: string }> {
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	expect(answer.status).toBe(200);
 	const userId = ((await answer.json()) as { user: { id: string } }).user.id;
 	return { userId, session: sessionOf(answer) };

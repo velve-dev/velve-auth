@@ -2,6 +2,7 @@ import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "../src/core/db/actor.js";
 import { ConcealedError, toVisibleFailure } from "../src/core/http/error-map.js";
+import { ANY_ADDITION } from "./auth-fixtures.js";
 import {
 	createAccount,
 	newAuthenticator,
@@ -123,6 +124,7 @@ describe("which reported results count as a discoverable credential (S-DEFAULT-8
 
 			const refused = await reasonOf(
 				required.service.register.finish({
+					guard: ANY_ADDITION,
 					actor,
 					challengeToken: started.challengeToken,
 					response: shape(attested),
@@ -131,6 +133,7 @@ describe("which reported results count as a discoverable credential (S-DEFAULT-8
 			);
 			const retried = await reasonOf(
 				required.service.register.finish({
+					guard: ANY_ADDITION,
 					actor,
 					challengeToken: started.challengeToken,
 					response: reporting(attested, { credProps: { rk: true } }),
@@ -154,6 +157,7 @@ describe("which reported results count as a discoverable credential (S-DEFAULT-8
 		const attested = await authenticator.attest({ challenge: started.challengeToken });
 
 		const { credential } = await required.service.register.finish({
+			guard: ANY_ADDITION,
 			actor,
 			challengeToken: started.challengeToken,
 			response: reporting(attested, { credProps: { rk: true } }),
@@ -176,6 +180,7 @@ describe("which reported results count as a discoverable credential (S-DEFAULT-8
 
 		const refused = await reasonOf(
 			required.service.register.finish({
+				guard: ANY_ADDITION,
 				actor,
 				challengeToken: started.challengeToken,
 				response: reporting(attested, { credProps: { rk: true } }),
@@ -200,6 +205,7 @@ describe("which reported results count as a discoverable credential (S-DEFAULT-8
 
 		const refused = await reasonOf(
 			required.service.register.finish({
+				guard: ANY_ADDITION,
 				actor,
 				challengeToken: started.challengeToken,
 				response: reporting(attested, {}),
@@ -220,6 +226,7 @@ describe("the switch left off (S-DEFAULT-8)", () => {
 		const attested = await authenticator.attest({ challenge: started.challengeToken });
 
 		await off.service.register.finish({
+			guard: ANY_ADDITION,
 			actor,
 			challengeToken: started.challengeToken,
 			response: withoutExtensionResults(attested),

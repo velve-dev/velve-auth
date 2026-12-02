@@ -3,6 +3,7 @@ import { createTotpService, timeStepAt, totpCodeForStep } from "../src/core/fact
 import { encryptWithPurposeKey } from "../src/core/keys/envelope.js";
 import { createPasswordCredentialRepository } from "../src/core/password/credential.js";
 import { createTestClock } from "../src/testing/index.js";
+import { ANY_ADDITION } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -47,10 +48,14 @@ async function accountWithAnUnboundConfirmedTotp(): Promise<{
 	const userId = await createUser(connection, schema);
 	const actor = actorOfTestUser(userId);
 	const service = totpServiceWith("migrating");
-	const enrollment = await service.enroll.start({ actor, accountName: "a@example.com" });
+	const enrollment = await service.enroll.start({
+		guard: ANY_ADDITION,
+		actor,
+		accountName: "a@example.com",
+	});
 	const secret = secretBytesOfBase32(enrollment.secretBase32);
 	const code = totpCodeForStep(secret, timeStepAt(NOW));
-	await service.enroll.finish({ actor, code });
+	await service.enroll.finish({ guard: ANY_ADDITION, actor, code });
 	const unbound = await encryptWithPurposeKey(keys, "totp-enc", secret);
 	await connection.query(
 		`UPDATE ${schema}.totp_credential SET secret_enc = $2, key_version = $3 WHERE user_id = $1`,

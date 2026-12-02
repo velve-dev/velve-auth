@@ -511,7 +511,8 @@ describe("T-LINK-6: the verification flag is per identity (S-LINK-6)", () => {
 	it("does not move one identity's flag onto another of the same account", async () => {
 		const mount = await mountWith({
 			providerIds: ["stubby", "stubbier"],
-			trusted: [],
+			//the account links only once a trusted provider confirmed its address (S-LINK-10)
+			trusted: ["stubby"],
 			claims: { sub: "verified-subject", email: "one@example.com", email_verified: true },
 		});
 		const signedIn = await signInThrough(mount, "stubby");
@@ -558,7 +559,8 @@ describe("T-LINK-7: linking re-issues the session (S-LINK-7)", () => {
 	it("replaces the token and leaves no row behind for the old one", async () => {
 		const mount = await mountWith({
 			providerIds: ["stubby", "stubbier"],
-			trusted: [],
+			//the account links only once a trusted provider confirmed its address (S-LINK-10)
+			trusted: ["stubby"],
 			claims: { sub: "first", email: "first@example.com", email_verified: true },
 		});
 		const signedIn = await signInThrough(mount, "stubby");

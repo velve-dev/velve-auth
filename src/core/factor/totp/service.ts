@@ -15,6 +15,7 @@ import {
 	sealChange,
 } from "../../security-state/runtime.js";
 import { componentsAfter } from "../../security-state/sealing.js";
+import type { AdditionGuard } from "../addition.js";
 import { verifyUnderPendingAttemptLimit } from "../pending/attempt-limit.js";
 import type { PendingAuthenticationService, PendingResolution } from "../pending/service.js";
 import type { PendingToken } from "../pending/token.js";
@@ -71,8 +72,16 @@ function secretBindingOf(userId: string): EnvelopeBinding {
 
 export interface TotpService {
 	enroll: {
-		start(input: { readonly actor: Actor; readonly accountName: string }): Promise<TotpEnrollment>;
-		finish(input: { readonly actor: Actor; readonly code: string }): Promise<void>;
+		start(input: {
+			readonly actor: Actor;
+			readonly accountName: string;
+			readonly guard: AdditionGuard;
+		}): Promise<TotpEnrollment>;
+		finish(input: {
+			readonly actor: Actor;
+			readonly code: string;
+			readonly guard: AdditionGuard;
+		}): Promise<void>;
 	};
 	/** returns the resolution and the seal it checked and does not consume the pending state */
 	verify(input: {
@@ -157,7 +166,7 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 	return {
 		enroll: {
 			//even an unconfirmed secret is written under the account lock and sealed (E-3385)
-			async start({ actor, accountName }) {
+			async start({ actor, accountName, guard }) {
 				const secretBytes = createTotpSecret();
 				const { keyVersion, ciphertext } = await encryptBound(
 					options.keys,
@@ -166,7 +175,8 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 				);
 				await sealChange(securityState, actor, {
 					epoch: "keep",
-					write: async (tx) => {
+					write: async (tx, read) => {
+						await guard(tx, read);
 						const written = await createTotpRepository({
 							driver: tx,
 							schema: options.schema ?? "velve",
@@ -181,10 +191,11 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 			},
 
 			//the code proves the app holds the secret before the factor guards the account
-			async finish({ actor, code }) {
+			async finish({ actor, code, guard }) {
 				await sealChange(securityState, actor, {
 					epoch: "keep",
 					write: async (tx, read) => {
+						await guard(tx, read);
 						const credential = heldSecretOf(read);
 						if (credential === null) {
 							throw new VelveError("factor_not_enrolled");

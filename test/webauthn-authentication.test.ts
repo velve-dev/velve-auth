@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "../src/core/db/actor.js";
 import { PENDING_CALLER_ROUTES } from "../src/core/factor/pending/index.js";
 import { toVisibleFailure } from "../src/core/http/error-map.js";
+import { ANY_ADDITION } from "./auth-fixtures.js";
 import {
 	beginSecondFactor,
 	createAccount,
@@ -353,6 +354,7 @@ describe("the sign counter and the backup flags", () => {
 		const authenticator = await newAuthenticator();
 		const registration = await fixture.service.register.start({ actor: account, userName: "a" });
 		await fixture.service.register.finish({
+			guard: ANY_ADDITION,
 			actor: account,
 			challengeToken: registration.challengeToken,
 			response: await authenticator.attest({

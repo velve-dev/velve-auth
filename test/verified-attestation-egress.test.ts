@@ -9,7 +9,7 @@ import {
 	type WebAuthnService,
 } from "../src/core/factor/webauthn/service.js";
 import { ConcealedError, toVisibleFailure } from "../src/core/http/error-map.js";
-import { testKeyProvider } from "./auth-fixtures.js";
+import { ANY_ADDITION, testKeyProvider } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -150,6 +150,7 @@ async function registrationClaiming(
 	};
 	try {
 		const { credential } = await service.register.finish({
+			guard: ANY_ADDITION,
 			actor,
 			challengeToken: started.challengeToken,
 			response: claimed,

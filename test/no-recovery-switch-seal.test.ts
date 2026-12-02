@@ -14,6 +14,7 @@ import { createVelveAuth, type VelveAuth, VelveError } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
 import {
 	configFor,
+	confirmAddressOf,
 	type MountedAuth,
 	mountAuth,
 	requestTo,
@@ -107,6 +108,7 @@ async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `no-recovery-seal-${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session);
 	const body = (await answer.json()) as { user: { id: string } };
 	if (answer.status !== 200 || sessionToken === null) {

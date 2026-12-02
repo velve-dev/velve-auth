@@ -13,6 +13,7 @@ import {
 	oauthConfigFor,
 	type StubProvider,
 } from "./oauth-provider.js";
+import { resealDirectly } from "./security-state-fixtures.js";
 import { secretBytesOfBase32 } from "./totp-fixtures.js";
 
 export const PROOF_PASSWORD = "correct-horse-battery-staple";
@@ -71,6 +72,8 @@ export interface WidestMount {
 	readonly schema: string;
 	readonly provider: StubProvider;
 	readonly email: EmailOutbox;
+	/** seals an account again after a test changed its rows by SQL, as the library would have */
+	readonly reseal: (userId: string) => Promise<void>;
 }
 
 function recordingOutbox(): EmailOutbox {
@@ -104,11 +107,12 @@ export async function mountWidest(
 		claims: { sub: "widest-subject", email: "widest@example.com", email_verified: true },
 	});
 	const email = recordingOutbox();
+	const keys = testKeyProvider();
 	const auth = createVelveAuth<"username_email">({
 		identity: { mode: "username_email" },
 		database: connection,
 		schema,
-		keys: testKeyProvider(),
+		keys,
 		origins: [TEST_ORIGIN],
 		email: { send: email.send },
 		log: createLogSink().write,
@@ -134,6 +138,7 @@ export async function mountWidest(
 		schema,
 		provider,
 		email,
+		reseal: (userId) => resealDirectly(connection, schema, keys, userId),
 	};
 }
 

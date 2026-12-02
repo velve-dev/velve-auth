@@ -14,7 +14,7 @@ import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { setAuthenticatorAllowlist } from "../src/core/security-state/authenticator-allowlist.js";
 import { checkSecurityState, readSecurityState } from "../src/core/security-state/read.js";
 import type { SecurityStateRuntime } from "../src/core/security-state/runtime.js";
-import { testKeyProvider } from "./auth-fixtures.js";
+import { ANY_ADDITION, testKeyProvider } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
@@ -129,6 +129,7 @@ async function register(
 	const started = await on.service.register.start({ actor, userName: "someone" });
 	const response = rewrite(await authenticator.attest({ challenge: started.challengeToken }));
 	return on.service.register.finish({
+		guard: ANY_ADDITION,
 		actor,
 		challengeToken: started.challengeToken,
 		response,

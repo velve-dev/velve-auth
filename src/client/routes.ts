@@ -320,6 +320,7 @@ export type VelveRouteTable = readonly [
 		| "session_required"
 		| "freshness_required"
 		| "factor_already_enrolled"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.totp.enroll.finish",
@@ -337,6 +338,7 @@ export type VelveRouteTable = readonly [
 		| "invalid_factor_code"
 		| "factor_not_enrolled"
 		| "factor_already_enrolled"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.totp.verify",
@@ -381,6 +383,7 @@ export type VelveRouteTable = readonly [
 		| "account_disabled"
 		| "session_required"
 		| "freshness_required"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.recovery.verify",
@@ -416,6 +419,7 @@ export type VelveRouteTable = readonly [
 		| "account_disabled"
 		| "session_required"
 		| "freshness_required"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.webauthn.register.finish",
@@ -438,6 +442,7 @@ export type VelveRouteTable = readonly [
 		| "webauthn_credential_rejected"
 		| "webauthn_credential_not_discoverable"
 		| "authenticator_not_allowed"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.webauthn.authenticate.start",

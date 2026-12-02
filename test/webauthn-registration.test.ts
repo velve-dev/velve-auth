@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "../src/core/db/actor.js";
 import { registrationResponse } from "../src/core/factor/webauthn/payload.js";
 import { VelveError } from "../src/core/http/error-map.js";
+import { ANY_ADDITION } from "./auth-fixtures.js";
 import {
 	createAccount,
 	enrol,
@@ -60,6 +61,7 @@ describe("registering an authenticator", () => {
 
 		const started = await fixture.service.register.start({ actor: account, userName: "someone" });
 		const { credential } = await fixture.service.register.finish({
+			guard: ANY_ADDITION,
 			actor: account,
 			challengeToken: started.challengeToken,
 			response: await device.attest({ challenge: started.challengeToken }),
@@ -85,6 +87,7 @@ describe("registering an authenticator", () => {
 
 		const started = await fixture.service.register.start({ actor: account, userName: "someone" });
 		const { credential } = await fixture.service.register.finish({
+			guard: ANY_ADDITION,
 			actor: account,
 			challengeToken: started.challengeToken,
 			response: await key.attest({ challenge: started.challengeToken }),
@@ -128,6 +131,7 @@ describe("registering an authenticator", () => {
 		const started = await fixture.service.register.start({ actor: account, userName: "someone" });
 
 		const rejected = fixture.service.register.finish({
+			guard: ANY_ADDITION,
 			actor: account,
 			challengeToken: started.challengeToken,
 			response: await device.attest({
@@ -146,6 +150,7 @@ describe("registering an authenticator", () => {
 		const started = await fixture.service.register.start({ actor: account, userName: "someone" });
 
 		const rejected = fixture.service.register.finish({
+			guard: ANY_ADDITION,
 			actor: account,
 			challengeToken: started.challengeToken,
 			response: await device.attest({
@@ -166,6 +171,7 @@ describe("registering an authenticator", () => {
 		const started = await fixture.service.register.start({ actor: account, userName: "someone" });
 
 		const rejected = fixture.service.register.finish({
+			guard: ANY_ADDITION,
 			actor: account,
 			challengeToken: started.challengeToken,
 			response: await device.attest({
@@ -192,6 +198,7 @@ describe("registering an authenticator", () => {
 			});
 
 			const { credential } = await preferring.service.register.finish({
+				guard: ANY_ADDITION,
 				actor: account,
 				challengeToken: started.challengeToken,
 				response: await device.attest({
@@ -213,6 +220,7 @@ describe("registering an authenticator", () => {
 		const started = await fixture.service.register.start({ actor: account, userName: "someone" });
 
 		const rejected = fixture.service.register.finish({
+			guard: ANY_ADDITION,
 			actor: account,
 			challengeToken: started.challengeToken,
 			response: await authenticator.attest({ challenge: started.challengeToken }),
@@ -256,6 +264,7 @@ describe("a polluted prototype on the way to the column", () => {
 		try {
 			const parsed = registrationResponse().parse(JSON.parse(JSON.stringify(withoutTransports)));
 			const { credential } = await fixture.service.register.finish({
+				guard: ANY_ADDITION,
 				actor: account,
 				challengeToken: started.challengeToken,
 				response: parsed,

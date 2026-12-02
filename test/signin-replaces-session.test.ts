@@ -4,7 +4,7 @@ import { TRUST_LEVEL_EVENTS, type TrustLevelEvent } from "../src/core/auth/trust
 import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
@@ -103,6 +103,7 @@ async function signUp(): Promise<{ email: string; sessionToken: string }> {
 	accounts += 1;
 	const email = `replaces${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	expect(answer.status).toBe(200);
 	return { email, sessionToken: sessionCookieOf(answer) };
 }

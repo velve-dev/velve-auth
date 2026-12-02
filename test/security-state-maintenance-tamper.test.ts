@@ -5,7 +5,7 @@ import { encryptWithPurposeKey } from "../src/core/keys/envelope.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { drawTestPassword } from "./password-fixtures.js";
@@ -199,6 +199,7 @@ describe("T-INTEG-8: a tampered migration state", () => {
 	it("makes a change that meets the first seal wait on the account lock, with no retry and no alarm", async () => {
 		await clearEstate();
 		const account = await signedUp(mount(connection, before));
+		await confirmAddressUnder({ connection, schema }, before, account.email);
 		await toPreUpgradeForm(connection, schema, before, account.userId);
 		const [changeBackend] = await connection.query<{ pid: number }>(
 			"SELECT pg_backend_pid() AS pid",

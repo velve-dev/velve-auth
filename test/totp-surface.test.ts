@@ -35,6 +35,7 @@ import {
 	type TotpServiceOptions,
 } from "../src/core/factor/totp/index.js";
 import type { CheckedSecondFactor } from "../src/core/factor/totp/service.js";
+import { ANY_ADDITION } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -140,12 +141,12 @@ describe("the surface the recovery module publishes", () => {
 			pending,
 		});
 
-		await recovery.generate({ actor });
+		await recovery.generate({ guard: ANY_ADDITION, actor });
 		expect(await recovery.remaining({ actor })).toEqual({ remainingCount: RECOVERY_CODE_COUNT });
 
 		await connection.query(`DELETE FROM ${schema}.user WHERE id = $1`, [userId]);
 
-		await expect(recovery.generate({ actor })).rejects.toBeInstanceOf(
+		await expect(recovery.generate({ guard: ANY_ADDITION, actor })).rejects.toBeInstanceOf(
 			RecoveryCodeOwnerUnknownError,
 		);
 	});
@@ -162,7 +163,9 @@ describe("the surface the recovery module publishes", () => {
 		});
 		await connection.query(`DELETE FROM ${schema}.user WHERE id = $1`, [userId]);
 
-		const refusal = await recovery.generate({ actor }).catch((failure: unknown) => failure);
+		const refusal = await recovery
+			.generate({ guard: ANY_ADDITION, actor })
+			.catch((failure: unknown) => failure);
 
 		expect(refusal).toBeInstanceOf(RecoveryCodeOwnerUnknownError);
 		expect((refusal as Error).message).not.toContain(userId);

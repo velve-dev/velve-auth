@@ -8,6 +8,7 @@ import {
 } from "../src/core/factor/webauthn/challenge.js";
 import { toErrorBody, toVisibleFailure } from "../src/core/http/error-map.js";
 import { decodeBase64Url } from "../src/core/keys/base64url.js";
+import { ANY_ADDITION } from "./auth-fixtures.js";
 import {
 	beginSecondFactor,
 	createAccount,
@@ -137,6 +138,7 @@ describe("the webauthn challenge", () => {
 			const started = await fixture.service.register.start({ actor: account, userName: "a" });
 			const response = await device.attest({ challenge: started.challengeToken });
 			await fixture.service.register.finish({
+				guard: ANY_ADDITION,
 				actor: account,
 				challengeToken: started.challengeToken,
 				response,
@@ -160,6 +162,7 @@ describe("the webauthn challenge", () => {
 			const attempts = [
 				() =>
 					fixture.service.register.finish({
+						guard: ANY_ADDITION,
 						actor: account,
 						challengeToken: started.challengeToken,
 						response,
@@ -167,6 +170,7 @@ describe("the webauthn challenge", () => {
 					}),
 				() =>
 					fixture.service.register.finish({
+						guard: ANY_ADDITION,
 						actor: account,
 						challengeToken: stale.challengeToken,
 						response,

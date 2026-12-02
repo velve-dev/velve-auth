@@ -22,6 +22,7 @@ import {
 	refuseADisabledAccount,
 	refuseALinkWhileRecoveryIsDisabled,
 	sessionOfCaller,
+	trustedProvidersOf,
 } from "./environment.js";
 
 //both branches must run the same statements and call send exactly once (S-TIM-6)
@@ -97,6 +98,7 @@ export async function redeemMagicLink(
 			actor: resolved.actor,
 			confirmingSession,
 			newEmail: null,
+			trustedProviders: trustedProvidersOf(environment),
 			securityState: environment.services.securityState,
 			spent: redeemed.spent,
 		});

@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 import type { EmailMessage, VelveAuthConfig } from "../src/core/auth/config.js";
 import type { Driver } from "../src/core/db/driver.js";
 import type { IdentityMode } from "../src/core/db/migrations/identity-mode.js";
+import type { AdditionGuard } from "../src/core/factor/addition.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { encodeBase64Url } from "../src/core/keys/base64url.js";
 import { rootKeyProvider } from "../src/core/keys/index.js";
+import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
 import { openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
@@ -187,6 +189,43 @@ export async function mountAuth(
 		email,
 		reseal,
 	};
+}
+
+/** a guard that lets every addition through, for a test that drives a factor service without a session */
+export const ANY_ADDITION: AdditionGuard = () => Promise.resolve();
+
+/**
+ * Setup only: sets the address confirmed by SQL and reseals, so a test can add a way in (S-LINK-10).
+ * It is not the library's first confirmation: it moves no epoch, ends no session, retires no link
+ * and removes nothing.
+ */
+export async function confirmAddressOf(
+	mount: Pick<MountedAuth<IdentityMode>, "connection" | "schema" | "reseal">,
+	email: string,
+): Promise<void> {
+	const [row] = await mount.connection.query<{ id: string }>(
+		`UPDATE ${mount.schema}.user SET email_verified_at = now() WHERE email = $1 RETURNING id`,
+		[email],
+	);
+	if (row === undefined) {
+		throw new Error(`no account for ${email}`);
+	}
+	await mount.reseal(row.id);
+}
+
+/** the same setup step for a test that builds its own instance and holds the keys it sealed under */
+export function confirmAddressUnder(
+	migrated: { readonly connection: TestConnection; readonly schema: string },
+	keys: KeyProvider,
+	email: string,
+): Promise<void> {
+	return confirmAddressOf(
+		{
+			...migrated,
+			reseal: (userId) => resealDirectly(migrated.connection, migrated.schema, keys, userId),
+		},
+		email,
+	);
 }
 
 export function requestTo(

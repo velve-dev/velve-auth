@@ -5,7 +5,7 @@ import { toWebHandler } from "../src/core/http/web-handler.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { checkSecurityState, readSecurityState } from "../src/core/security-state/read.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
-import { configFor, testKeyProvider } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, testKeyProvider } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
@@ -80,6 +80,7 @@ async function signUp(): Promise<{ email: string; userId: string; sessionToken: 
 	accounts += 1;
 	const email = `review-race-${accounts}@example.com`;
 	const answer = await handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressUnder(migrated, keys, email);
 	const sessionToken = sessionCookieOf(answer);
 	const body = (await answer.json()) as { user: { id: string } };
 	if (answer.status !== 200 || sessionToken === null) {

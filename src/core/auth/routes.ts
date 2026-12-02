@@ -1,4 +1,7 @@
-import { actorOfResolvedSession } from "../db/actor.js";
+import { type Actor, actorOfResolvedSession } from "../db/actor.js";
+import type { Driver } from "../db/driver.js";
+import { lockAccountRow } from "../db/lock.js";
+import type { AdditionGuard } from "../factor/addition.js";
 import type { SecondFactorCompletion } from "../factor/pending/complete.js";
 import { type PendingAuthenticationService, toPendingToken } from "../factor/pending/index.js";
 import type { PendingAuthentication, Session } from "../http/caller.js";
@@ -20,6 +23,7 @@ import type { PluginRuntime } from "../plugin/registry.js";
 import { announceEachRevocation } from "../plugin/revocation.js";
 import { sealedComponentsOf } from "../security-state/read.js";
 import { type SecurityStateRuntime, sealChange } from "../security-state/runtime.js";
+import { sessionRowsOn } from "../session/rows.js";
 import type { SessionResolution, SessionService } from "../session/service.js";
 import type { TokenBindingRefusalReport } from "../token/binding.js";
 import type { OneTimeTokens } from "../token/one-time-token.js";
@@ -108,6 +112,59 @@ export async function accountRateLimitKeyOf(
 ): Promise<string> {
 	const user = await services.users.findUserById(userId);
 	return comparisonFormOf(user?.email ?? user?.username ?? userId);
+}
+
+function refuseUnlessTheAddressIsConfirmed(services: RouteServices, confirmed: boolean): void {
+	//whatever an account adds before anyone proved its address would outlive the owner's confirmation (S-LINK-10)
+	if (services.identity.mode !== "username" && !confirmed) {
+		throw new VelveError("address_not_confirmed");
+	}
+}
+
+//a start writes no way in, so it refuses early from the account row and its write checks again (E-3951)
+export async function refuseAStartBeforeTheAddressIsConfirmed(
+	services: RouteServices,
+	actor: Actor,
+): Promise<void> {
+	const user = await services.users.findUserById(actor);
+	if (user !== null) {
+		refuseUnlessTheAddressIsConfirmed(services, user.emailVerifiedAt !== null);
+	}
+}
+
+//a call whose session a concurrent revocation ended is refused as that first, read under the account lock (E-2701)
+async function refuseUnlessTheCallingSessionStands(
+	services: RouteServices,
+	transaction: Driver,
+	session: Session | null,
+): Promise<void> {
+	const resolved = requireSession(services, session);
+	const standing = await sessionRowsOn(services.sessions, transaction).listEverySessionIdOwnedBy({
+		actor: actorOfResolvedSession(resolved),
+	});
+	if (!standing.includes(resolved.session.id)) {
+		throw new ConcealedError("session_not_found");
+	}
+}
+
+/** the same check in a transaction that holds no account lock yet, which it takes first */
+export async function refuseUnlessTheCallingSessionStandsUnderTheLock(
+	services: RouteServices,
+	transaction: Driver,
+	session: Session | null,
+): Promise<void> {
+	const resolved = requireSession(services, session);
+	await lockAccountRow(transaction, services.schema, resolved.userId);
+	await refuseUnlessTheCallingSessionStands(services, transaction, session);
+}
+
+//an addition is decided under the account lock, after a first confirmation that ended its session (E-3951)
+export function additionGuardOf(services: RouteServices, session: Session | null): AdditionGuard {
+	requireSession(services, session);
+	return async (transaction, read) => {
+		refuseUnlessTheAddressIsConfirmed(services, read.emailVerified);
+		await refuseUnlessTheCallingSessionStands(services, transaction, session);
+	};
 }
 
 const UNLIMITED: RateLimitRule = { perIpAddress: "none", perAccount: "none" };

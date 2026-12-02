@@ -1,9 +1,12 @@
 import type { EmailConfig } from "../auth/config.js";
+import { refuseUnlessTheCallingSessionStandsUnderTheLock } from "../auth/routes.js";
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
 import { normaliseEmail } from "../identity/normalise.js";
+import { tellAfterSessionCreate } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
+import type { IssuedSession } from "../session/service.js";
 import { ONE_TIME_TOKEN_PURPOSES } from "../token/purpose.js";
 import { mintArtefact, redeemOrRefuse, sendOrUndo } from "./artefact.js";
 import { confirmAddress } from "./confirmation.js";
@@ -12,10 +15,12 @@ import {
 	DisabledRedemption,
 	type FlowEnvironment,
 	mailerOf,
+	observedIn,
 	readAccountOfSession,
 	readUserOrRefuse,
 	refuseADisabledAccount,
 	sessionOfCaller,
+	trustedProvidersOf,
 } from "./environment.js";
 import type { ChangedUser } from "./results.js";
 
@@ -44,13 +49,20 @@ export async function requestVerification(
 	}
 	await context.enforceAccountRateLimit(address);
 	const { driver } = environment.services;
-	const minted = await driver.transaction((transaction) =>
-		mintArtefact(transaction, environment.services, {
+	const minted = await driver.transaction(async (transaction) => {
+		const artefact = await mintArtefact(transaction, environment.services, {
 			purpose: "email_verify",
 			subject: { userId: user.id },
 			accountEmail: address,
-		}),
-	);
+		});
+		//the link is minted first as one_time_token precedes velve.user, and kept only while the asking session stands (E-3953)
+		await refuseUnlessTheCallingSessionStandsUnderTheLock(
+			environment.services,
+			transaction,
+			context.session,
+		);
+		return artefact;
+	});
 	await sendOrUndo(mailerOf(environment, email), minted, {
 		kind: "email_verification",
 		to: address,
@@ -87,19 +99,39 @@ export async function redeemVerification(
 			actor: account.actor,
 			confirmingSession,
 			newEmail: null,
+			trustedProviders: trustedProvidersOf(environment),
 			securityState: environment.services.securityState,
 			spent: redeemed.spent,
+			replacesTheConfirmingSession: {
+				presentedToken: context.sessionToken,
+				observed: observedIn(context),
+			},
 		});
-		return { userId: account.user.id, toRecord: confirmed.toRecord };
+		return { userId: account.user.id, confirmed };
 	});
 	if (redemption instanceof DisabledRedemption) {
 		recordSealLater(environment.services.securityState, redemption.toRecord, "token_redemption");
 		refuseADisabledAccount();
 	}
-	recordSealLater(environment.services.securityState, redemption.toRecord, "token_redemption");
-	const userId = redemption.userId;
+	const { userId, confirmed } = redemption;
+	recordSealLater(environment.services.securityState, confirmed.toRecord, "token_redemption");
+	const replaced = await answerWithTheReplacingSession(environment, context, confirmed.replacing);
 
-	return { user: await readUserOrRefuse(environment, driver, userId) };
+	return { user: await readUserOrRefuse(environment, driver, userId), ...replaced };
+}
+
+//a first confirmation replaced the session it was redeemed in, and the hooks hear of it once it committed (E-3950)
+async function answerWithTheReplacingSession(
+	environment: FlowEnvironment,
+	context: RequestContext,
+	replacing: IssuedSession | null,
+): Promise<Pick<ChangedUser, "sessionToken" | "session">> {
+	if (replacing === null) {
+		return {};
+	}
+	await tellAfterSessionCreate(environment.services.pluginRuntime.hooks, replacing.session);
+	context.cookies.setSession(replacing.token);
+	return { sessionToken: replacing.token, session: replacing.session };
 }
 
 //a taken target address must only be detected when the token is redeemed (E-606)
@@ -120,14 +152,21 @@ export async function requestChange(
 	const user = await readAccountOfSession(environment, userId);
 	const previousEmail = user.email ?? "";
 	const { driver } = environment.services;
-	const minted = await driver.transaction((transaction) =>
-		mintArtefact(transaction, environment.services, {
+	const minted = await driver.transaction(async (transaction) => {
+		const artefact = await mintArtefact(transaction, environment.services, {
 			purpose: "email_change",
 			subject: { userId: user.id },
 			accountEmail: user.email,
 			payload: { [CHANGED_ADDRESS]: address },
-		}),
-	);
+		});
+		//the link is minted first as one_time_token precedes velve.user, and kept only while the asking session stands (E-3953)
+		await refuseUnlessTheCallingSessionStandsUnderTheLock(
+			environment.services,
+			transaction,
+			context.session,
+		);
+		return artefact;
+	});
 	await sendOrUndo(mailerOf(environment, email), minted, {
 		kind: "email_change",
 		to: address,
@@ -171,8 +210,13 @@ export async function redeemChange(
 			actor: account.actor,
 			confirmingSession,
 			newEmail,
+			trustedProviders: trustedProvidersOf(environment),
 			securityState: environment.services.securityState,
 			spent: redeemed.spent,
+			replacesTheConfirmingSession: {
+				presentedToken: context.sessionToken,
+				observed: observedIn(context),
+			},
 		});
 		const change: CommittedChange = {
 			userId: account.user.id,
@@ -180,16 +224,18 @@ export async function redeemChange(
 			previousEmail: confirmed.toRecord.read.email,
 			newEmail,
 		};
-		return { change, toRecord: confirmed.toRecord };
+		return { change, confirmed };
 	});
 	if (redemption instanceof DisabledRedemption) {
 		recordSealLater(environment.services.securityState, redemption.toRecord, "token_redemption");
 		refuseADisabledAccount();
 	}
-	recordSealLater(environment.services.securityState, redemption.toRecord, "token_redemption");
-	await tellOfTheCommittedChange(environment, redemption.change);
+	const { change, confirmed } = redemption;
+	recordSealLater(environment.services.securityState, confirmed.toRecord, "token_redemption");
+	await tellOfTheCommittedChange(environment, change);
+	const replaced = await answerWithTheReplacingSession(environment, context, confirmed.replacing);
 
-	return { user: await readUserOrRefuse(environment, driver, redemption.change.userId) };
+	return { user: await readUserOrRefuse(environment, driver, change.userId), ...replaced };
 }
 
 interface CommittedChange {
