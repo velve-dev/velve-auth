@@ -104,19 +104,20 @@ modes `"email"` and `"username_email"`, until the address is confirmed:
 - An account a trusted provider creates with a verified address counts as
   confirmed from the start.
 
-The first confirmation (confirmation link, magic link, address change or mailed
-password reset) removes, in the transaction that confirms:
+The first confirmation (confirmation link, magic link, address change, mailed
+password reset or passkey recovery) removes, in the transaction that confirms:
 
 - every passkey, TOTP secret, recovery code and waiting passkey recovery;
 - every linked identity, unless a trusted provider verified that same address;
 - the password, unless it was set in the session the link is redeemed in;
-- every session. The magic link and the reset, which then sets its new
-  password, sign the browser in, and a confirmation link redeemed in a session
-  of the account replaces it with a fresh one.
+- every mailed link and pending sign-in from before;
+- every session. The magic link and the reset sign the browser in, and a
+  confirmation or address-change link redeemed in a session of the account
+  replaces that session with a fresh one.
 
-A reset with a recovery code proves only the code and confirms nothing; an
-unconfirmed account cannot hold codes. A passkey recovery needs the mailed link
-and a code, and already replaces every way in and ends every session.
+Each adding request checks under the account lock that the address is confirmed
+and its session still exists. A reset with a recovery code proves only the code
+and confirms nothing; an unconfirmed account cannot hold codes.
 
 ## The sealed security state
 
