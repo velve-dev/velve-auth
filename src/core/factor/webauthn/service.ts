@@ -118,7 +118,7 @@ export interface WebAuthnService {
 			challengeToken: string;
 			response: RegistrationResponseJSON;
 			label: string;
-			guard?: AdditionGuard;
+			guard: AdditionGuard;
 		}): Promise<{ credential: WebAuthnCredential }>;
 	};
 	/** the second factor after a password, acting on the intermediate state and not a session */
@@ -563,7 +563,7 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 				const sealed = await sealChange(options.securityState, actor, {
 					epoch: "keep",
 					write: async (tx, read) => {
-						await guard?.(tx, read);
+						await guard(tx, read);
 						assertBelowCredentialLimit(read, "passkey", options.securityState.limits);
 						refuseAnAuthenticatorOutsideTheList(read, registered);
 						return createWebAuthnCredentialRepository({ driver: tx, schema })

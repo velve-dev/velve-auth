@@ -37,7 +37,7 @@ export interface RecoveryCodeService {
 	/** returns the plaintext codes exactly once, and only their HMAC is stored */
 	generate(input: {
 		readonly actor: Actor;
-		readonly guard?: AdditionGuard;
+		readonly guard: AdditionGuard;
 	}): Promise<{ readonly codes: readonly string[] }>;
 	/** returns the resolution and the seal the spent code left and does not consume the pending state */
 	verify(input: {
@@ -95,7 +95,7 @@ export function createRecoveryCodeService(
 				{
 					epoch: "keep",
 					write: async (tx, read) => {
-						await guard?.(tx, read);
+						await guard(tx, read);
 						//an account that turned recovery off holds no recovery code (S-INTEG-11)
 						if (recoveryIsDisabledFor(read)) {
 							throw new VelveError("recovery_disabled");

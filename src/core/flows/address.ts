@@ -1,4 +1,5 @@
 import type { EmailConfig } from "../auth/config.js";
+import { refuseUnlessTheCallingSessionStandsUnderTheLock } from "../auth/routes.js";
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
@@ -48,13 +49,20 @@ export async function requestVerification(
 	}
 	await context.enforceAccountRateLimit(address);
 	const { driver } = environment.services;
-	const minted = await driver.transaction((transaction) =>
-		mintArtefact(transaction, environment.services, {
+	const minted = await driver.transaction(async (transaction) => {
+		const artefact = await mintArtefact(transaction, environment.services, {
 			purpose: "email_verify",
 			subject: { userId: user.id },
 			accountEmail: address,
-		}),
-	);
+		});
+		//the link is minted first as one_time_token precedes velve.user, and kept only while the asking session stands (E-3953)
+		await refuseUnlessTheCallingSessionStandsUnderTheLock(
+			environment.services,
+			transaction,
+			context.session,
+		);
+		return artefact;
+	});
 	await sendOrUndo(mailerOf(environment, email), minted, {
 		kind: "email_verification",
 		to: address,
@@ -144,14 +152,21 @@ export async function requestChange(
 	const user = await readAccountOfSession(environment, userId);
 	const previousEmail = user.email ?? "";
 	const { driver } = environment.services;
-	const minted = await driver.transaction((transaction) =>
-		mintArtefact(transaction, environment.services, {
+	const minted = await driver.transaction(async (transaction) => {
+		const artefact = await mintArtefact(transaction, environment.services, {
 			purpose: "email_change",
 			subject: { userId: user.id },
 			accountEmail: user.email,
 			payload: { [CHANGED_ADDRESS]: address },
-		}),
-	);
+		});
+		//the link is minted first as one_time_token precedes velve.user, and kept only while the asking session stands (E-3953)
+		await refuseUnlessTheCallingSessionStandsUnderTheLock(
+			environment.services,
+			transaction,
+			context.session,
+		);
+		return artefact;
+	});
 	await sendOrUndo(mailerOf(environment, email), minted, {
 		kind: "email_change",
 		to: address,

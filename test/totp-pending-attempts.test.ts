@@ -13,6 +13,7 @@ import {
 } from "../src/core/factor/totp/index.js";
 import { toVisibleFailure } from "../src/core/http/error-map.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
+import { ANY_ADDITION } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -36,9 +37,13 @@ let totp: TotpService;
 async function enrolAnAccount(accountName: string) {
 	const userId = await createUser(connection, schema);
 	const actor = actorOfTestUser(userId);
-	const enrollment = await totp.enroll.start({ actor, accountName });
+	const enrollment = await totp.enroll.start({ guard: ANY_ADDITION, actor, accountName });
 	const secretBytes = secretBytesOfBase32(enrollment.secretBase32);
-	await totp.enroll.finish({ actor, code: totpCodeForStep(secretBytes, timeStepAt(clock.now())) });
+	await totp.enroll.finish({
+		guard: ANY_ADDITION,
+		actor,
+		code: totpCodeForStep(secretBytes, timeStepAt(clock.now())),
+	});
 	return { userId, secretBytes };
 }
 

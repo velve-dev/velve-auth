@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { EmailMessage, VelveAuthConfig } from "../src/core/auth/config.js";
 import type { Driver } from "../src/core/db/driver.js";
 import type { IdentityMode } from "../src/core/db/migrations/identity-mode.js";
+import type { AdditionGuard } from "../src/core/factor/addition.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { encodeBase64Url } from "../src/core/keys/base64url.js";
 import { rootKeyProvider } from "../src/core/keys/index.js";
@@ -189,6 +190,9 @@ export async function mountAuth(
 		reseal,
 	};
 }
+
+/** a guard that lets every addition through, for a test that drives a factor service without a session */
+export const ANY_ADDITION: AdditionGuard = () => Promise.resolve();
 
 /**
  * Setup only: sets the address confirmed by SQL and reseals, so a test can add a way in (S-LINK-10).

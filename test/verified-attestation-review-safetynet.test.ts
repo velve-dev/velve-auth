@@ -10,7 +10,7 @@ import {
 } from "../src/core/factor/webauthn/service.js";
 import { ConcealedError, toVisibleFailure } from "../src/core/http/error-map.js";
 import { decodeBase64Url } from "../src/core/keys/base64url.js";
-import { testKeyProvider } from "./auth-fixtures.js";
+import { ANY_ADDITION, testKeyProvider } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -220,7 +220,13 @@ describe("a safetynet header the strict decoder refuses (E-3854)", () => {
 			const { challengeToken, response } = await safetyNetRegistration(actor);
 			let outcome: unknown = "resolved";
 			try {
-				await service.register.finish({ actor, challengeToken, response, label: "key" });
+				await service.register.finish({
+					guard: ANY_ADDITION,
+					actor,
+					challengeToken,
+					response,
+					label: "key",
+				});
 			} catch (cause) {
 				outcome = {
 					reason: cause instanceof ConcealedError ? cause.reason : "other",

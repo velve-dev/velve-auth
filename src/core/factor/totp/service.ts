@@ -75,12 +75,12 @@ export interface TotpService {
 		start(input: {
 			readonly actor: Actor;
 			readonly accountName: string;
-			readonly guard?: AdditionGuard;
+			readonly guard: AdditionGuard;
 		}): Promise<TotpEnrollment>;
 		finish(input: {
 			readonly actor: Actor;
 			readonly code: string;
-			readonly guard?: AdditionGuard;
+			readonly guard: AdditionGuard;
 		}): Promise<void>;
 	};
 	/** returns the resolution and the seal it checked and does not consume the pending state */
@@ -176,7 +176,7 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 				await sealChange(securityState, actor, {
 					epoch: "keep",
 					write: async (tx, read) => {
-						await guard?.(tx, read);
+						await guard(tx, read);
 						const written = await createTotpRepository({
 							driver: tx,
 							schema: options.schema ?? "velve",
@@ -195,7 +195,7 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 				await sealChange(securityState, actor, {
 					epoch: "keep",
 					write: async (tx, read) => {
-						await guard?.(tx, read);
+						await guard(tx, read);
 						const credential = heldSecretOf(read);
 						if (credential === null) {
 							throw new VelveError("factor_not_enrolled");

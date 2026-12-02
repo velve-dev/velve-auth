@@ -133,11 +133,15 @@ export function changedByConfirmation(
 }
 
 /** the generations a link that proves the mailbox moves, which on a first confirmation are every link and pending sign-in */
-export function movesOfAMailboxProof(spent: SpentToken, read: SecurityStateRead): GenerationMoves {
+export function movesOfAMailboxProof(
+	spent: SpentToken | null,
+	read: SecurityStateRead,
+): GenerationMoves {
+	const own = spent === null ? {} : movesOfSpentToken(spent);
 	//a link or a pending sign-in obtained before anybody proved the address dies with its first confirmation (S-LINK-4)
 	return read.emailVerified
-		? movesOfSpentToken(spent)
-		: { ...movesOfSpentToken(spent), retire: ONE_TIME_TOKEN_PURPOSES, retirePending: true };
+		? own
+		: { ...own, retire: ONE_TIME_TOKEN_PURPOSES, retirePending: true };
 }
 
 //every session goes and a refusal rolls the redemption and the removed ways in back with it (E-2730)

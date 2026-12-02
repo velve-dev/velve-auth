@@ -1,4 +1,6 @@
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
+import type { Driver } from "../db/driver.js";
+import { lockAccountRow } from "../db/lock.js";
 import type { AdditionGuard } from "../factor/addition.js";
 import type { SecondFactorCompletion } from "../factor/pending/complete.js";
 import { type PendingAuthenticationService, toPendingToken } from "../factor/pending/index.js";
@@ -130,18 +132,38 @@ export async function refuseAStartBeforeTheAddressIsConfirmed(
 	}
 }
 
+//a call whose session a concurrent revocation ended is refused as that first, read under the account lock (E-2701)
+async function refuseUnlessTheCallingSessionStands(
+	services: RouteServices,
+	transaction: Driver,
+	session: Session | null,
+): Promise<void> {
+	const resolved = requireSession(services, session);
+	const standing = await sessionRowsOn(services.sessions, transaction).listEverySessionIdOwnedBy({
+		actor: actorOfResolvedSession(resolved),
+	});
+	if (!standing.includes(resolved.session.id)) {
+		throw new ConcealedError("session_not_found");
+	}
+}
+
+/** the same check in a transaction that holds no account lock yet, which it takes first */
+export async function refuseUnlessTheCallingSessionStandsUnderTheLock(
+	services: RouteServices,
+	transaction: Driver,
+	session: Session | null,
+): Promise<void> {
+	const resolved = requireSession(services, session);
+	await lockAccountRow(transaction, services.schema, resolved.userId);
+	await refuseUnlessTheCallingSessionStands(services, transaction, session);
+}
+
 //an addition is decided under the account lock, after a first confirmation that ended its session (E-3951)
 export function additionGuardOf(services: RouteServices, session: Session | null): AdditionGuard {
-	const resolved = requireSession(services, session);
+	requireSession(services, session);
 	return async (transaction, read) => {
 		refuseUnlessTheAddressIsConfirmed(services, read.emailVerified);
-		const standing = await sessionRowsOn(services.sessions, transaction).listEverySessionIdOwnedBy({
-			actor: actorOfResolvedSession(resolved),
-		});
-		//a call whose session a concurrent revocation ended is refused as that first (E-2701)
-		if (!standing.includes(resolved.session.id)) {
-			throw new ConcealedError("session_not_found");
-		}
+		await refuseUnlessTheCallingSessionStands(services, transaction, session);
 	};
 }
 

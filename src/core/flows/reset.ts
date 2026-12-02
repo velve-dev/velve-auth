@@ -494,6 +494,8 @@ export async function completeResetBySecondFactor(
 			}),
 			refusal: BROKEN_STATE_ON_FACTOR[checked.factor],
 			occasion: "factor_check",
+			//the link that held the reset back was spent at its redemption, so only a first confirmation moves links
+			moves: (read) => movesOfAMailboxProof(null, read),
 			provesTheMailbox: true,
 			issue: { completes: SECOND_FACTOR_PATH[checked.factor], factors },
 			//a change of the account since the factor check answers as the factor fails (S-INTEG-5)

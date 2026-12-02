@@ -11,7 +11,7 @@ import type { KeyProvider } from "../src/core/keys/provider.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { setAuthenticatorAllowlist } from "../src/core/security-state/authenticator-allowlist.js";
 import type { SecurityStateRuntime } from "../src/core/security-state/runtime.js";
-import { testKeyProvider } from "./auth-fixtures.js";
+import { ANY_ADDITION, testKeyProvider } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -130,6 +130,7 @@ async function register(on: Bench, actor: Actor, authenticator: VirtualAuthentic
 	const started = await on.service.register.start({ actor, userName: "someone" });
 	const response = await authenticator.attest({ challenge: started.challengeToken });
 	return on.service.register.finish({
+		guard: ANY_ADDITION,
 		actor,
 		challengeToken: started.challengeToken,
 		response,

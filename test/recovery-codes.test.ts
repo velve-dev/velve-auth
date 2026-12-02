@@ -15,6 +15,7 @@ import {
 } from "../src/core/factor/recovery/index.js";
 import { toVisibleFailure } from "../src/core/http/error-map.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
+import { ANY_ADDITION } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { resealDirectly, testSecurityState } from "./security-state-fixtures.js";
@@ -66,7 +67,7 @@ afterAll(async () => {
 describe("S-RAND-3: ten codes of 160 bit, pairwise distinct, shown in groups", () => {
 	it("hands out exactly ten", async () => {
 		const actor = actorOfTestUser(await createUser(connection, schema));
-		const { codes } = await recovery.generate({ actor });
+		const { codes } = await recovery.generate({ guard: ANY_ADDITION, actor });
 		expect(codes).toHaveLength(RECOVERY_CODE_COUNT);
 	});
 
@@ -148,7 +149,7 @@ describe("S-REST-3: the stored form is an HMAC and display is impossible", () =>
 	it("stores one row per code, keyed by the HMAC, with the pepper version beside it", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const { codes } = await recovery.generate({ actor });
+		const { codes } = await recovery.generate({ guard: ANY_ADDITION, actor });
 
 		const stored = await readStoredCodes(userId);
 		expect(stored).toHaveLength(RECOVERY_CODE_COUNT);
@@ -169,7 +170,7 @@ describe("S-REST-3: the stored form is an HMAC and display is impossible", () =>
 	it("keeps no code and no fragment of one in the row (S-REST-1)", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const { codes } = await recovery.generate({ actor });
+		const { codes } = await recovery.generate({ guard: ANY_ADDITION, actor });
 
 		const dumped = (await readStoredCodes(userId))
 			.map((row) => Buffer.from(row.code_hmac))
@@ -190,7 +191,7 @@ describe("S-REST-3: the stored form is an HMAC and display is impossible", () =>
 	it("offers only a count, never the codes (3.15 B.6)", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		await recovery.generate({ actor });
+		await recovery.generate({ guard: ANY_ADDITION, actor });
 
 		const remaining = await recovery.remaining({ actor });
 		expect(remaining).toEqual({ remainingCount: RECOVERY_CODE_COUNT });
@@ -202,7 +203,7 @@ describe("consumption is a DELETE … RETURNING on one row (S-RACE-4, 3.6)", () 
 	it("spends the code that was used and leaves the other nine", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const { codes } = await recovery.generate({ actor });
+		const { codes } = await recovery.generate({ guard: ANY_ADDITION, actor });
 		const [first] = codes;
 
 		await recovery.verify({
@@ -217,7 +218,7 @@ describe("consumption is a DELETE … RETURNING on one row (S-RACE-4, 3.6)", () 
 	it("succeeds, refuses the same code, and succeeds again with a different one", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const { codes } = await recovery.generate({ actor });
+		const { codes } = await recovery.generate({ guard: ANY_ADDITION, actor });
 		const [first, second] = codes;
 
 		const outcomes: string[] = [];
@@ -240,7 +241,7 @@ describe("consumption is a DELETE … RETURNING on one row (S-RACE-4, 3.6)", () 
 	it("refuses the same code a second time", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const { codes } = await recovery.generate({ actor });
+		const { codes } = await recovery.generate({ guard: ANY_ADDITION, actor });
 		const [first] = codes;
 
 		await recovery.verify({
@@ -258,7 +259,7 @@ describe("consumption is a DELETE … RETURNING on one row (S-RACE-4, 3.6)", () 
 	it("accepts a code retyped in lower case and without its groups", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const { codes } = await recovery.generate({ actor });
+		const { codes } = await recovery.generate({ guard: ANY_ADDITION, actor });
 		const [first] = codes;
 
 		await recovery.verify({
@@ -271,8 +272,11 @@ describe("consumption is a DELETE … RETURNING on one row (S-RACE-4, 3.6)", () 
 	it("refuses a code belonging to another account", async () => {
 		const owner = await createUser(connection, schema);
 		const stranger = await createUser(connection, schema);
-		const { codes } = await recovery.generate({ actor: actorOfTestUser(owner) });
-		await recovery.generate({ actor: actorOfTestUser(stranger) });
+		const { codes } = await recovery.generate({
+			guard: ANY_ADDITION,
+			actor: actorOfTestUser(owner),
+		});
+		await recovery.generate({ guard: ANY_ADDITION, actor: actorOfTestUser(stranger) });
 
 		await expect(
 			recovery.verify({
@@ -288,7 +292,7 @@ describe("consumption is a DELETE … RETURNING on one row (S-RACE-4, 3.6)", () 
 	it("answers an account that never generated a set the way it answers a wrong code", async () => {
 		const never = await createUser(connection, schema);
 		const withCodes = await createUser(connection, schema);
-		await recovery.generate({ actor: actorOfTestUser(withCodes) });
+		await recovery.generate({ guard: ANY_ADDITION, actor: actorOfTestUser(withCodes) });
 
 		const missing = await recovery
 			.verify({
@@ -318,13 +322,13 @@ describe("generate replaces the whole set (3.15 B.6)", () => {
 	it("deletes every earlier code, including the ones already spent from", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const first = await recovery.generate({ actor });
+		const first = await recovery.generate({ guard: ANY_ADDITION, actor });
 		await recovery.verify({
 			pendingToken: (await beginPendingState(pending, userId)).token,
 			code: first.codes[0] ?? "",
 		});
 
-		const second = await recovery.generate({ actor });
+		const second = await recovery.generate({ guard: ANY_ADDITION, actor });
 
 		expect(await recovery.remaining({ actor })).toEqual({ remainingCount: RECOVERY_CODE_COUNT });
 		expect(new Set(second.codes)).not.toEqual(new Set(first.codes));
@@ -338,7 +342,7 @@ describe("generate replaces the whole set (3.15 B.6)", () => {
 
 	it("takes the codes with the account (S-TOKEN-5)", async () => {
 		const userId = await createUser(connection, schema);
-		await recovery.generate({ actor: actorOfTestUser(userId) });
+		await recovery.generate({ guard: ANY_ADDITION, actor: actorOfTestUser(userId) });
 		await connection.query(`DELETE FROM ${schema}.user WHERE id = $1`, [userId]);
 
 		expect(await readStoredCodes(userId)).toHaveLength(0);
@@ -358,7 +362,7 @@ describe("L-3: the pepper version travels with the code", () => {
 			pending,
 			keys: ring.providerAt(1, [1]),
 		});
-		const { codes } = await beforeRotation.generate({ actor });
+		const { codes } = await beforeRotation.generate({ guard: ANY_ADDITION, actor });
 		expect(new Set((await readStoredCodes(userId)).map((row) => row.key_version))).toEqual(
 			new Set([1]),
 		);
@@ -389,14 +393,14 @@ describe("L-3: the pepper version travels with the code", () => {
 			schema,
 			pending,
 			keys: ring.providerAt(1, [1]),
-		}).generate({ actor });
+		}).generate({ guard: ANY_ADDITION, actor });
 		await createRecoveryCodeService({
 			securityState: testSecurityState(connection, schema, ring.providerAt(2)),
 			driver: connection,
 			schema,
 			pending,
 			keys: ring.providerAt(2),
-		}).generate({ actor });
+		}).generate({ guard: ANY_ADDITION, actor });
 
 		expect(new Set((await readStoredCodes(userId)).map((row) => row.key_version))).toEqual(
 			new Set([2]),
@@ -414,7 +418,7 @@ describe("L-3: the pepper version travels with the code", () => {
 			schema,
 			pending,
 			keys: ring.providerAt(1, [1]),
-		}).generate({ actor });
+		}).generate({ guard: ANY_ADDITION, actor });
 		//the seal follows the ring and only the codes stay under the dropped version (E-3165)
 		await resealDirectly(connection, schema, ring.providerAt(2, [2]), userId);
 

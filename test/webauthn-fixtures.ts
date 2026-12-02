@@ -10,7 +10,7 @@ import {
 	type WebAuthnServiceOptions,
 } from "../src/core/factor/webauthn/service.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
-import { testKeyProvider } from "./auth-fixtures.js";
+import { ANY_ADDITION, testKeyProvider } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -103,6 +103,7 @@ export async function enrol(
 	const started = await fixture.service.register.start({ actor, userName: "someone" });
 	const response = await device.attest({ challenge: started.challengeToken });
 	const { credential } = await fixture.service.register.finish({
+		guard: ANY_ADDITION,
 		actor,
 		challengeToken: started.challengeToken,
 		response,

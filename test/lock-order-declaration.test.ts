@@ -266,7 +266,9 @@ describe("every account lock outside the interleavings is declared before the ta
 	 * revocation of a single session whose seal the sealing path refuses still removes its row under
 	 * the lock, without moving the session generation, which makes eleven (E-3520). The automatic
 	 * link of E-3225 is gone with the link by address, which makes ten, four remain of the five the
-	 * audit skips, and an eleventh site is now the one that reddens this (E-3895).
+	 * audit skips (E-3895). A link asked for in a session takes it after minting its token, to keep
+	 * the link only while that session stands, and writes no table of the account under it, which
+	 * makes eleven, and a twelfth site is now the one that reddens this (E-3953).
 	 */
 	it("counts the statements that take the account lock, so the reach cannot drift unnoticed", () => {
 		const CALL = /\blockAccountRow(?:Statement)?\s*\(/g;
@@ -295,6 +297,6 @@ describe("every account lock outside the interleavings is declared before the ta
 
 		expect(sites.length, listing).toBeGreaterThan(5);
 		//one of them issues a session and one seals every change under the account lock (E-3163)
-		expect(total, listing).toBe(10);
+		expect(total, listing).toBe(11);
 	});
 });
