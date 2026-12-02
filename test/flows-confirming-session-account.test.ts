@@ -65,8 +65,10 @@ async function firstConfirmationDeletesThePassword(
 			confirmingSession: {
 				sessionId: issued.session.id,
 				userId: confirmedBySessionOf === "the account" ? userId : other,
+				factors: ["password"],
 			},
 			newEmail: null,
+			trustedProviders: [],
 			spent: { purpose: "email_verify", tokenSha256: new Uint8Array(32), tokenGeneration: 1 },
 		}),
 	);

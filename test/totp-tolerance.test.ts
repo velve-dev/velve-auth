@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { secretBytesOfBase32 } from "./totp-fixtures.js";
@@ -65,6 +65,7 @@ async function enrolAnAccount(installation: Installation): Promise<EnrolledAccou
 	const signedUp = await installation.mounted.handler(
 		postTo("/sign-up", { email, password: PASSWORD }),
 	);
+	await confirmAddressOf(installation.mounted, email);
 	const headers = {
 		Cookie: `${DEFAULT_COOKIE_NAMES.session}=${cookieIn(signedUp, DEFAULT_COOKIE_NAMES.session)}`,
 	};

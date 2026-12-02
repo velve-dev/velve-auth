@@ -10,7 +10,7 @@ import type { OAuthConfig } from "../src/core/oauth/config.js";
 import { sealPhc } from "../src/core/password/credential.js";
 import { createVelveAuth } from "../src/index.js";
 import { withoutComments } from "../tools/source-text.mjs";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN, testKeyProvider } from "./auth-fixtures.js";
 import {
 	actorOfTestUser,
 	dropSchema,
@@ -39,6 +39,8 @@ let connection: TestConnection;
 let schema: string;
 let owned: Set<string>;
 let provider: StubProvider;
+
+const keys = testKeyProvider();
 
 const coreDirectory = fileURLToPath(new URL("../src/core", import.meta.url));
 
@@ -82,6 +84,7 @@ function handlerOn(database: Driver): Handler {
 			configFor({
 				database,
 				schema,
+				keys,
 				// A bucket that refused the second request would be measuring itself.
 				rateLimit: {
 					perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
@@ -165,6 +168,7 @@ describe("every account lock outside the interleavings is declared before the ta
 	it("takes the account row before a link writes the identity and re-issues the session", async () => {
 		const { late, considered } = await auditOf(async (handler) => {
 			const cookie = await signUp(handler, "link@example.com");
+			await confirmAddressUnder({ connection, schema }, keys, "link@example.com");
 			const started = await post(handler, "/identity/link/start", { provider: PROVIDER }, cookie);
 			expect(started.status).toBe(200);
 			const body = (await started.json()) as {

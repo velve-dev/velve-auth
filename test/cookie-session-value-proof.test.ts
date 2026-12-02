@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { decodeBase64Url } from "../src/core/keys/base64url.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { createStubProvider, oauthConfigFor } from "./oauth-provider.js";
@@ -81,7 +81,9 @@ async function sessionOf(answer: Response): Promise<string> {
 }
 
 async function signedUpSession(address: string): Promise<string> {
-	return sessionOf(await signUp(address));
+	const session = await sessionOf(await signUp(address));
+	await confirmAddressOf(mounted, address);
+	return session;
 }
 
 type SessionIssuingRoute = readonly [name: string, issue: () => Promise<Response>];
@@ -113,11 +115,7 @@ const SESSION_ISSUING_ROUTES: readonly SessionIssuingRoute[] = [
 		"POST /factor/totp/verify",
 		async () => {
 			const address = nextAddress();
-			const secretBase32 = await enrolTotp(
-				mounted.handler,
-				clock,
-				await sessionOf(await signUp(address)),
-			);
+			const secretBase32 = await enrolTotp(mounted.handler, clock, await signedUpSession(address));
 			const pending = await mounted.handler(
 				postTo("/sign-in/password", { email: address, password: PROOF_PASSWORD }),
 			);

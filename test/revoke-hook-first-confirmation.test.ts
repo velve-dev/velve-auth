@@ -198,7 +198,7 @@ describe("the S-LINK-4 revocation is announced as email_verified (L-12)", () => 
 		expect(await sessionIdsOf(account.userId)).toStrictEqual([]);
 	}, 60_000);
 
-	it("announces nothing when the session that set the password confirms, as nothing is revoked", async () => {
+	it("announces every session when the session that set the password confirms, and keeps the password", async () => {
 		const account = await preRegisteredAccount();
 		const before = await sessionIdsOf(account.userId);
 
@@ -209,10 +209,12 @@ describe("the S-LINK-4 revocation is announced as email_verified (L-12)", () => 
 				{ Cookie: account.signUpCookie },
 			),
 		);
+		const after = await sessionIdsOf(account.userId);
 
 		expect(answer.status, await answer.clone().text()).toBe(200);
-		expect(announced).toStrictEqual([]);
-		expect(await sessionIdsOf(account.userId)).toStrictEqual(before);
+		expect(sortedAnnouncements()).toStrictEqual(eventsFor(account.userId, before));
+		expect(after).toHaveLength(1);
+		expect(before).not.toContain(after[0]);
 		expect(await accountStateOf(account.userId)).toStrictEqual({ verified: true, passwords: 1 });
 	}, 60_000);
 });

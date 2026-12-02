@@ -4,7 +4,7 @@ import { rootKeyProvider } from "../src/core/keys/index.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { generateRootKey } from "./keys-fixtures.js";
@@ -130,6 +130,7 @@ describe("T-KEY-5 — a rotation of the root key ends no session (S-KEY-5)", () 
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
+		await confirmAddressUnder({ connection, schema }, ringBeforeRotation(), "rotating@example.com");
 		const userId = signedUp.user.id;
 		const sessionToken = signedUp.sessionToken;
 		const totpSecret = await enrolTotp(beforeRotation, sessionToken);
@@ -171,6 +172,7 @@ describe("T-KEY-5 — a rotation of the root key ends no session (S-KEY-5)", () 
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
+		await confirmAddressUnder({ connection, schema }, ringDuringRotation(), "rotated@example.com");
 		await enrolTotp(duringRotation, second.sessionToken);
 		expect(await keyVersionIn("totp_credential", second.user.id), "a new TOTP write").toBe(2);
 		expect(await keyVersionIn("password_credential", second.user.id), "a new password write").toBe(

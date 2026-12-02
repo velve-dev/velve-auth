@@ -3,7 +3,7 @@ import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, testKeyProvider } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 
@@ -44,10 +44,12 @@ describe("the recovery-code reset refuses rather than locks, and refills for the
 	beforeAll(async () => {
 		const { connection, schema } = await openMigratedSchema("recoveryrefill");
 		const clock = createTestClock(new Date());
+		const keys = testKeyProvider();
 		const auth = createVelveAuth(
 			configFor({
 				database: connection,
 				schema,
+				keys,
 				clock,
 				rateLimit: {
 					perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
@@ -64,6 +66,7 @@ describe("the recovery-code reset refuses rather than locks, and refills for the
 
 		const created = await mount.handler(postTo("/sign-up", { email: ADDRESS, password: PASSWORD }));
 		expect(created.status).toBe(200);
+		await confirmAddressUnder({ connection, schema }, keys, ADDRESS);
 		const generated = await mount.handler(
 			postTo("/factor/recovery/generate", {}, { Cookie: sessionCookieOf(created) }),
 		);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
-import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { difference, postTo } from "./flows-fixtures.js";
 import { createVirtualAuthenticator, type VirtualAuthenticator } from "./webauthn-simulator.js";
@@ -59,6 +59,7 @@ async function signUp(): Promise<{ email: string; sessionToken: string }> {
 	accounts += 1;
 	const email = `passkey${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session);
 	if (answer.status !== 200 || sessionToken === null || sessionToken === "") {
 		throw new Error(`the sign-up answered ${answer.status} without a session`);

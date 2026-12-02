@@ -6,7 +6,7 @@ import { toWebHandler } from "../src/core/http/web-handler.js";
 import type { PluginActor, SessionRevokeEvent, VelvePlugin } from "../src/core/plugin/config.js";
 import { createVelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN, testKeyProvider } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
@@ -66,6 +66,7 @@ function send(message: EmailMessage): Promise<void> {
 	return Promise.resolve();
 }
 
+const keys = testKeyProvider();
 beforeAll(async () => {
 	({ connection, schema } = await openMigratedSchema("revokehook"));
 	pool = await openConnectionPool(4);
@@ -77,6 +78,7 @@ beforeAll(async () => {
 		configFor({
 			database: pool,
 			schema,
+			keys,
 			clock,
 			email: { send },
 			plugins: [RECORDER],
@@ -140,6 +142,7 @@ async function accountWithTwoSessions(): Promise<Account> {
 	accounts += 1;
 	const address = `revokehook${accounts}@example.com`;
 	const signedUp = await handler(postTo("/sign-up", { email: address, password: PASSWORD }));
+	await confirmAddressUnder({ connection, schema }, keys, address);
 	expect(signedUp.status).toBe(200);
 	const signedIn = await handler(
 		postTo("/sign-in/password", { email: address, password: PASSWORD }),

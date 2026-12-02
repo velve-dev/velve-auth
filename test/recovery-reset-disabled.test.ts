@@ -4,7 +4,7 @@ import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, testKeyProvider } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { difference, postTo } from "./flows-fixtures.js";
@@ -28,6 +28,7 @@ let clock: TestClock;
 let auth: ReturnType<typeof createVelveAuth>;
 let handler: (request: Request) => Promise<Response>;
 
+const keys = testKeyProvider();
 beforeAll(async () => {
 	({ connection, schema } = await openMigratedSchema("recoverydisabled"));
 	clock = createTestClock();
@@ -35,6 +36,7 @@ beforeAll(async () => {
 		configFor({
 			database: connection,
 			schema,
+			keys,
 			clock,
 			rateLimit: {
 				perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
@@ -69,6 +71,7 @@ async function codesOfANewAccount(
 	address: string = ADDRESS,
 ): Promise<{ userId: string; codes: readonly string[] }> {
 	const signedUp = await handler(postTo("/sign-up", { email: address, password: PASSWORD }));
+	await confirmAddressUnder({ connection, schema }, keys, address);
 	expect(signedUp.status).toBe(200);
 	const session = sessionCookieOf(signedUp);
 	const started = await handler(postTo("/factor/totp/enroll/start", {}, withSession(session)));

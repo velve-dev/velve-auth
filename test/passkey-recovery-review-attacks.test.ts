@@ -354,7 +354,7 @@ describe("the recovery link through the oracle the branch narrowed (S-TOKEN-7, T
 			"seal broken by a writer",
 			async (account) => {
 				await bench.migrated.connection.query(
-					`UPDATE ${bench.migrated.schema}.user SET email_verified_at = now() - interval '1 day' WHERE id = $1`,
+					`UPDATE ${bench.migrated.schema}.user SET email_verified_at = NULL WHERE id = $1`,
 					[account.userId],
 				);
 			},

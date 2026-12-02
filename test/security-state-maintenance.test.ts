@@ -6,7 +6,7 @@ import type { KeyProvider } from "../src/core/keys/provider.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { drawTestPassword } from "./password-fixtures.js";
@@ -193,6 +193,7 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
+		await confirmAddressUnder({ connection, schema }, keys, "changer@example.com");
 		const changerSecret = await enrolConfirmedCredential(connection, schema, keys, changer.user.id);
 		const phc = await passwordPlaintextOf(connection, schema, keys, holder.user.id);
 		const secrets = new Map<string, Uint8Array<ArrayBuffer>>([[changer.user.id, changerSecret]]);

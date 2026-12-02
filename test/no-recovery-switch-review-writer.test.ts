@@ -5,7 +5,13 @@ import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { checkSecurityState, readSecurityState } from "../src/core/security-state/read.js";
 import { createSecretToken, hashSecretToken } from "../src/core/token/secret-token.js";
 import { createVelveAuth, type VelveAuth, type VelvePlugin } from "../src/index.js";
-import { configFor, type MountedAuth, mountAuth, testKeyProvider } from "./auth-fixtures.js";
+import {
+	configFor,
+	confirmAddressOf,
+	type MountedAuth,
+	mountAuth,
+	testKeyProvider,
+} from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { type MemoryAnchor, memoryAnchor } from "./security-state-administration-fixtures.js";
@@ -69,6 +75,7 @@ async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `review-writer-${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const sessionToken = sessionCookieOf(answer);
 	const body = (await answer.json()) as { user: { id: string } };
 	if (answer.status !== 200 || sessionToken === null) {
@@ -314,6 +321,7 @@ describe("a writer who plays the whole state back to before the switch went on (
 			origin: "https://app.example.com",
 		});
 		const account = { email, userId: signedUp.user.id, sessionToken: signedUp.sessionToken };
+		await confirmAddressOf(mounted, email);
 		const codes = await generateCodes(account);
 		const savedCodes = await savedCodeRows(account.userId);
 		const savedSeal = `saved_seal_${randomBytes(4).toString("hex")}`;

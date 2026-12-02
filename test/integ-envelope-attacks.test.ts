@@ -9,7 +9,7 @@ import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createOAuthIdentityRepository } from "../src/core/oauth/identity-repository.js";
 import type { VelvePlugin } from "../src/core/plugin/config.js";
 import { createVelveAuth, registerPluginErrorCodes, VelveError } from "../src/index.js";
-import { configFor, requestTo } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, requestTo } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { rebindAfterOneRead } from "./envelope-read-fixtures.js";
@@ -84,6 +84,7 @@ async function signUp(on: Handler): Promise<{ email: string; userId: string }> {
 	expect((await on(requestTo("/sign-up", { body: { email, password: PASSWORD } }))).status).toBe(
 		200,
 	);
+	await confirmAddressUnder({ connection, schema }, v1, email);
 	const [row] = await connection.query<{ id: string }>(
 		`SELECT id FROM ${schema}.user WHERE email = $1`,
 		[email],

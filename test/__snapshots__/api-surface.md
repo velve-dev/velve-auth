@@ -175,25 +175,25 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
 } & {}, SetPasswordResult, "account_disabled" | "factor_already_enrolled" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "password_unacceptable" | "rate_limited" | "session_required">, Route<"password.change", "/password/change", {
   currentPassword: string;
   newPassword: string;
-} & {}, SetPasswordResult, "account_disabled" | "freshness_required" | "invalid_credentials" | "invalid_input" | "origin_not_allowed" | "password_unacceptable" | "rate_limited" | "session_required">, Route<"factor.totp.enroll.start", "/factor/totp/enroll/start", {} & {}, TotpEnrollment, "account_disabled" | "factor_already_enrolled" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.totp.enroll.finish", "/factor/totp/enroll/finish", {
+} & {}, SetPasswordResult, "account_disabled" | "freshness_required" | "invalid_credentials" | "invalid_input" | "origin_not_allowed" | "password_unacceptable" | "rate_limited" | "session_required">, Route<"factor.totp.enroll.start", "/factor/totp/enroll/start", {} & {}, TotpEnrollment, "account_disabled" | "address_not_confirmed" | "factor_already_enrolled" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.totp.enroll.finish", "/factor/totp/enroll/finish", {
   code: string;
-} & {}, void, "account_disabled" | "factor_already_enrolled" | "factor_not_enrolled" | "freshness_required" | "invalid_factor_code" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.totp.verify", "/factor/totp/verify", {
+} & {}, void, "account_disabled" | "address_not_confirmed" | "factor_already_enrolled" | "factor_not_enrolled" | "freshness_required" | "invalid_factor_code" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.totp.verify", "/factor/totp/verify", {
   code: string;
 } & {}, SignInResult, "invalid_factor_code" | "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited" | "too_many_factor_attempts">, Route<"factor.totp.remove", "/factor/totp/remove", {
   code: string;
 } & {}, void, "account_disabled" | "factor_not_enrolled" | "freshness_required" | "invalid_factor_code" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.recovery.generate", "/factor/recovery/generate", {} & {}, {
   codes: readonly string[];
-}, "account_disabled" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.recovery.verify", "/factor/recovery/verify", {
+}, "account_disabled" | "address_not_confirmed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.recovery.verify", "/factor/recovery/verify", {
   code: string;
 } & {}, SignInResult, "invalid_input" | "invalid_pending_authentication" | "invalid_recovery_code" | "origin_not_allowed" | "rate_limited" | "too_many_factor_attempts">, Route<"factor.recovery.remaining", "/factor/recovery/remaining", {} & {}, {
   remainingCount: number;
-}, "account_disabled" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.register.start", "/factor/webauthn/register/start", {} & {}, WebAuthnRegistrationChallenge, "account_disabled" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.register.finish", "/factor/webauthn/register/finish", {
+}, "account_disabled" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.register.start", "/factor/webauthn/register/start", {} & {}, WebAuthnRegistrationChallenge, "account_disabled" | "address_not_confirmed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.register.finish", "/factor/webauthn/register/finish", {
   challengeToken: string;
   label: string;
   response: Record<string, unknown>;
 } & {}, {
   credential: WebAuthnCredential;
-}, "account_disabled" | "authenticator_not_allowed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected">, Route<"factor.webauthn.authenticate.start", "/factor/webauthn/authenticate/start", {} & {}, WebAuthnAuthenticationChallenge, "factor_not_enrolled" | "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited">, Route<"factor.webauthn.authenticate.finish", "/factor/webauthn/authenticate/finish", {
+}, "account_disabled" | "address_not_confirmed" | "authenticator_not_allowed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected">, Route<"factor.webauthn.authenticate.start", "/factor/webauthn/authenticate/start", {} & {}, WebAuthnAuthenticationChallenge, "factor_not_enrolled" | "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited">, Route<"factor.webauthn.authenticate.finish", "/factor/webauthn/authenticate/finish", {
   challengeToken: string;
   response: Record<string, unknown>;
 } & {}, SignInResult, "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited" | "too_many_factor_attempts" | "webauthn_challenge_invalid" | "webauthn_credential_rejected">, Route<"factor.webauthn.list", "/factor/webauthn/list", {} & {}, WebAuthnCredential[], "account_disabled" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.rename", "/factor/webauthn/rename", {
@@ -1599,8 +1599,10 @@ type RedeemResetResult = {
   readonly pendingToken: PendingToken;
   readonly status: "second_factor_required";
 };
-/** what the two redeeming `/email/*` routes answer with, the account and nothing else */
+/** what the two redeeming `/email/*` routes answer with, the account and, after a first confirmation, the session replacing the one it was redeemed in */
 interface ChangedUser {
+  readonly session?: Session;
+  readonly sessionToken?: SessionToken;
   readonly user: User;
 }
 interface SignUpNamespace<M extends IdentityMode> {
@@ -1802,7 +1804,7 @@ export {
 ## core/http/error-map.d.mts
 
 //#region src/core/http/error-map.d.ts
-type VelveErrorCode = "account_disabled" | "authenticator_not_allowed" | "factor_already_enrolled" | "factor_not_enrolled" | "freshness_required" | "identity_already_linked" | "identity_limit_reached" | "identity_link_required" | "internal_error" | "invalid_credentials" | "invalid_factor_code" | "invalid_input" | "invalid_pending_authentication" | "invalid_recovery_code" | "invalid_token" | "ip_address_required" | "last_sign_in_method" | "oauth_flow_invalid" | "oauth_provider_error" | "origin_not_allowed" | "passkey_limit_reached" | "passkey_recovery_failed" | "password_unacceptable" | "proof_of_work_required" | "provider_not_configured" | "rate_limited" | "recovery_disabled" | "session_required" | "too_many_factor_attempts" | "username_invalid" | "username_taken" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected";
+type VelveErrorCode = "account_disabled" | "address_not_confirmed" | "authenticator_not_allowed" | "factor_already_enrolled" | "factor_not_enrolled" | "freshness_required" | "identity_already_linked" | "identity_limit_reached" | "identity_link_required" | "internal_error" | "invalid_credentials" | "invalid_factor_code" | "invalid_input" | "invalid_pending_authentication" | "invalid_recovery_code" | "invalid_token" | "ip_address_required" | "last_sign_in_method" | "oauth_flow_invalid" | "oauth_provider_error" | "origin_not_allowed" | "passkey_limit_reached" | "passkey_recovery_failed" | "password_unacceptable" | "proof_of_work_required" | "provider_not_configured" | "rate_limited" | "recovery_disabled" | "session_required" | "too_many_factor_attempts" | "username_invalid" | "username_taken" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected";
 /** an error code a plugin contributes, which begins with that plugin's id */
 type PluginErrorCode = `${string}.${string}`;
 type AnyErrorCode = VelveErrorCode | PluginErrorCode;
@@ -2245,7 +2247,7 @@ type OAuthRouteTable = readonly [Route<"signIn.oauth.start", "/sign-in/oauth/sta
   provider: string;
 } & {
   redirectPath?: string;
-}, OAuthRedirect, "account_disabled" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "provider_not_configured" | "rate_limited" | "session_required">, Route<"identity.unlink", "/identity/unlink", {
+}, OAuthRedirect, "account_disabled" | "address_not_confirmed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "provider_not_configured" | "rate_limited" | "session_required">, Route<"identity.unlink", "/identity/unlink", {
   identityId: string;
 } & {}, void, "account_disabled" | "freshness_required" | "invalid_input" | "last_sign_in_method" | "origin_not_allowed" | "rate_limited" | "session_required">];
 type OAuthSurface<M extends IdentityMode> = M extends IdentityMode ? ServerSurface<OAuthRouteTable> : never;

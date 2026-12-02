@@ -1,4 +1,4 @@
-import { actorOfResolvedSession } from "../db/actor.js";
+import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import type { SecondFactorCompletion } from "../factor/pending/complete.js";
 import { type PendingAuthenticationService, toPendingToken } from "../factor/pending/index.js";
 import type { PendingAuthentication, Session } from "../http/caller.js";
@@ -108,6 +108,21 @@ export async function accountRateLimitKeyOf(
 ): Promise<string> {
 	const user = await services.users.findUserById(userId);
 	return comparisonFormOf(user?.email ?? user?.username ?? userId);
+}
+
+//an address once confirmed is never unconfirmed again, so the account row read outside the lock decides (E-3951)
+export async function refuseUntilTheAddressIsConfirmed(
+	services: RouteServices,
+	actor: Actor,
+): Promise<void> {
+	if (services.identity.mode === "username") {
+		return;
+	}
+	const user = await services.users.findUserById(actor);
+	//whatever an account adds before anyone proved its address would outlive the owner's confirmation (S-LINK-10)
+	if (user !== null && user.emailVerifiedAt === null) {
+		throw new VelveError("address_not_confirmed");
+	}
 }
 
 const UNLIMITED: RateLimitRule = { perIpAddress: "none", perAccount: "none" };

@@ -9,7 +9,7 @@ import { createSessionToken } from "../src/core/session/token.js";
 import { checkTokenBinding } from "../src/core/token/binding.js";
 import { createVelveAuth, type SecurityStateReport, type VelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { generateRootKey } from "./keys-fixtures.js";
@@ -113,6 +113,7 @@ describe("T-KEY-5 with the maintenance step (S-KEY-5)", () => {
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
+		await confirmAddressUnder({ connection, schema }, ringV1(), "first@example.com");
 		const { secretBase32 } = await processA.factor.totp.enroll.start({
 			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,

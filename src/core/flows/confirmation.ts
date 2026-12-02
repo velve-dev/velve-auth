@@ -22,13 +22,14 @@ import type { ConfirmingSession } from "./environment.js";
 interface ConfirmationWrite {
 	readonly wasTheFirstConfirmation: boolean;
 	readonly passwordCredentialDeleted: boolean;
-	readonly revokedSessionCount: number;
+	/** the identities a first confirmation removed as they did not prove the address, by id */
+	readonly removedIdentityIds: readonly string[];
 }
 
 interface ConfirmationOutcome extends ConfirmationWrite {
 	/** the version and epoch the confirmation sealed, which a session it leads to is bound to */
 	readonly sealed: SealTarget;
-	/** the second factors the confirmation's verified read held */
+	/** the second factors the account holds once the confirmation is written */
 	readonly secondFactors: readonly SecondFactor[];
 	/** the seal written in the caller's transaction, which the caller records once that commits */
 	readonly toRecord: SealWritten<unknown>;
@@ -42,6 +43,8 @@ interface AddressConfirmation {
 	readonly actor: Actor;
 	readonly confirmingSession: ConfirmingSession | null;
 	readonly newEmail: string | null;
+	/** the providers whose verified address the operator takes as proof of the mailbox */
+	readonly trustedProviders: readonly string[];
 	readonly securityState: SecurityStateRuntime;
 	/** the token whose redemption confirms the address, which moves the account's token generation */
 	readonly spent: SpentToken;
@@ -84,38 +87,49 @@ function sessionIdOnTheAccount(session: ConfirmingSession | null, actor: Actor):
 	return session !== null && session.userId === actor ? session.sessionId : null;
 }
 
-function passwordSetInTheConfirmingSession(
+function componentsAfterConfirmation(
 	read: SecurityStateRead,
-	sessionId: string | null,
-): boolean {
-	return sessionId !== null && read.password?.setBySessionId === sessionId;
+	email: string | null,
+	written: ConfirmationWrite,
+) {
+	const password = written.passwordCredentialDeleted ? null : read.password;
+	if (!written.wasTheFirstConfirmation) {
+		return componentsAfter(read, { email, emailVerified: true, password });
+	}
+	return componentsAfter(read, {
+		email,
+		emailVerified: true,
+		password,
+		totp: null,
+		passkeys: [],
+		recoveryCodes: [],
+		passkeyRecovery: null,
+		identities: read.identities.filter(
+			(identity) => !written.removedIdentityIds.includes(identity.id),
+		),
+	});
 }
 
 //the deletion is unconditional as a guard would spare a pre-registered account (S-LINK-4)
 export async function confirmAddress(input: AddressConfirmation): Promise<ConfirmationOutcome> {
 	const sessionId = sessionIdOnTheAccount(input.confirmingSession, input.actor);
-	//the first confirmation that removes a password is a mass revocation and draws a new epoch (S-INTEG-3)
+	//the first confirmation revokes every session and so draws a new epoch (S-INTEG-3)
 	const sealed = await sealChange(
 		input.securityState,
 		input.actor,
 		{
-			epoch: (read) =>
-				!read.emailVerified &&
-				read.password !== null &&
-				!passwordSetInTheConfirmingSession(read, sessionId)
-					? "raise"
-					: "keep",
+			epoch: (read) => (read.emailVerified ? "keep" : "raise"),
 			moves: () => movesOfSpentToken(input.spent),
 			write: (tx, read) => {
 				refuseATokenWrittenBack(input.securityState, input.actor, input.spent, read);
-				return confirmUnderTheLock({ ...input, transaction: tx }, sessionId);
+				return confirmUnderTheLock(
+					{ ...input, transaction: tx },
+					sessionId,
+					input.newEmail ?? read.email,
+				);
 			},
-			after: (read, outcome) =>
-				componentsAfter(read, {
-					email: input.newEmail ?? read.email,
-					emailVerified: true,
-					password: outcome.passwordCredentialDeleted ? null : read.password,
-				}),
+			after: (read, written) =>
+				componentsAfterConfirmation(read, input.newEmail ?? read.email, written),
 		},
 		{
 			driver: input.transaction,
@@ -126,14 +140,50 @@ export async function confirmAddress(input: AddressConfirmation): Promise<Confir
 	return {
 		...sealed.written,
 		sealed: { version: sealed.version, sessionEpoch: sealed.sessionEpoch, ...sealed.generations },
-		secondFactors: secondFactorsOf(sealed.read),
+		//the first confirmation leaves no second factor standing (S-LINK-4)
+		secondFactors: sealed.written.wasTheFirstConfirmation ? [] : secondFactorsOf(sealed.read),
 		toRecord: sealed,
 	};
+}
+
+//an identity proves the address only where a trusted provider verified that same address (E-3949)
+function deleteUnprovenIdentitiesStatement(schema: string): string {
+	return `DELETE FROM ${qualifiedTableName(schema, "identity")}
+WHERE user_id = $1
+  AND NOT coalesce(provider IN (SELECT jsonb_array_elements_text($2::jsonb))
+                   AND provider_email_verified AND lower(provider_email) = $3, false)
+RETURNING id::text AS id`;
+}
+
+//every factor an unconfirmed account holds was added before anybody proved the address (S-LINK-4)
+function deleteEveryFactorStatements(schema: string): readonly string[] {
+	return [
+		`DELETE FROM ${qualifiedTableName(schema, "totp_used_step")} WHERE user_id = $1`,
+		`DELETE FROM ${qualifiedTableName(schema, "totp_credential")} WHERE user_id = $1`,
+		`DELETE FROM ${qualifiedTableName(schema, "webauthn_credential")} WHERE user_id = $1`,
+		`DELETE FROM ${qualifiedTableName(schema, "recovery_code")} WHERE user_id = $1`,
+		`DELETE FROM ${qualifiedTableName(schema, "passkey_recovery")} WHERE user_id = $1`,
+	];
+}
+
+async function deleteEveryOtherWayInNobodyProved(
+	input: AddressConfirmation,
+	address: string | null,
+): Promise<readonly string[]> {
+	for (const statement of deleteEveryFactorStatements(input.schema)) {
+		await input.transaction.query(statement, [input.actor]);
+	}
+	const removed = await input.transaction.query<{ id: string }>(
+		deleteUnprovenIdentitiesStatement(input.schema),
+		[input.actor, JSON.stringify(input.trustedProviders), address],
+	);
+	return removed.map((row) => row.id);
 }
 
 async function confirmUnderTheLock(
 	input: AddressConfirmation,
 	sessionId: string | null,
+	address: string | null,
 ): Promise<ConfirmationWrite> {
 	const marked = await input.transaction.query(markFirstConfirmationStatement(input.schema), [
 		input.actor,
@@ -150,21 +200,17 @@ async function confirmUnderTheLock(
 	}
 
 	if (!wasTheFirstConfirmation) {
-		return { wasTheFirstConfirmation, passwordCredentialDeleted: false, revokedSessionCount: 0 };
+		return { wasTheFirstConfirmation, passwordCredentialDeleted: false, removedIdentityIds: [] };
 	}
 
 	const passwordCredentialDeleted = await createPasswordProvenance({
 		driver: input.transaction,
 		schema: input.schema,
 	}).deleteUnlessSetInSession({ actor: input.actor, sessionId });
-
-	//an account that had no password loses nothing and keeps its sessions (E-608)
-	if (!passwordCredentialDeleted) {
-		return { wasTheFirstConfirmation, passwordCredentialDeleted, revokedSessionCount: 0 };
-	}
+	const removedIdentityIds = await deleteEveryOtherWayInNobodyProved(input, address);
 
 	const sessionRows = sessionRowsOn(input.sessions, input.transaction);
-	//a refusal must roll the redemption and the deleted password back with it (E-2730)
+	//a refusal must roll the redemption and the deleted ways in back with it (E-2730)
 	if (input.pluginRuntime.listensTo("beforeSessionRevoke")) {
 		await announceEachRevocation(
 			input.pluginRuntime,
@@ -176,7 +222,7 @@ async function confirmUnderTheLock(
 			input.transaction,
 		);
 	}
-	const revokedSessionCount = await sessionRows.deleteEverySessionOwnedBy({ actor: input.actor });
+	await sessionRows.deleteEverySessionOwnedBy({ actor: input.actor });
 
-	return { wasTheFirstConfirmation, passwordCredentialDeleted, revokedSessionCount };
+	return { wasTheFirstConfirmation, passwordCredentialDeleted, removedIdentityIds };
 }

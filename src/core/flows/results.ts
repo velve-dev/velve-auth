@@ -30,9 +30,11 @@ export type RedeemResetResult =
 			readonly pending: PendingAuthentication;
 	  };
 
-/** what the two redeeming `/email/*` routes answer with, the account and nothing else */
+/** what the two redeeming `/email/*` routes answer with, the account and, after a first confirmation, the session replacing the one it was redeemed in */
 export interface ChangedUser {
 	readonly user: User;
+	readonly sessionToken?: SessionToken;
+	readonly session?: Session;
 }
 
 export interface SignUpNamespace<M extends IdentityMode> {

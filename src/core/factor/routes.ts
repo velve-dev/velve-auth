@@ -5,6 +5,7 @@ import {
 	addressAndAccount,
 	addressOnly,
 	type RouteServices,
+	refuseUntilTheAddressIsConfirmed,
 } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import { completeResetBySecondFactor } from "../flows/reset.js";
@@ -166,6 +167,8 @@ const SESSION_ERRORS = [
 
 const FRESH_SESSION_ERRORS = [...SESSION_ERRORS, "freshness_required"] as const;
 
+const ADDING_ERRORS = [...FRESH_SESSION_ERRORS, "address_not_confirmed"] as const;
+
 //a get without fields cannot fail validation so it declares no invalid input
 const READING_SESSION_ERRORS = [
 	"session_required",
@@ -262,7 +265,7 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		method: "POST",
 		path: "/factor/totp/enroll/start",
 		input: object({}),
-		errors: [...FRESH_SESSION_ERRORS, "factor_already_enrolled"] as const,
+		errors: [...ADDING_ERRORS, "factor_already_enrolled"] as const,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
@@ -270,6 +273,7 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		//an unconfirmed row guards nothing so an abandoned enrolment is harmless
 		handler: async (_input, context): Promise<TotpEnrollment> => {
 			const actor = actorOf(services, context.session);
+			await refuseUntilTheAddressIsConfirmed(services, actor);
 			return totp.enroll.start({ actor, accountName: await accountNameOf(services, actor) });
 		},
 	});
@@ -280,7 +284,7 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		path: "/factor/totp/enroll/finish",
 		input: object({ code: string() }),
 		errors: [
-			...FRESH_SESSION_ERRORS,
+			...ADDING_ERRORS,
 			"invalid_factor_code",
 			"factor_not_enrolled",
 			"factor_already_enrolled",
@@ -291,6 +295,7 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		rateLimit: addressAndAccount(services),
 		handler: async (input, context): Promise<void> => {
 			const actor = actorOf(services, context.session);
+			await refuseUntilTheAddressIsConfirmed(services, actor);
 			await spendAccountToken(services, context, actor);
 			await totp.enroll.finish({ actor, code: input.code });
 		},
@@ -349,14 +354,17 @@ function recoveryRoutes(services: RouteServices, recovery: RecoveryCodeService) 
 		method: "POST",
 		path: "/factor/recovery/generate",
 		input: object({}),
-		errors: FRESH_SESSION_ERRORS,
+		errors: ADDING_ERRORS,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//the plaintext codes must leave the process here and never again
-		handler: async (_input, context): Promise<{ codes: readonly string[] }> =>
-			recovery.generate({ actor: actorOf(services, context.session) }),
+		handler: async (_input, context): Promise<{ codes: readonly string[] }> => {
+			const actor = actorOf(services, context.session);
+			await refuseUntilTheAddressIsConfirmed(services, actor);
+			return recovery.generate({ actor });
+		},
 	});
 
 	const verify = defineRoute({
@@ -409,13 +417,14 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		method: "POST",
 		path: "/factor/webauthn/register/start",
 		input: object({}),
-		errors: FRESH_SESSION_ERRORS,
+		errors: ADDING_ERRORS,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		handler: async (_input, context): Promise<WebAuthnRegistrationChallenge> => {
 			const actor = actorOf(services, context.session);
+			await refuseUntilTheAddressIsConfirmed(services, actor);
 			return webauthn.register.start({ actor, userName: await accountNameOf(services, actor) });
 		},
 	});
@@ -426,7 +435,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		path: "/factor/webauthn/register/finish",
 		input: object({ challengeToken: string(), response: unknownRecord(), label: string() }),
 		errors: [
-			...FRESH_SESSION_ERRORS,
+			...ADDING_ERRORS,
 			"webauthn_challenge_invalid",
 			"webauthn_credential_rejected",
 			"webauthn_credential_not_discoverable",
@@ -437,13 +446,16 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//a label is required so several credentials stay distinguishable
-		handler: async (input, context): Promise<{ credential: WebAuthnCredential }> =>
-			webauthn.register.finish({
-				actor: actorOf(services, context.session),
+		handler: async (input, context): Promise<{ credential: WebAuthnCredential }> => {
+			const actor = actorOf(services, context.session);
+			await refuseUntilTheAddressIsConfirmed(services, actor);
+			return webauthn.register.finish({
+				actor,
 				challengeToken: input.challengeToken,
 				response: input.response as unknown as RegistrationResponseJSON,
 				label: input.label,
-			}),
+			});
+		},
 	});
 
 	const authenticateStart = defineRoute({

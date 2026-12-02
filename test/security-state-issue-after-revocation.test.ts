@@ -3,7 +3,7 @@ import { lockAccountRowStatement } from "../src/core/db/lock.js";
 import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
 import { createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { postTo } from "./flows-fixtures.js";
@@ -63,6 +63,7 @@ async function victimWithTotp(): Promise<{ email: string; session: string; secre
 	accounts += 1;
 	const email = `victim${accounts}@example.com`;
 	const signedUp = await mounted.handler(postTo("/sign-up", { email, password: OLD_PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const session = cookieIn(signedUp, DEFAULT_COOKIE_NAMES.session);
 	if (session === null) {
 		throw new Error("no session from sign-up");

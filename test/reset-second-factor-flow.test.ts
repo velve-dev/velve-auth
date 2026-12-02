@@ -4,7 +4,7 @@ import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { VelvePlugin } from "../src/core/plugin/config.js";
 import { registerPluginErrorCodes, VelveError } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { difference, postTo } from "./flows-fixtures.js";
 import { secretBytesOfBase32 } from "./totp-fixtures.js";
@@ -132,6 +132,7 @@ async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `reset-factor-${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session);
 	const body = (await answer.json()) as { user: { id: string } };
 	if (answer.status !== 200 || sessionToken === null || sessionToken === "") {

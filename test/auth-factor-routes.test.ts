@@ -4,7 +4,7 @@ import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { readsPendingCookie } from "../src/core/http/route.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
 import { widestVelveAuth } from "./client-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { difference, postTo } from "./flows-fixtures.js";
@@ -69,6 +69,7 @@ async function signUp(): Promise<{ email: string; sessionToken: string }> {
 	accounts += 1;
 	const email = `factor${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const sessionToken = sessionCookie(answer);
 	if (answer.status !== 200 || sessionToken === null) {
 		throw new Error(`the sign-up answered ${answer.status} without a session`);

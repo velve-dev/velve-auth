@@ -6,7 +6,7 @@ import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, createLogSink, testKeyProvider } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, createLogSink, testKeyProvider } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { difference, postTo } from "./flows-fixtures.js";
@@ -116,6 +116,7 @@ async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `review-mail-${accounts}@example.com`;
 	const answer = await handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressUnder(migrated, keys, email);
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session);
 	const body = (await answer.json()) as { user: { id: string } };
 	if (answer.status !== 200 || sessionToken === null) {

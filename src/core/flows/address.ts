@@ -3,19 +3,24 @@ import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
 import { normaliseEmail } from "../identity/normalise.js";
+import { createSessionUnderHooks } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
+import type { SealTarget } from "../security-state/sealing.js";
 import { ONE_TIME_TOKEN_PURPOSES } from "../token/purpose.js";
 import { mintArtefact, redeemOrRefuse, sendOrUndo } from "./artefact.js";
 import { confirmAddress } from "./confirmation.js";
 import {
 	accountOrDisabledOfRedemption,
+	type ConfirmingSession,
 	DisabledRedemption,
 	type FlowEnvironment,
 	mailerOf,
+	observedIn,
 	readAccountOfSession,
 	readUserOrRefuse,
 	refuseADisabledAccount,
 	sessionOfCaller,
+	trustedProvidersOf,
 } from "./environment.js";
 import type { ChangedUser } from "./results.js";
 
@@ -87,19 +92,57 @@ export async function redeemVerification(
 			actor: account.actor,
 			confirmingSession,
 			newEmail: null,
+			trustedProviders: trustedProvidersOf(environment),
 			securityState: environment.services.securityState,
 			spent: redeemed.spent,
 		});
-		return { userId: account.user.id, toRecord: confirmed.toRecord };
+		return { userId: account.user.id, confirmed };
 	});
 	if (redemption instanceof DisabledRedemption) {
 		recordSealLater(environment.services.securityState, redemption.toRecord, "token_redemption");
 		refuseADisabledAccount();
 	}
-	recordSealLater(environment.services.securityState, redemption.toRecord, "token_redemption");
-	const userId = redemption.userId;
+	const { userId, confirmed } = redemption;
+	recordSealLater(environment.services.securityState, confirmed.toRecord, "token_redemption");
+	const replaced = await replaceTheConfirmingSession(environment, context, {
+		userId,
+		confirmed,
+		confirmingSession,
+	});
 
-	return { user: await readUserOrRefuse(environment, driver, userId) };
+	return { user: await readUserOrRefuse(environment, driver, userId), ...replaced };
+}
+
+//a first confirmation revoked the session it was redeemed in and its holder gets a fresh one (E-3950)
+async function replaceTheConfirmingSession(
+	environment: FlowEnvironment,
+	context: RequestContext,
+	input: {
+		readonly userId: string;
+		readonly confirmed: { readonly wasTheFirstConfirmation: boolean; readonly sealed: SealTarget };
+		readonly confirmingSession: ConfirmingSession | null;
+	},
+): Promise<Pick<ChangedUser, "sessionToken" | "session">> {
+	const { confirmed, confirmingSession, userId } = input;
+	if (!confirmed.wasTheFirstConfirmation || confirmingSession?.userId !== userId) {
+		return {};
+	}
+	const { factors } = confirmingSession;
+	const issued = await createSessionUnderHooks(
+		environment.services.pluginRuntime.hooks,
+		{ userId, factors },
+		() =>
+			environment.services.sessions.issueReplacingPresented({
+				completes: "address_confirmation",
+				authorisedBy: confirmed.sealed,
+				presentedToken: context.sessionToken,
+				userId,
+				factors,
+				observed: observedIn(context),
+			}),
+	);
+	context.cookies.setSession(issued.token);
+	return { sessionToken: issued.token, session: issued.session };
 }
 
 //a taken target address must only be detected when the token is redeemed (E-606)
@@ -171,6 +214,7 @@ export async function redeemChange(
 			actor: account.actor,
 			confirmingSession,
 			newEmail,
+			trustedProviders: trustedProvidersOf(environment),
 			securityState: environment.services.securityState,
 			spent: redeemed.spent,
 		});
@@ -180,16 +224,22 @@ export async function redeemChange(
 			previousEmail: confirmed.toRecord.read.email,
 			newEmail,
 		};
-		return { change, toRecord: confirmed.toRecord };
+		return { change, confirmed };
 	});
 	if (redemption instanceof DisabledRedemption) {
 		recordSealLater(environment.services.securityState, redemption.toRecord, "token_redemption");
 		refuseADisabledAccount();
 	}
-	recordSealLater(environment.services.securityState, redemption.toRecord, "token_redemption");
-	await tellOfTheCommittedChange(environment, redemption.change);
+	const { change, confirmed } = redemption;
+	recordSealLater(environment.services.securityState, confirmed.toRecord, "token_redemption");
+	await tellOfTheCommittedChange(environment, change);
+	const replaced = await replaceTheConfirmingSession(environment, context, {
+		userId: change.userId,
+		confirmed,
+		confirmingSession,
+	});
 
-	return { user: await readUserOrRefuse(environment, driver, redemption.change.userId) };
+	return { user: await readUserOrRefuse(environment, driver, change.userId), ...replaced };
 }
 
 interface CommittedChange {

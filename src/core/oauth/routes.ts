@@ -1,5 +1,5 @@
 import type { Identity, OAuthRedirect } from "../auth/results.js";
-import type { RouteServices } from "../auth/routes.js";
+import { type RouteServices, refuseUntilTheAddressIsConfirmed } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import type { Session } from "../http/caller.js";
@@ -174,6 +174,7 @@ export function oauthRoutes(services: RouteServices) {
 			"freshness_required",
 			"account_disabled",
 			"provider_not_configured",
+			"address_not_confirmed",
 			"rate_limited",
 			"origin_not_allowed",
 		] as const,
@@ -181,15 +182,18 @@ export function oauthRoutes(services: RouteServices) {
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
-		handler: async (input, context): Promise<OAuthRedirect> =>
-			answerWithStatePointer(
+		handler: async (input, context): Promise<OAuthRedirect> => {
+			const linkTo = linkStartOf(services, context.session);
+			await refuseUntilTheAddressIsConfirmed(services, linkTo.actor);
+			return answerWithStatePointer(
 				context,
 				await oauth.beginFlow({
 					providerId: input.provider,
 					...(input.redirectPath === undefined ? {} : { redirectPath: input.redirectPath }),
-					linkTo: linkStartOf(services, context.session),
+					linkTo,
 				}),
-			),
+			);
+		},
 	});
 
 	const unlink = defineRoute({
@@ -296,6 +300,7 @@ export type OAuthRouteTable = readonly [
 		| "session_required"
 		| "freshness_required"
 		| "provider_not_configured"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"identity.unlink",

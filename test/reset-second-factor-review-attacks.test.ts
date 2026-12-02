@@ -13,7 +13,14 @@ import {
 	VelveError,
 } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, createLogSink, type LogSink, TEST_ORIGIN } from "./auth-fixtures.js";
+import {
+	configFor,
+	confirmAddressUnder,
+	createLogSink,
+	type LogSink,
+	TEST_ORIGIN,
+	testKeyProvider,
+} from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { difference, postTo } from "./flows-fixtures.js";
@@ -91,6 +98,7 @@ const SPY: VelvePlugin<"reviewspy"> = {
 const sent: EmailMessage[] = [];
 const alarms: SecurityStateAlarm[] = [];
 const bodies: string[] = [];
+const keys = testKeyProvider();
 let migrated: MigratedSchema;
 let pool: Awaited<ReturnType<typeof openConnectionPool>>;
 let auth: VelveAuth<"email">;
@@ -116,6 +124,7 @@ beforeAll(async () => {
 		configFor({
 			database: changingTheAccountBeforeTheCompletion(pool),
 			schema: migrated.schema,
+			keys,
 			clock,
 			log: log.write,
 			plugins: [SPY],
@@ -178,6 +187,7 @@ async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `reset-review-${accounts}@example.com`;
 	const answer = await handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressUnder(migrated, keys, email);
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session);
 	const body = (await answer.json()) as { user: { id: string } };
 	if (answer.status !== 200 || sessionToken === null) {

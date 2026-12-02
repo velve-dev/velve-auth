@@ -12,6 +12,7 @@ import type {
 import { createVelveAuth } from "../src/index.js";
 import {
 	configFor,
+	confirmAddressOf,
 	createLogSink,
 	type LogSink,
 	TEST_ORIGIN,
@@ -19,6 +20,7 @@ import {
 } from "./auth-fixtures.js";
 import { dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
+import { resealDirectly } from "./security-state-fixtures.js";
 import { createVirtualAuthenticator, type VirtualAuthenticator } from "./webauthn-simulator.js";
 
 /**
@@ -49,6 +51,8 @@ export interface RecoveryBench {
 	readonly log: LogSink;
 	/** the answer the waiting period function gives the next time it is asked */
 	waitingPeriod: unknown;
+	/** seals an account again after a test changed its rows by SQL, as the library would have */
+	reseal(userId: string): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -77,6 +81,7 @@ export async function openRecoveryBench(
 	const alarms: SecurityStateAlarm[] = [];
 	const waitingPeriodsAskedFor: unknown[] = [];
 	const log = createLogSink();
+	const keys = overrides.keys ?? testKeyProvider();
 	const bench = {
 		migrated,
 		sent,
@@ -92,7 +97,7 @@ export async function openRecoveryBench(
 		configFor({
 			database: recording(migrated.connection, calls),
 			schema: migrated.schema,
-			keys: testKeyProvider(),
+			keys,
 			log: log.write,
 			email: {
 				send: (message) => {
@@ -136,6 +141,7 @@ export async function openRecoveryBench(
 	return Object.assign(bench, {
 		auth,
 		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		reseal: (userId: string) => resealDirectly(migrated.connection, migrated.schema, keys, userId),
 		close: async () => {
 			await dropSchema(migrated.connection, migrated.schema);
 			await migrated.connection.close();
@@ -194,6 +200,10 @@ export async function signUp(bench: RecoveryBench): Promise<Account> {
 	if (answer.status !== 200 || sessionToken === null) {
 		throw new Error(`the sign-up answered ${answer.status} without a session`);
 	}
+	await confirmAddressOf(
+		{ connection: bench.migrated.connection, schema: bench.migrated.schema, reseal: bench.reseal },
+		email,
+	);
 	return { email, userId: body.user.id, sessionToken };
 }
 

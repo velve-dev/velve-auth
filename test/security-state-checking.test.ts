@@ -4,7 +4,13 @@ import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, requestTo, TEST_ORIGIN } from "./auth-fixtures.js";
+import {
+	confirmAddressOf,
+	type MountedAuth,
+	mountAuth,
+	requestTo,
+	TEST_ORIGIN,
+} from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { normalisedAnswer, postTo } from "./flows-fixtures.js";
 import {
@@ -88,6 +94,7 @@ async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `checking${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	expect(answer.status).toBe(200);
 	const userId = ((await answer.json()) as { user: { id: string } }).user.id;
 	const session = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";

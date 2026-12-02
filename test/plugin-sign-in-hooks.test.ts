@@ -4,7 +4,7 @@ import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { PluginHooks, VelvePlugin } from "../src/core/plugin/config.js";
 import { registerPluginErrorCodes, VelveError } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
@@ -162,6 +162,7 @@ interface Account {
 async function signUp(): Promise<Account> {
 	const email = freshAddress();
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	expect(answer.status).toBe(200);
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";
 	const userId = (await userIdOf(email)) ?? "";
@@ -462,13 +463,14 @@ describe("magic-link sign-in runs the sign-in and session hooks (3.11, 3.15 G)",
 
 	it("creates no session when beforeSessionCreate refuses", async () => {
 		const account = await signUp();
+		const before = await sessionRowsOf(account.userId);
 		const token = await mailedMagicLink(account.email);
 		refuseAt = "beforeSessionCreate";
 
 		const refused = await redeemMagicLink(token);
 
 		expect(refused.status).toBe(403);
-		expect(await sessionRowsOf(account.userId)).toBe(0);
+		expect(await sessionRowsOf(account.userId)).toBe(before);
 	});
 });
 
@@ -530,9 +532,10 @@ describe("second-factor completion runs the session hooks and afterSignIn (3.11,
 	});
 
 	it("reports oauth as the method of an OAuth sign-in completed by a second factor", async () => {
-		nextProviderAccount();
+		const email = nextProviderAccount();
 		const signedUp = await oauthCallback();
 		const sessionToken = cookieIn(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
+		await confirmAddressOf(mounted, email);
 		const secret = await enrolTotp(sessionToken);
 
 		const first = await oauthCallback();
