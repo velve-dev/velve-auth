@@ -92,7 +92,7 @@ that states the rule.
 - **S-LINK-1** — The only key between a provider identity and an account is `(provider, subject)`.
 - **S-LINK-2** — A provider identity joins an existing account only through `identity.link.start` from a session of that account; a sign-in through a new identity whose address an account has writes nothing and answers `identity_link_required`.
 - **S-LINK-3** — `velve.identity.subject` holds the provider's stable id, never an email address.
-- **S-LINK-4** — The first confirmation of an address deletes every passkey, TOTP secret, recovery code and waiting passkey recovery, every identity that did not prove the address, and a password set in another session, and revokes every session of the account.
+- **S-LINK-4** — The first confirmation of an address, by link, magic link, address change or mailed password reset, deletes every passkey, TOTP secret, recovery code and waiting passkey recovery, every identity that did not prove the address, and a password set in another session, and revokes every session of the account.
 - **S-LINK-5** — If a provider reports no email, `velve.user.email` stays NULL in mode `username`.
 - **S-LINK-6** — `provider_email_verified` is stored per identity and updated at every sign-in.
 - **S-LINK-7** — Linking another identity issues a new session row with a new token.
@@ -871,3 +871,4 @@ that states the rule.
 - **E-3949** — An identity proves an address only where a trusted provider verified that same address, and only such an identity outlives the first confirmation.
 - **E-3950** — A first confirmation by link redeemed in a session of the account replaces that session with a fresh one carrying the same factors.
 - **E-3951** — The address gate reads the account row before the change, as an address once confirmed is never unconfirmed again.
+- **E-3952** — A mailed password reset on an account whose address is not confirmed is its first confirmation, written through the same write in the reset's sealed change before the new password, and no factor set before holds it back.
