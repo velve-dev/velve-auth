@@ -60,6 +60,7 @@ import {
 	sendOrUndo,
 	subjectOfAddress,
 } from "./artefact.js";
+import { changedByConfirmation, confirmUnderTheLock } from "./confirmation.js";
 import { type DerivedPassword, derivePassword, writePassword } from "./credential.js";
 import {
 	type FlowEnvironment,
@@ -67,6 +68,7 @@ import {
 	observedIn,
 	refuseADisabledAccount,
 	refuseALinkWhileRecoveryIsDisabled,
+	trustedProvidersOf,
 } from "./environment.js";
 import type { RedeemResetResult, SetPasswordResult } from "./results.js";
 
@@ -189,6 +191,8 @@ async function replacePassword(
 		readonly moves?: GenerationMoves;
 		/** the second factors that hold the replacement back, read under the lock, where the path asks for one */
 		readonly heldBackBy?: (read: SecurityStateRead) => readonly SecondFactor[];
+		/** set where the replacement redeems a mailed link, which proves the mailbox as a confirmation does */
+		readonly provesTheMailbox?: true;
 		readonly issue: ReplacementIssue;
 	},
 ): Promise<ReplacedPassword> {
@@ -209,7 +213,7 @@ async function replacePassword(
 				const claimed = await input.claim(tx, read);
 				const heldBackFor = heldBackBy(read);
 				if (claimed.disabled || heldBackFor.length > 0) {
-					return { claimed, stored: null, revoked: 0, heldBackFor };
+					return { claimed, stored: null, revoked: 0, heldBackFor, confirmed: null };
 				}
 				//a refused session refuses the reset before any revocation is announced (E-2796)
 				await hooksOnTheTransaction(pluginRuntime.hooks, tx).beforeSessionCreate({
@@ -230,16 +234,36 @@ async function replacePassword(
 					);
 				}
 				const revoked = await sessionRows.deleteEverySessionOwnedBy({ actor: claimed.actor });
+				//a link into an account whose address nobody confirmed is its first confirmation (S-LINK-4)
+				const confirmed =
+					input.provesTheMailbox === true && !read.emailVerified
+						? await confirmUnderTheLock(
+								{
+									transaction: tx,
+									schema,
+									pluginRuntime,
+									sessions,
+									actor: claimed.actor,
+									newEmail: null,
+									trustedProviders: trustedProvidersOf(environment),
+								},
+								null,
+								read.email,
+							)
+						: null;
 				//the storing session must be written with the password in one statement (E-626)
 				const stored = await writePassword(
 					{ driver: tx, keys, schema, password: environment.services.password },
 					{ actor: claimed.actor, derived: input.derived, setBySessionId: sessionId },
 				);
-				return { claimed, stored, revoked, heldBackFor };
+				return { claimed, stored, revoked, heldBackFor, confirmed };
 			},
 			after: (read, written) =>
 				componentsAfter(read, {
 					recoveryCodes: withoutTheSpentCode(read, written.claimed.spentCode),
+					...(written.confirmed === null
+						? {}
+						: changedByConfirmation(read, read.email, written.confirmed)),
 					...(written.stored === null
 						? {}
 						: {
@@ -298,6 +322,11 @@ function recordedAfterCommit(
 	return replaced.result;
 }
 
+//a factor set before anybody proved the address goes with the reset's first confirmation and holds nothing back (E-3952)
+function secondFactorsOfAConfirmedAccount(read: SecurityStateRead): readonly SecondFactor[] {
+	return read.emailVerified ? secondFactorsOf(read) : NO_FACTOR_HOLDS_IT_BACK;
+}
+
 export async function redeemReset(
 	environment: FlowEnvironment,
 	context: RequestContext,
@@ -325,7 +354,8 @@ export async function redeemReset(
 			occasion: "token_redemption",
 			moves: movesOfSpentToken(redeemed.spent),
 			//recovery codes count as a second factor here as they do at sign-in (E-3633)
-			heldBackBy: secondFactorsOf,
+			heldBackBy: secondFactorsOfAConfirmedAccount,
+			provesTheMailbox: true,
 			issue: ISSUE_OF_A_RESET,
 			claim: async (_tx, read) => {
 				refuseUnlessTheAddressIsStillTheAccounts(environment.services, redeemed, read.email);
@@ -464,6 +494,7 @@ export async function completeResetBySecondFactor(
 			}),
 			refusal: BROKEN_STATE_ON_FACTOR[checked.factor],
 			occasion: "factor_check",
+			provesTheMailbox: true,
 			issue: { completes: SECOND_FACTOR_PATH[checked.factor], factors },
 			//a change of the account since the factor check answers as the factor fails (S-INTEG-5)
 			claim: async (_tx, read) => {

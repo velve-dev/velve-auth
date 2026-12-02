@@ -19,6 +19,7 @@ import { movesOfSpentToken, refuseATokenWrittenBack } from "./artefact.js";
 import { createPasswordProvenance } from "./credential.js";
 import type { ConfirmingSession } from "./environment.js";
 
+/** what the write of a confirmation under the account lock did */
 interface ConfirmationWrite {
 	readonly wasTheFirstConfirmation: boolean;
 	readonly passwordCredentialDeleted: boolean;
@@ -49,6 +50,18 @@ interface AddressConfirmation {
 	/** the token whose redemption confirms the address, which moves the account's token generation */
 	readonly spent: SpentToken;
 }
+
+/** what a confirmation writes with, for a path that proves the mailbox inside a sealed change of its own */
+type ConfirmationUnderTheLock = Pick<
+	AddressConfirmation,
+	| "transaction"
+	| "schema"
+	| "pluginRuntime"
+	| "sessions"
+	| "actor"
+	| "newEmail"
+	| "trustedProviders"
+>;
 
 function markFirstConfirmationStatement(schema: string): string {
 	//two concurrent redemptions must not both find the address unconfirmed (S-LINK-4)
@@ -87,16 +100,17 @@ function sessionIdOnTheAccount(session: ConfirmingSession | null, actor: Actor):
 	return session !== null && session.userId === actor ? session.sessionId : null;
 }
 
-function componentsAfterConfirmation(
+/** the components a confirmation replaced, which its caller seals together with its own */
+export function changedByConfirmation(
 	read: SecurityStateRead,
 	email: string | null,
 	written: ConfirmationWrite,
-) {
+): Partial<SecurityStateRead> {
 	const password = written.passwordCredentialDeleted ? null : read.password;
 	if (!written.wasTheFirstConfirmation) {
-		return componentsAfter(read, { email, emailVerified: true, password });
+		return { email, emailVerified: true, password };
 	}
-	return componentsAfter(read, {
+	return {
 		email,
 		emailVerified: true,
 		password,
@@ -107,7 +121,7 @@ function componentsAfterConfirmation(
 		identities: read.identities.filter(
 			(identity) => !written.removedIdentityIds.includes(identity.id),
 		),
-	});
+	};
 }
 
 //the deletion is unconditional as a guard would spare a pre-registered account (S-LINK-4)
@@ -129,7 +143,7 @@ export async function confirmAddress(input: AddressConfirmation): Promise<Confir
 				);
 			},
 			after: (read, written) =>
-				componentsAfterConfirmation(read, input.newEmail ?? read.email, written),
+				componentsAfter(read, changedByConfirmation(read, input.newEmail ?? read.email, written)),
 		},
 		{
 			driver: input.transaction,
@@ -167,7 +181,7 @@ function deleteEveryFactorStatements(schema: string): readonly string[] {
 }
 
 async function deleteEveryOtherWayInNobodyProved(
-	input: AddressConfirmation,
+	input: ConfirmationUnderTheLock,
 	address: string | null,
 ): Promise<readonly string[]> {
 	for (const statement of deleteEveryFactorStatements(input.schema)) {
@@ -180,8 +194,9 @@ async function deleteEveryOtherWayInNobodyProved(
 	return removed.map((row) => row.id);
 }
 
-async function confirmUnderTheLock(
-	input: AddressConfirmation,
+//a path that proves the mailbox confirms through this write and never one of its own (S-LINK-4)
+export async function confirmUnderTheLock(
+	input: ConfirmationUnderTheLock,
 	sessionId: string | null,
 	address: string | null,
 ): Promise<ConfirmationWrite> {
