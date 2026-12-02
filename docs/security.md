@@ -116,7 +116,8 @@ password reset or passkey recovery) removes, in the transaction that confirms:
   replaces that session with a fresh one.
 
 Each adding request checks under the account lock that the address is confirmed
-and its session still exists. A reset with a recovery code proves only the code
+and its session still exists, and an address-change or confirmation link asked
+for in a session is kept only while that session still exists. A reset with a recovery code proves only the code
 and confirms nothing; an unconfirmed account cannot hold codes.
 
 ## The sealed security state

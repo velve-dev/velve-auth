@@ -872,3 +872,4 @@ that states the rule.
 - **E-3950** — A first confirmation by link redeemed in a session of the account replaces that session with a fresh one carrying the same factors, issued and asked of `beforeSessionCreate` in the confirming transaction.
 - **E-3951** — A write that adds a way in checks under the account lock that the address is confirmed and the calling session still exists; a start that writes no way in refuses early from the account row.
 - **E-3952** — A mailed password reset on an account whose address is not confirmed is its first confirmation, written through the same write in the reset's sealed change before the new password, and no factor set before holds it back.
+- **E-3953** — A link asked for in a session is minted first and then kept only if the asking session still stands under the account lock, so a link minted after a first confirmation ended that session is never sent.
