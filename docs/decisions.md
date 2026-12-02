@@ -16,7 +16,7 @@ that states the rule.
 - **S-TIM-4** — A session is resolved by looking up `sha256(token)` only.
 - **S-TIM-5** — The rehash after a sign-in runs in the background after the response is sent.
 - **S-TIM-6** — Every endpoint that must not reveal whether an account exists does the same work either way and calls `send` exactly once.
-- **S-TIM-7** — An unconfirmed address does not change the sign-in; it shows only as `User.emailVerifiedAt`.
+- **S-TIM-7** — An unconfirmed address does not change the sign-in; it shows only to the account itself, as `User.emailVerifiedAt` and `address_not_confirmed`.
 - **S-FIX-1** — Every sign-in, second-factor completion, password change and new linked identity inserts a new session row with a new token and deletes the previous row in the same transaction.
 - **S-FIX-2** — No statement updates `velve.session.user_id`.
 - **S-FIX-3** — After an S-FIX-1 event the previous token gets the same answer as no cookie, and its row is gone.
@@ -92,11 +92,12 @@ that states the rule.
 - **S-LINK-1** — The only key between a provider identity and an account is `(provider, subject)`.
 - **S-LINK-2** — A provider identity joins an existing account only through `identity.link.start` from a session of that account; a sign-in through a new identity whose address an account has writes nothing and answers `identity_link_required`.
 - **S-LINK-3** — `velve.identity.subject` holds the provider's stable id, never an email address.
-- **S-LINK-4** — When an address is confirmed for the first time and the password was set in another session, the password is deleted and every session revoked.
+- **S-LINK-4** — The first confirmation of an address deletes every passkey, TOTP secret, recovery code and waiting passkey recovery, every identity that did not prove the address, and a password set in another session, and revokes every session of the account.
 - **S-LINK-5** — If a provider reports no email, `velve.user.email` stays NULL in mode `username`.
 - **S-LINK-6** — `provider_email_verified` is stored per identity and updated at every sign-in.
 - **S-LINK-7** — Linking another identity issues a new session row with a new token.
 - **S-LINK-9** — While a passkey recovery waits, every session of the account sees it and can cancel it, and its start is announced to the address and through `afterPasskeyRecoveryStart` with the `userId` only.
+- **S-LINK-10** — In modes with an address, an account whose address is not confirmed enrols no TOTP, generates no recovery codes, registers no passkey and links no identity, and answers `address_not_confirmed`.
 - **S-CACHE-1** — The core answers "who is signed in" with a database query on every request.
 - **S-CACHE-2** — Session resolution is one query joined on `velve.user` that checks both deadlines and `disabled_at`.
 - **S-CACHE-3** — Disabling an account takes effect on the next request of every session.
@@ -170,7 +171,7 @@ that states the rule.
 - **L-9** — A regressing WebAuthn `sign_count` is reported, not rejected, and the stored counter keeps the highest value seen.
 - **L-10** — Session metadata, the address and the user agent, is stored truncated by default.
 - **L-11** — Expired rows are removed by the named operation `maintenance.sweep()`, not by a background timer.
-- **L-12** — A pre-created account loses its password when somebody else confirms its address first.
+- **L-12** — A pre-created account loses every way in and every session its creator had when somebody else confirms its address first.
 - **L-13** — The last way to sign in to an account may not be removed.
 
 ## Design decisions
@@ -331,7 +332,6 @@ that states the rule.
 - **E-602** — A taken address at sign-up gets the same answer as a free one.
 - **E-606** — An address change checks for a taken target only when the token is redeemed.
 - **E-607** — The `/email/*` routes with a session declare `account_disabled`.
-- **E-608** — A first confirmation on an account with no password revokes nothing.
 - **E-609** — A password with no recorded session counts as set in a different session.
 - **E-610** — A reset revokes the sessions before it writes the password, in one sealed transaction.
 - **E-612** — A token removal hands back its proof of the owner, not a flag.
@@ -868,3 +868,6 @@ that states the rule.
 - **E-3946** — An anchor floor that throws while it is read is the `anchor_unavailable` alarm.
 - **E-3947** — A plugin's `revokeSession` may end any account's session; every call names its actor and is logged, and it is announced unless it runs inside a revocation hook (E-641) or names a session that is not a library row.
 - **E-3948** — A `before…` hook, and `afterUserCreate` or a sign-up's `afterSessionCreate` inside the sign-up transaction, refuse by throwing and nothing is written; every other `after…` hook comes after the write, so its throw is logged and the answer fails with `internal_error` while the write stands.
+- **E-3949** — An identity proves an address only where a trusted provider verified that same address, and only such an identity outlives the first confirmation.
+- **E-3950** — A first confirmation by link redeemed in a session of the account replaces that session with a fresh one carrying the same factors.
+- **E-3951** — The address gate reads the account row before the change, as an address once confirmed is never unconfirmed again.

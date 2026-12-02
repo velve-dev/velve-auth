@@ -173,7 +173,9 @@ await client.password.redeemReset({ token, newPassword });
 
 The other redeem calls are `client.email.redeemVerification`,
 `client.email.redeemChange` and `client.signIn.magicLink.redeem`, each taking
-`{ token }`.
+`{ token }`. The first confirmation of an address ends every session of the
+account ([security](security.md#unconfirmed-addresses)); redeemed in a session
+of that account, the two `email` calls answer with a fresh one.
 
 Each address takes a limited number of mails from one network (5, then one
 every 5 minutes, by default) and four times that from all networks together.
@@ -184,7 +186,9 @@ mail; the user asks for it again later with `client.email.requestVerification`.
 ## Factors
 
 Enrolling or removing a factor needs a fresh session, one that signed in within
-the last 15 minutes by default.
+the last 15 minutes by default. In modes `"email"` and `"username_email"`,
+adding TOTP, recovery codes or a passkey also needs a confirmed address and
+answers `address_not_confirmed` (409) before.
 
 ```ts
 const enrollment = unwrap(await client.factor.totp.enroll.start({}));
@@ -232,9 +236,9 @@ For `microsoft` the ID token's `iss` must be the issuer its own `tid` names.
 
 A signed-in user manages linked providers with `client.identity.list`,
 `client.identity.link.start({ provider, redirectPath })` and
-`client.identity.unlink({ identityId })`, with a fresh session. A link takes the
-same round trip as a sign-in, adds the identity to the current account and
-replaces the session. An identity linked anywhere already answers
+`client.identity.unlink({ identityId })`, with a fresh session. A link needs a
+confirmed address, as a factor does, takes the same round trip as a sign-in,
+adds the identity to the current account and replaces the session. An identity linked anywhere already answers
 `identity_already_linked`.
 
 A sign-in never joins an existing account. When a new provider identity reports
@@ -242,7 +246,8 @@ an address an account already has, the callback answers `identity_link_required`
 (409) and writes nothing; show "sign in to your account and link this provider
 there", and the person links it with `identity.link.start` from a signed-in
 session. `trustedProviders` only decides whether a verified address counts as
-confirmed for an account the sign-in creates.
+confirmed for an account the sign-in creates, and whether an identity outlives
+the first confirmation of its account's address.
 
 An account always keeps one way in: a password, a passkey or a linked identity.
 Removing the last one answers `last_sign_in_method`. A confirmed address and
