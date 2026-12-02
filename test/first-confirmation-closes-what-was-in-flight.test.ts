@@ -4,8 +4,10 @@ import type { Driver } from "../src/core/db/driver.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth } from "../src/index.js";
+import { createTestClock } from "../src/testing/index.js";
 import {
 	configFor,
+	confirmAddressOf,
 	type MountedAuth,
 	mountAuth,
 	requestTo,
@@ -21,6 +23,7 @@ import {
 	recoverTo,
 	signUp as signUpOnBench,
 } from "./passkey-recovery-fixtures.js";
+import { enrolTotp, issuedCookieValue, totpCodeNow } from "./proof-fixtures.js";
 
 /**
  * What the creator of an account at an unconfirmed address set in motion before the owner proved
@@ -143,82 +146,130 @@ describe("an address-change link the creator asked for before the first confirma
 	}
 });
 
+interface GatedMount {
+	readonly migrated: MigratedSchema;
+	readonly handler: (request: Request) => Promise<Response>;
+	readonly sent: EmailMessage[];
+	/** holds the next request at its first read of the account row or its first transaction */
+	arm(): Promise<void>;
+	release(): void;
+}
+
+async function gatedMount(prefix: string): Promise<GatedMount> {
+	const migrated = await openMigratedSchema(prefix);
+	opened.push(migrated);
+	const sent: EmailMessage[] = [];
+	let armed = false;
+	let reached: () => void = () => undefined;
+	let release: () => void = () => undefined;
+	const waitIfArmed = async (): Promise<void> => {
+		if (!armed) {
+			return;
+		}
+		armed = false;
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		reached();
+		await released;
+	};
+	const gated: Driver = {
+		async query(sql, params) {
+			if (/SELECT u\.id, u\.created_at/.test(sql)) {
+				await waitIfArmed();
+			}
+			return migrated.connection.query(sql, params);
+		},
+		async transaction(work) {
+			await waitIfArmed();
+			return migrated.connection.transaction(work);
+		},
+	};
+	const auth = createVelveAuth(
+		configFor({
+			database: gated,
+			schema: migrated.schema,
+			keys: testKeyProvider(),
+			email: {
+				send: (message) => {
+					sent.push(message);
+					return Promise.resolve();
+				},
+			},
+		}),
+	);
+	return {
+		migrated,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		sent,
+		arm: () =>
+			new Promise<void>((resolve) => {
+				armed = true;
+				reached = resolve;
+			}),
+		release: () => {
+			armed = false;
+			release();
+		},
+	};
+}
+
+//the creator's request is held after its session resolved, the owner confirms, then it goes on
+async function acrossTheOwnersConfirmation(
+	mount: GatedMount,
+	request: (cookie: string) => Promise<Response>,
+): Promise<{ readonly confirmed: Response; readonly answer: Response }> {
+	const signedUp = await mount.handler(
+		postTo("/sign-up", { email: VICTIM, password: ATTACKER_PASSWORD }),
+	);
+	const held = mount.arm();
+	const answering = request(requireSessionCookie(signedUp));
+	//a refusal before any read or write ends the request before it reaches the gate
+	await Promise.race([held, answering]);
+	const confirmed = await mount.handler(
+		postTo("/email/redeem-verification", {
+			token: lastTokenTo(mount.sent, "email_verification", VICTIM),
+		}),
+	);
+	mount.release();
+	return { confirmed, answer: await answering };
+}
+
 describe("a request that resolved the creator's session before the first confirmation", () => {
 	it("adds no recovery codes once the confirmation ended that session", async () => {
-		const migrated = await openMigratedSchema("inflightaddition");
-		opened.push(migrated);
-		const sent: EmailMessage[] = [];
-		let armed = false;
-		let reached: () => void = () => undefined;
-		let release: () => void = () => undefined;
-		//the addition waits at its first read of the account row or its sealed change, whichever comes first
-		const waitIfArmed = async (): Promise<void> => {
-			if (!armed) {
-				return;
-			}
-			armed = false;
-			const released = new Promise<void>((resolve) => {
-				release = resolve;
-			});
-			reached();
-			await released;
-		};
-		const gated: Driver = {
-			async query(sql, params) {
-				if (/SELECT u\.id, u\.created_at/.test(sql)) {
-					await waitIfArmed();
-				}
-				return migrated.connection.query(sql, params);
-			},
-			async transaction(work) {
-				await waitIfArmed();
-				return migrated.connection.transaction(work);
-			},
-		};
-		const auth = createVelveAuth(
-			configFor({
-				database: gated,
-				schema: migrated.schema,
-				keys: testKeyProvider(),
-				email: {
-					send: (message) => {
-						sent.push(message);
-						return Promise.resolve();
-					},
-				},
-			}),
-		);
-		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
-		const signedUp = await handler(
-			postTo("/sign-up", { email: VICTIM, password: ATTACKER_PASSWORD }),
-		);
-		const attackersCookie = requireSessionCookie(signedUp);
+		const mount = await gatedMount("inflightaddition");
 
-		const atTheWrite = new Promise<void>((resolve) => {
-			armed = true;
-			reached = resolve;
-		});
-		const generating = handler(
-			postTo("/factor/recovery/generate", {}, { Cookie: attackersCookie }),
+		const { confirmed, answer } = await acrossTheOwnersConfirmation(mount, (cookie) =>
+			mount.handler(postTo("/factor/recovery/generate", {}, { Cookie: cookie })),
 		);
-		//a refusal before any write ends the request before it reaches the gate
-		await Promise.race([atTheWrite, generating]);
-		armed = false;
-		const confirmed = await handler(
-			postTo("/email/redeem-verification", {
-				token: lastTokenTo(sent, "email_verification", VICTIM),
-			}),
-		);
-		release();
-		const generated = await generating;
-		const [codes] = await migrated.connection.query<{ total: number }>(
-			`SELECT count(*)::int AS total FROM ${migrated.schema}.recovery_code`,
+		const [codes] = await mount.migrated.connection.query<{ total: number }>(
+			`SELECT count(*)::int AS total FROM ${mount.migrated.schema}.recovery_code`,
 			[],
 		);
 
 		expect(confirmed.status).toBe(200);
-		expect(generated.status).toBe(401);
+		expect(answer.status).toBe(401);
 		expect(codes?.total).toBe(0);
+	});
+
+	it("mints no address-change link once the confirmation ended that session", async () => {
+		const mount = await gatedMount("inflightchangerequest");
+
+		const { confirmed, answer } = await acrossTheOwnersConfirmation(mount, (cookie) =>
+			mount.handler(
+				postTo("/email/request-change", { newEmail: ATTACKER_MAILBOX }, { Cookie: cookie }),
+			),
+		);
+		const changeLinks = mount.sent.filter((message) => message.kind === "email_change");
+		const [row] = await mount.migrated.connection.query<{ email: string }>(
+			`SELECT email FROM ${mount.migrated.schema}.user`,
+			[],
+		);
+
+		expect(confirmed.status).toBe(200);
+		expect(answer.status).toBe(401);
+		expect(changeLinks).toStrictEqual([]);
+		expect(row?.email).toBe(VICTIM);
 	});
 });
 
@@ -288,5 +339,46 @@ describe("a passkey recovery completed on an account whose address nobody confir
 		} finally {
 			await bench.close();
 		}
+	});
+});
+
+describe("a reset held back for a second factor on an account whose address nobody confirmed", () => {
+	it("retires every link mailed before when its completion confirms the address", async () => {
+		const clock = createTestClock(new Date());
+		const mount = await mountAuth("inflightheldback", { clock });
+		mounted.push(mount);
+		const signedUp = await post(mount, "/sign-up", { email: VICTIM, password: OWNER_PASSWORD });
+		await confirmAddressOf(mount, VICTIM);
+		const secret = await enrolTotp(
+			mount.handler,
+			clock,
+			requireSessionCookie(signedUp).split("=")[1] ?? "",
+		);
+		await post(mount, "/password/request-reset", { email: VICTIM });
+		const heldBack = await post(mount, "/password/redeem-reset", {
+			token: lastTokenTo(mount.email.messages, "password_reset", VICTIM),
+			newPassword: "the owner's next password",
+		});
+		const pending = issuedCookieValue(heldBack, DEFAULT_COOKIE_NAMES.pending) ?? "";
+		//a reset held back before the upgrade, on an account whose address was never confirmed
+		const [row] = await mount.connection.query<{ id: string }>(
+			`UPDATE ${mount.schema}.user SET email_verified_at = NULL WHERE email = $1 RETURNING id`,
+			[VICTIM],
+		);
+		await mount.reseal(row?.id ?? "");
+		await post(mount, "/sign-in/magic-link/request", { email: VICTIM });
+		const olderLink = lastTokenTo(mount.email.messages, "magic_link", VICTIM);
+
+		const completed = await mount.handler(
+			requestTo("/factor/totp/verify", {
+				body: { code: totpCodeNow(secret, clock) },
+				cookie: `${DEFAULT_COOKIE_NAMES.pending}=${pending}`,
+			}),
+		);
+		const redeemed = await post(mount, "/sign-in/magic-link/redeem", { token: olderLink });
+
+		expect(completed.status).toBe(200);
+		expect(await accountOf(mount, row?.id ?? "")).toStrictEqual({ email: VICTIM, verified: true });
+		expect(redeemed.status).toBe(400);
 	});
 });
