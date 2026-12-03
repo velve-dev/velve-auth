@@ -409,7 +409,9 @@ describe("a confirmed account with a second factor", () => {
 		const { secretBase32 } = (await started.json()) as { secretBase32: string };
 		const code = totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(new Date()));
 		const finished = await post(mount, "/factor/totp/enroll/finish", { code }, cookie);
-		expect([started.status, finished.status]).toStrictEqual([200, 204]);
+		expect([started.status, finished.status]).toStrictEqual([200, 200]);
+		//the enrolment replaced the session it was finished in (S-FIX-9)
+		const enrolled = requireSessionCookie(finished);
 		const userId = await userIdOf(mount);
 		const sessionsBefore = await countOf(mount, "session", userId);
 
@@ -418,6 +420,6 @@ describe("a confirmed account with a second factor", () => {
 		expect(((await redeemed.json()) as { status: string }).status).toBe("second_factor_required");
 		expect(await countOf(mount, "password_credential", userId)).toBe(1);
 		expect(await countOf(mount, "session", userId)).toBe(sessionsBefore);
-		expect(await readsAnAccount(mount, cookie)).toBe(true);
+		expect(await readsAnAccount(mount, enrolled)).toBe(true);
 	});
 });

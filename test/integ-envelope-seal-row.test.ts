@@ -6,7 +6,7 @@ import { toWebHandler } from "../src/core/http/web-handler.js";
 import { encryptWithPurposeKey } from "../src/core/keys/envelope.js";
 import { decryptBound } from "../src/core/keys/envelope-binding.js";
 import { createVelveAuth } from "../src/index.js";
-import { ANY_ADDITION, configFor, requestTo } from "./auth-fixtures.js";
+import { ANY_ADDITION, ANY_CHANGE, configFor, requestTo } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { resealDirectly, testSecurityState } from "./security-state-fixtures.js";
@@ -105,7 +105,7 @@ describe("the seal-row half of S-INTEG-1", () => {
 		const enrolment = await totp.enroll.start({ guard: ANY_ADDITION, actor, accountName: email });
 		const secret = secretBytesOfBase32(enrolment.secretBase32);
 		await totp.enroll.finish({
-			guard: ANY_ADDITION,
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secret, timeStepAt(new Date()) - 1),
 		});

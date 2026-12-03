@@ -63,7 +63,7 @@ describe("the pending-state cookie (S-COOKIE-3, T-COOKIE-3)", () => {
 		await confirmAddressOf(mounted, "pending-expiry@example.com");
 		const sessionCookie = setCookieNamed(signedUp, DEFAULT_COOKIE_NAMES.session);
 		const { user } = (await signedUp.json()) as { user: { id: string } };
-		const secretBase32 = await enrolTotp(mounted.handler, clock, sessionCookie?.value ?? "");
+		const { secretBase32 } = await enrolTotp(mounted.handler, clock, sessionCookie?.value ?? "");
 
 		const firstFactor = await mounted.handler(
 			postTo("/sign-in/password", {

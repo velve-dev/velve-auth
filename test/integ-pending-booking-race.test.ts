@@ -14,7 +14,7 @@ import {
 import { toVisibleFailure } from "../src/core/http/error-map.js";
 import type { TokenBindingRefusal } from "../src/core/token/binding.js";
 import { createTestClock } from "../src/testing/index.js";
-import { ANY_ADDITION } from "./auth-fixtures.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -117,7 +117,7 @@ describe("guesses that arrive together on one pending state (L-8, S-INTEG-9)", (
 		});
 		const secret = secretBytesOfBase32(enrollment.secretBase32);
 		await totp.enroll.finish({
-			guard: ANY_ADDITION,
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secret, timeStepAt(clock.now())),
 		});

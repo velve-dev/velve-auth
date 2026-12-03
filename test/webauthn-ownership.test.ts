@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "../src/core/db/actor.js";
 import { createWebAuthnCredentialRepository } from "../src/core/factor/webauthn/credential-repository.js";
-import { toErrorBody, toVisibleFailure } from "../src/core/http/error-map.js";
+import { toErrorBody, toVisibleFailure, VelveError } from "../src/core/http/error-map.js";
+import { ANY_CHANGE } from "./auth-fixtures.js";
 import { resealDirectly } from "./security-state-fixtures.js";
 import {
 	createAccount,
@@ -11,9 +12,13 @@ import {
 	type WebAuthnFixture,
 } from "./webauthn-fixtures.js";
 
-/** The route answers 204 with no body, so what a caller can tell apart is the status, the code
- * and the body — and for two rejections that must be one string. */
-const REMOVE_ANSWERED_204 = JSON.stringify({ status: 204, body: null });
+/** What a caller can tell apart is the status, the code and the body, and for two rejections that
+ * must be one string: a removal naming no credential of the account answers factor_not_enrolled
+ * and ends no session (E-3955). */
+const REMOVE_ANSWERED_NOT_ENROLLED = JSON.stringify({
+	status: 409,
+	body: toErrorBody(new VelveError("factor_not_enrolled")),
+});
 
 async function answerTo(attempt: Promise<unknown>): Promise<string> {
 	return attempt.then(
@@ -56,21 +61,29 @@ describe("owning a webauthn credential", () => {
 
 		const before = await credentialCountOf(fixture, a);
 		const answers = [
-			await answerTo(fixture.service.remove({ actor: b, credentialId: first.credentialId })),
-			await answerTo(fixture.service.remove({ actor: b, credentialId: randomUUID() })),
+			await answerTo(
+				fixture.service.remove({ change: ANY_CHANGE, actor: b, credentialId: first.credentialId }),
+			),
+			await answerTo(
+				fixture.service.remove({ change: ANY_CHANGE, actor: b, credentialId: randomUUID() }),
+			),
 		];
 		const after = await credentialCountOf(fixture, a);
 
 		/* Anchored, not merely equal: two identical wrong answers satisfy an equality as well as
 		   two identical right ones, and counting non-deletions cannot tell "correctly refused"
 		   from "never deletes anything" (E-482). */
-		expect(answers).toEqual([REMOVE_ANSWERED_204, REMOVE_ANSWERED_204]);
+		expect(answers).toEqual([REMOVE_ANSWERED_NOT_ENROLLED, REMOVE_ANSWERED_NOT_ENROLLED]);
 		expect(before).toBe(2);
 		expect(after).toBe(before);
 		expect(await credentialCountOf(fixture, b)).toBe(2);
 
 		// The same call, in the same case, on a row that is the caller's: it deletes.
-		await fixture.service.remove({ actor: b, credentialId: ownedByB.credentialId });
+		await fixture.service.remove({
+			change: ANY_CHANGE,
+			actor: b,
+			credentialId: ownedByB.credentialId,
+		});
 		expect(await credentialCountOf(fixture, b)).toBe(1);
 		expect(await credentialCountOf(fixture, a)).toBe(2);
 	});
@@ -80,7 +93,11 @@ describe("owning a webauthn credential", () => {
 		const first = await enrol(fixture, account, "one");
 		await enrol(fixture, account, "two");
 
-		await fixture.service.remove({ actor: account, credentialId: first.credentialId });
+		await fixture.service.remove({
+			change: ANY_CHANGE,
+			actor: account,
+			credentialId: first.credentialId,
+		});
 
 		expect(await credentialCountOf(fixture, account)).toBe(1);
 		expect((await fixture.service.list({ actor: account })).map((row) => row.label)).toEqual([
@@ -94,7 +111,11 @@ describe("owning a webauthn credential", () => {
 		const account = await createAccount(fixture);
 		const only = await enrol(fixture, account, "only");
 
-		const refused = fixture.service.remove({ actor: account, credentialId: only.credentialId });
+		const refused = fixture.service.remove({
+			change: ANY_CHANGE,
+			actor: account,
+			credentialId: only.credentialId,
+		});
 
 		await expect(refused).rejects.toMatchObject({ code: "last_sign_in_method" });
 		expect(await credentialCountOf(fixture, account)).toBe(1);
@@ -110,7 +131,11 @@ describe("owning a webauthn credential", () => {
 		);
 		await resealDirectly(fixture.connection, fixture.schema, fixture.keys, account);
 
-		await fixture.service.remove({ actor: account, credentialId: only.credentialId });
+		await fixture.service.remove({
+			change: ANY_CHANGE,
+			actor: account,
+			credentialId: only.credentialId,
+		});
 
 		expect(await credentialCountOf(fixture, account)).toBe(0);
 	});
@@ -157,13 +182,21 @@ describe("owning a webauthn credential", () => {
 		await enrol(fixture, account, "two");
 
 		const answers = [
-			await answerTo(fixture.service.remove({ actor: account, credentialId: "not-a-uuid" })),
-			await answerTo(fixture.service.remove({ actor: account, credentialId: randomUUID() })),
+			await answerTo(
+				fixture.service.remove({ change: ANY_CHANGE, actor: account, credentialId: "not-a-uuid" }),
+			),
+			await answerTo(
+				fixture.service.remove({ change: ANY_CHANGE, actor: account, credentialId: randomUUID() }),
+			),
 		];
 
-		expect(answers).toEqual([REMOVE_ANSWERED_204, REMOVE_ANSWERED_204]);
+		expect(answers).toEqual([REMOVE_ANSWERED_NOT_ENROLLED, REMOVE_ANSWERED_NOT_ENROLLED]);
 		expect(await credentialCountOf(fixture, account)).toBe(2);
-		await fixture.service.remove({ actor: account, credentialId: keptOne.credentialId });
+		await fixture.service.remove({
+			change: ANY_CHANGE,
+			actor: account,
+			credentialId: keptOne.credentialId,
+		});
 		expect(await credentialCountOf(fixture, account)).toBe(1);
 	});
 });

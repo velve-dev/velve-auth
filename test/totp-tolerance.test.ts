@@ -86,7 +86,7 @@ async function enrolAnAccount(installation: Installation): Promise<EnrolledAccou
 		),
 	);
 
-	expect([signedUp.status, started.status, finished.status]).toStrictEqual([200, 200, 204]);
+	expect([signedUp.status, started.status, finished.status]).toStrictEqual([200, 200, 200]);
 	// S-REPLAY-4: `enroll.finish` claimed the current step, so a sign-in has to leave that window.
 	installation.clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	return { email, secretBase32 };

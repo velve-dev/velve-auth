@@ -109,7 +109,8 @@ function cookieIn(answer: Response, name: string): string | null {
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly sessionToken: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	sessionToken: string;
 }
 
 async function signUp(): Promise<Account> {
@@ -132,7 +133,8 @@ async function enrolTotp(account: Account): Promise<string> {
 	const finished = await handler(
 		postTo("/factor/totp/enroll/finish", { code: codeNow(secretBase32) }, session),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	return secretBase32;
 }

@@ -281,6 +281,7 @@ export type ConcealedReason =
 	| "session_issue_missed_on_sign_up"
 	| "session_issue_missed_on_password_set"
 	| "session_issue_missed_on_password_change"
+	| "session_issue_missed_on_factor_change"
 	| "session_issue_missed_on_token_redemption"
 	| "session_issue_missed_on_oauth_flow"
 	| "broken_state_on_password_sign_in"
@@ -367,6 +368,7 @@ const VISIBLE_CODE_BY_CONCEALED_REASON: Readonly<Record<ConcealedReason, VelveEr
 	session_issue_missed_on_sign_up: "invalid_input",
 	session_issue_missed_on_password_set: "factor_already_enrolled",
 	session_issue_missed_on_password_change: "invalid_credentials",
+	session_issue_missed_on_factor_change: "session_required",
 	session_issue_missed_on_token_redemption: "invalid_token",
 	session_issue_missed_on_oauth_flow: "oauth_flow_invalid",
 	//a broken security state answers as the ordinary failure of the path that met it (S-INTEG-5)

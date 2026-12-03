@@ -232,10 +232,30 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 			sessionToken: holder.sessionToken,
 		});
 		expect(resolved?.user.id, "a session of an account not yet converted").toBe(holder.user.id);
+		//a change on an account with a second factor needs a session that proved one (S-FIX-10)
+		const changing = await auth.signIn.password({
+			ipAddress: "192.0.2.1",
+			email: "changer@example.com",
+			password: PASSWORD,
+			origin: TEST_ORIGIN,
+		});
+		if (changing.status !== "second_factor_required") {
+			throw new Error(`the account not yet converted answered ${changing.status}`);
+		}
+		const provedTotp = await auth.factor.totp.verify({
+			ipAddress: "192.0.2.1",
+			code: totpCodeForStep(changerSecret, timeStepAt(clock.now())),
+			origin: TEST_ORIGIN,
+			pendingToken: changing.pendingToken,
+		});
+		if (provedTotp.status !== "signed_in") {
+			throw new Error(`the second factor answered ${provedTotp.status}`);
+		}
+		clock.advanceBy(60_000);
 		await auth.factor.recovery.generate({
 			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
-			sessionToken: changer.sessionToken,
+			sessionToken: provedTotp.sessionToken,
 		});
 
 		const resumed = await mount(maintenanceConnection).maintenance.sealSecurityState();

@@ -10,7 +10,7 @@ import {
 	sealChange,
 } from "../../security-state/runtime.js";
 import { componentsAfter, SealingRefusedError } from "../../security-state/sealing.js";
-import type { AdditionGuard } from "../addition.js";
+import type { FactorChange } from "../change.js";
 import { verifyUnderPendingAttemptLimit } from "../pending/attempt-limit.js";
 import type { PendingAuthenticationService } from "../pending/service.js";
 import type { PendingToken } from "../pending/token.js";
@@ -37,7 +37,7 @@ export interface RecoveryCodeService {
 	/** returns the plaintext codes exactly once, and only their HMAC is stored */
 	generate(input: {
 		readonly actor: Actor;
-		readonly guard: AdditionGuard;
+		readonly change: FactorChange;
 	}): Promise<{ readonly codes: readonly string[] }>;
 	/** returns the resolution and the seal the spent code left and does not consume the pending state */
 	verify(input: {
@@ -84,7 +84,7 @@ export function createRecoveryCodeService(
 
 	return {
 		//a new set must retire the old one in the same transaction or both would be valid
-		async generate({ actor, guard }) {
+		async generate({ actor, change }) {
 			const plaintext = createRecoveryCodeSet(options.shape ?? DEFAULT_RECOVERY_CODE_SHAPE);
 			const peppered = await Promise.all(
 				plaintext.map((code) => pepperRecoveryCode(options.keys, code)),
@@ -93,19 +93,21 @@ export function createRecoveryCodeService(
 				options.securityState,
 				actor,
 				{
-					epoch: "keep",
+					epoch: "raise",
 					write: async (tx, read) => {
-						await guard(tx, read);
+						await change.guard(tx, read);
 						//an account that turned recovery off holds no recovery code (S-INTEG-11)
 						if (recoveryIsDisabledFor(read)) {
 							throw new VelveError("recovery_disabled");
 						}
-						return createRecoveryCodeRepository({
+						await createRecoveryCodeRepository({
 							driver: tx,
 							schema: options.schema ?? "velve",
 						}).replaceEveryCode({ actor, codes: peppered });
+						await change.endEverySession(tx);
 					},
 					after: (read) => componentsAfter(read, { recoveryCodes: peppered }),
+					afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 				},
 				{ accountMissing: () => new RecoveryCodeOwnerUnknownError() },
 			);
@@ -115,6 +117,10 @@ export function createRecoveryCodeService(
 		//the spent code must be one of the codes the seal covers, and its removal reseals (S-INTEG-4)
 		verify({ pendingToken, code }) {
 			return verifyUnderPendingAttemptLimit(options.pending, pendingToken, async (resolution) => {
+				//a reset begun with a recovery code is completed by another factor (S-FIX-11)
+				if (resolution.pending.factorsCompleted.includes("recovery")) {
+					throw new ConcealedError("recovery_code_not_found");
+				}
 				const sealed = await sealChange(
 					options.securityState,
 					{ unproven: resolution.userId },

@@ -15,7 +15,7 @@ import {
 	sealChange,
 } from "../../security-state/runtime.js";
 import { componentsAfter } from "../../security-state/sealing.js";
-import type { AdditionGuard } from "../addition.js";
+import type { AdditionGuard, FactorChange } from "../change.js";
 import { verifyUnderPendingAttemptLimit } from "../pending/attempt-limit.js";
 import type { PendingAuthenticationService, PendingResolution } from "../pending/service.js";
 import type { PendingToken } from "../pending/token.js";
@@ -80,7 +80,7 @@ export interface TotpService {
 		finish(input: {
 			readonly actor: Actor;
 			readonly code: string;
-			readonly guard: AdditionGuard;
+			readonly change: FactorChange;
 		}): Promise<void>;
 	};
 	/** returns the resolution and the seal it checked and does not consume the pending state */
@@ -88,7 +88,11 @@ export interface TotpService {
 		readonly pendingToken: PendingToken;
 		readonly code: string;
 	}): Promise<CheckedSecondFactor>;
-	remove(input: { readonly actor: Actor; readonly code: string }): Promise<void>;
+	remove(input: {
+		readonly actor: Actor;
+		readonly code: string;
+		readonly change: FactorChange;
+	}): Promise<void>;
 	isEnrolled(input: { readonly userId: string }): Promise<boolean>;
 }
 
@@ -191,11 +195,11 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 			},
 
 			//the code proves the app holds the secret before the factor guards the account
-			async finish({ actor, code, guard }) {
+			async finish({ actor, code, change }) {
 				await sealChange(securityState, actor, {
-					epoch: "keep",
+					epoch: "raise",
 					write: async (tx, read) => {
-						await guard(tx, read);
+						await change.guard(tx, read);
 						const credential = heldSecretOf(read);
 						if (credential === null) {
 							throw new VelveError("factor_not_enrolled");
@@ -222,6 +226,7 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 						if (!(await repository.confirmCredential({ actor, secretEnc: credential.secretEnc }))) {
 							await refuseAnUnconfirmedEnrolment(actor);
 						}
+						await change.endEverySession(tx);
 						return credential;
 					},
 					after: (read, credential) =>
@@ -230,6 +235,7 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 							keyVersion: credential.keyVersion,
 							confirmed: true,
 						}),
+					afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 				});
 			},
 		},
@@ -259,10 +265,11 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 		},
 
 		//removing the factor must require holding it
-		async remove({ actor, code }) {
+		async remove({ actor, code, change }) {
 			await sealChange(securityState, actor, {
-				epoch: "keep",
+				epoch: "raise",
 				write: async (tx, read) => {
+					await change.guard(tx, read);
 					const credential = heldSecretOf(read);
 					if (credential === null || !credential.confirmed) {
 						throw new VelveError("factor_not_enrolled");
@@ -283,8 +290,10 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 					if (!(await repository.removeCredential({ actor }))) {
 						throw new VelveError("factor_not_enrolled");
 					}
+					await change.endEverySession(tx);
 				},
 				after: (read) => totpAfter(read, null),
+				afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 			});
 		},
 

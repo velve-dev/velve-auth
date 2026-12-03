@@ -13,7 +13,7 @@ import {
 import { decryptBound, type EnvelopeBinding } from "../src/core/keys/envelope-binding.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { ANY_ADDITION } from "./auth-fixtures.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -117,7 +117,7 @@ describe("enrolment writes an unconfirmed row and the code confirms it (3.15 B.6
 		expect(second.secretBase32).not.toBe(first.secretBase32);
 
 		await totp.enroll.finish({
-			guard: ANY_ADDITION,
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secretBytesOfBase32(second.secretBase32), timeStepAt(clock.now())),
 		});
@@ -133,7 +133,7 @@ describe("enrolment writes an unconfirmed row and the code confirms it (3.15 B.6
 		await totp.enroll.start({ guard: ANY_ADDITION, actor, accountName: "wrong@example.com" });
 
 		await expect(
-			totp.enroll.finish({ guard: ANY_ADDITION, actor, code: "000000" }),
+			totp.enroll.finish({ change: ANY_CHANGE, actor, code: "000000" }),
 		).rejects.toMatchObject({
 			reason: "totp_code_wrong",
 		});
@@ -142,7 +142,7 @@ describe("enrolment writes an unconfirmed row and the code confirms it (3.15 B.6
 	it("refuses to confirm an enrolment that was never started", async () => {
 		const actor = actorOfTestUser(await createUser(connection, schema));
 		await expect(
-			totp.enroll.finish({ guard: ANY_ADDITION, actor, code: "000000" }),
+			totp.enroll.finish({ change: ANY_CHANGE, actor, code: "000000" }),
 		).rejects.toMatchObject({
 			code: "factor_not_enrolled",
 		});
@@ -272,7 +272,7 @@ describe("removal demands the factor it removes (3.15 B.6)", () => {
 		});
 		const secretBytes = secretBytesOfBase32(enrollment.secretBase32);
 		await totp.enroll.finish({
-			guard: ANY_ADDITION,
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secretBytes, timeStepAt(clock.now())),
 		});
@@ -280,7 +280,11 @@ describe("removal demands the factor it removes (3.15 B.6)", () => {
 		clock.advanceBy(TOTP_PERIOD_SECONDS * 1000);
 		expect(await countRows(connection, schema, "totp_used_step", userId)).toBe(1);
 
-		await totp.remove({ actor, code: totpCodeForStep(secretBytes, timeStepAt(clock.now())) });
+		await totp.remove({
+			change: ANY_CHANGE,
+			actor,
+			code: totpCodeForStep(secretBytes, timeStepAt(clock.now())),
+		});
 
 		expect(await countRows(connection, schema, "totp_credential", userId)).toBe(0);
 		expect(await countRows(connection, schema, "totp_used_step", userId)).toBe(0);
@@ -295,12 +299,12 @@ describe("removal demands the factor it removes (3.15 B.6)", () => {
 			accountName: "kept@example.com",
 		});
 		await totp.enroll.finish({
-			guard: ANY_ADDITION,
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secretBytesOfBase32(enrollment.secretBase32), timeStepAt(clock.now())),
 		});
 
-		await expect(totp.remove({ actor, code: "000000" })).rejects.toMatchObject({
+		await expect(totp.remove({ change: ANY_CHANGE, actor, code: "000000" })).rejects.toMatchObject({
 			reason: "totp_code_wrong",
 		});
 		expect(await countRows(connection, schema, "totp_credential", userId)).toBe(1);
@@ -308,7 +312,7 @@ describe("removal demands the factor it removes (3.15 B.6)", () => {
 
 	it("refuses removal of a factor that is not enrolled", async () => {
 		const actor = actorOfTestUser(await createUser(connection, schema));
-		await expect(totp.remove({ actor, code: "000000" })).rejects.toMatchObject({
+		await expect(totp.remove({ change: ANY_CHANGE, actor, code: "000000" })).rejects.toMatchObject({
 			code: "factor_not_enrolled",
 		});
 	});

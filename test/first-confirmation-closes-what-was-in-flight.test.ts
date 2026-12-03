@@ -349,7 +349,7 @@ describe("a reset held back for a second factor on an account whose address nobo
 		mounted.push(mount);
 		const signedUp = await post(mount, "/sign-up", { email: VICTIM, password: OWNER_PASSWORD });
 		await confirmAddressOf(mount, VICTIM);
-		const secret = await enrolTotp(
+		const { secretBase32: secret } = await enrolTotp(
 			mount.handler,
 			clock,
 			requireSessionCookie(signedUp).split("=")[1] ?? "",

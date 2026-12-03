@@ -2,6 +2,7 @@ import { type Actor, actorOfResolvedSession, type ResolvedSession } from "../db/
 import type { Driver } from "../db/driver.js";
 import {
 	createSessionRepository,
+	type InheritedLifetime,
 	type IssueAuthorisation,
 	type MissedIssue,
 	type RevocationSeal,
@@ -63,6 +64,7 @@ export type SessionIssuePath =
 	| "sign_up"
 	| "password_set"
 	| "password_change"
+	| "factor_change"
 	| "password_reset"
 	| "address_confirmation"
 	| "oauth_link";
@@ -88,6 +90,7 @@ const MISSED_ISSUE_BY_PATH: Readonly<Record<SessionIssuePath, MissedIssue>> = {
 	sign_up: { occasion: "change", reason: "session_issue_missed_on_sign_up" },
 	password_set: { occasion: "change", reason: "session_issue_missed_on_password_set" },
 	password_change: { occasion: "change", reason: "session_issue_missed_on_password_change" },
+	factor_change: { occasion: "change", reason: "session_issue_missed_on_factor_change" },
 	password_reset: { occasion: "change", reason: "session_issue_missed_on_token_redemption" },
 	address_confirmation: { occasion: "change", reason: "session_issue_missed_on_token_redemption" },
 	oauth_link: { occasion: "change", reason: "session_issue_missed_on_oauth_flow" },
@@ -127,6 +130,8 @@ export interface SessionService {
 		readonly observed: ObservedRequest;
 		/** the row id drawn before the issue, for a change that seals a credential naming the new session */
 		readonly sessionId?: string;
+		/** what a replacement keeps of the session it replaces */
+		readonly inherits?: InheritedLifetime;
 	}): Promise<IssuedSession>;
 	/** issues a session and removes the one the browser presented, whoever owns it, in one transaction */
 	issueReplacingPresented(input: {
@@ -137,16 +142,6 @@ export interface SessionService {
 		readonly sessionId?: string;
 		readonly presentedToken: string | null;
 		readonly userId: string;
-		readonly factors: readonly AuthenticationFactor[];
-		readonly observed: ObservedRequest;
-	}): Promise<IssuedSession>;
-	/** replaces the one named session and leaves every other session of the account alone */
-	reissueSessionOfUser(input: {
-		readonly completes: SessionIssuePath;
-		/** what the check that authorised the issue read of the seal row */
-		readonly authorisedBy: IssueAuthorisation;
-		readonly actor: Actor;
-		readonly previousSessionId: string;
 		readonly factors: readonly AuthenticationFactor[];
 		readonly observed: ObservedRequest;
 	}): Promise<IssuedSession>;
@@ -337,7 +332,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 			return createSessionService({ ...unsealed, driver });
 		},
 
-		async issue({ completes = "sign_up", authorisedBy, userId, factors, observed, sessionId }) {
+		async issue({
+			completes = "sign_up",
+			authorisedBy,
+			userId,
+			factors,
+			observed,
+			sessionId,
+			inherits,
+		}) {
 			const issued = createSessionToken();
 			const session = await sessions.insertSession({
 				...insertFor(
@@ -349,6 +352,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 					authorisedBy,
 				),
 				...(sessionId === undefined ? {} : { sessionId }),
+				...(inherits === undefined ? {} : { inherits }),
 			});
 			return { token: issued.token, session };
 		},
@@ -377,30 +381,6 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 					),
 					...(sessionId === undefined ? {} : { sessionId }),
 				},
-			});
-			return { token: issued.token, session };
-		},
-
-		async reissueSessionOfUser({
-			completes,
-			authorisedBy,
-			actor,
-			previousSessionId,
-			factors,
-			observed,
-		}) {
-			const issued = createSessionToken();
-			const session = await sessions.replaceSessionOwnedBy({
-				actor,
-				previousSessionId,
-				insert: insertFor(
-					actor,
-					factors,
-					observed,
-					issued.tokenHash,
-					MISSED_ISSUE_BY_PATH[completes],
-					authorisedBy,
-				),
 			});
 			return { token: issued.token, session };
 		},

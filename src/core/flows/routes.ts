@@ -19,7 +19,6 @@ import type {
 	MailedPasswordNamespace,
 	RecoveryPasswordNamespace,
 	RedeemResetResult,
-	SetPasswordResult,
 	SignUpNamespace,
 } from "./results.js";
 import { signUp } from "./sign-up.js";
@@ -162,7 +161,7 @@ function routesInEveryMode(environment: FlowEnvironment, email: EmailConfig | un
 		freshness: "not_required",
 		originCheck: "checked",
 		rateLimit: addressAndAccount(services),
-		handler: async (input, context): Promise<SetPasswordResult> =>
+		handler: async (input, context): Promise<RedeemResetResult> =>
 			redeemResetWithRecoveryCode(environment, context, {
 				identifier: lookupIn(input),
 				recoveryCode: input.recoveryCode,

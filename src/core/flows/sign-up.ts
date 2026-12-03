@@ -400,6 +400,10 @@ export async function signUp(
 		derived,
 		await addressOwner(environment, columns.email),
 	);
+	//the presented row goes for a free and a taken address alike, as the cover rolls back its own (E-3958)
+	if (context.sessionToken !== null) {
+		await environment.services.sessions.signOut({ token: context.sessionToken });
+	}
 	context.cookies.setSession(attempted.registration.result.sessionToken);
 	//both branches draw the recipient's mail bucket, and an empty one holds back either message (E-3859)
 	const mailAdmitted = columns.email === null || (await context.admitsMailTo(columns.email));

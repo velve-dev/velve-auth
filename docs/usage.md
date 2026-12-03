@@ -188,7 +188,21 @@ mail; the user asks for it again later with `client.email.requestVerification`.
 Enrolling or removing a factor needs a fresh session, one that signed in within
 the last 15 minutes by default. In modes `"email"` and `"username_email"`,
 adding TOTP, recovery codes or a passkey also needs a confirmed address, and
-answers `address_not_confirmed` (409) until then.
+answers `address_not_confirmed` (409) until then. Once the account has a second
+factor, the session must have proved one, or the change answers
+`freshness_required` (403).
+
+The session a change hands back is no fresher than the one that made it and
+expires no later: it keeps the original sign-in time and absolute deadline.
+No change starts the 15 minutes again, a password change and a link included;
+only a new sign-in does.
+
+Every finished change (`totp.enroll.finish`, `totp.remove`, `recovery.generate`,
+`webauthn.register.finish`, `webauthn.remove`, `identity.unlink`) ends every
+other session and answers 200 with `session` and `revokedOtherSessionsCount`; the
+new session token is in the `sessionToken` field of a server call and in the
+cookie over HTTP. Removing a passkey or identity the account does not hold
+answers `factor_not_enrolled` (409).
 
 ```ts
 const enrollment = unwrap(await client.factor.totp.enroll.start({}));
@@ -212,8 +226,11 @@ code.
 A user who lost the password can reset it with a recovery code, without email:
 `client.password.redeemResetWithRecoveryCode({ username, recoveryCode, newPassword })`,
 with the sign-in field of your mode in place of `username`. It spends the code,
-sets the password, ends the account's sessions and signs the caller in. An
-unknown account and a wrong code both answer `invalid_recovery_code`.
+sets the password, ends the account's sessions and signs the caller in with
+`status: "password_reset"`. On an account that also has TOTP or a passkey it
+answers `status: "second_factor_required"` instead, as `redeemReset` does, and
+`client.factor.totp.verify` or the passkey finishes the reset. An unknown account
+and a wrong code both answer `invalid_recovery_code`.
 
 ## OAuth
 
@@ -238,8 +255,9 @@ A signed-in user manages linked providers with `client.identity.list`,
 `client.identity.link.start({ provider, redirectPath })` and
 `client.identity.unlink({ identityId })`, with a fresh session. A link needs a
 confirmed address, as a factor does, takes the same round trip as a sign-in,
-adds the identity to the current account and replaces the session. An identity
-linked anywhere already answers `identity_already_linked`.
+adds the identity to the current account, replaces the session and ends every
+other session. An identity linked anywhere already answers
+`identity_already_linked`.
 
 A sign-in never joins an existing account. When a new provider identity reports
 an address an account already has, the callback answers `identity_link_required`

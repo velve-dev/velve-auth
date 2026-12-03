@@ -97,22 +97,25 @@ async function startRegistration(on: RecoveryBench, sessionToken: string): Promi
 	return (await answer.json()) as Started;
 }
 
+/** a registration replaces the session it was finished in, which the account then carries (S-FIX-9) */
 async function registerOver(
 	on: RecoveryBench,
-	sessionToken: string,
+	account: { sessionToken: string },
 	authenticator: VirtualAuthenticator,
 ): Promise<Response> {
-	const started = await startRegistration(on, sessionToken);
+	const started = await startRegistration(on, account.sessionToken);
 	const response: RegistrationResponseJSON = await authenticator.attest({
 		challenge: started.challengeToken,
 	});
-	return on.handler(
+	const finished = await on.handler(
 		postTo(
 			"/factor/webauthn/register/finish",
 			{ challengeToken: started.challengeToken, response, label: "key" },
-			withSession(sessionToken),
+			withSession(account.sessionToken),
 		),
 	);
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? account.sessionToken;
+	return finished;
 }
 
 function cookieIn(answer: Response, name: string): string | null {
@@ -179,7 +182,7 @@ describe("the passkey as a second factor outside the list (S-INTEG-13)", () => {
 	it("answers byte for byte as an unknown passkey, moves no counter and never falls back to one factor", async () => {
 		const account = await signUp(bench);
 		const outside = await attesting(OTHER, "packed");
-		expect((await registerOver(bench, account.sessionToken, outside)).status).toBe(200);
+		expect((await registerOver(bench, account, outside)).status).toBe(200);
 		await bench.auth.user.limitAuthenticators({ userId: account.userId, aaguids: [ALLOWED] });
 		const before = await credentialRowsOf(account.userId);
 
@@ -197,7 +200,7 @@ describe("a writer without the root key against both maintenance steps (S-INTEG-
 	async function listedAccount() {
 		const account = await signUp(bench);
 		const inside = await attesting(ALLOWED, "packed");
-		expect((await registerOver(bench, account.sessionToken, inside)).status).toBe(200);
+		expect((await registerOver(bench, account, inside)).status).toBe(200);
 		await bench.auth.user.limitAuthenticators({ userId: account.userId, aaguids: [ALLOWED] });
 		return { account, inside };
 	}
@@ -206,7 +209,7 @@ describe("a writer without the root key against both maintenance steps (S-INTEG-
 		const { account: victim } = await listedAccount();
 		const attacker = await signUp(bench);
 		const attackersKey = await attesting(ALLOWED, "packed");
-		expect((await registerOver(bench, attacker.sessionToken, attackersKey)).status).toBe(200);
+		expect((await registerOver(bench, attacker, attackersKey)).status).toBe(200);
 		await bench.migrated.connection.query(
 			`UPDATE ${bench.migrated.schema}.webauthn_credential SET user_id = $1 WHERE user_id = $2`,
 			[victim.userId, attacker.userId],
@@ -241,7 +244,7 @@ describe("a writer without the root key against both maintenance steps (S-INTEG-
 		const { account } = await listedAccount();
 		const outside = await attesting(OTHER, "packed");
 		await bench.auth.user.liftAuthenticatorLimit({ userId: account.userId });
-		expect((await registerOver(bench, account.sessionToken, outside)).status).toBe(200);
+		expect((await registerOver(bench, account, outside)).status).toBe(200);
 		await bench.auth.user.limitAuthenticators({ userId: account.userId, aaguids: [ALLOWED] });
 		expect((await signInWithPasskey(bench, outside)).status).toBe(401);
 
@@ -267,7 +270,7 @@ describe("a writer without the root key against both maintenance steps (S-INTEG-
 	it("gains no sign-in by flipping the flag of a passkey on an account that never had a list", async () => {
 		const account = await signUp(bench);
 		const unattested = await attesting(ALLOWED, "none");
-		expect((await registerOver(bench, account.sessionToken, unattested)).status).toBe(200);
+		expect((await registerOver(bench, account, unattested)).status).toBe(200);
 		await bench.migrated.connection.query(
 			`UPDATE ${bench.migrated.schema}.webauthn_credential SET attestation_verified = true WHERE user_id = $1`,
 			[account.userId],
@@ -363,7 +366,7 @@ describe("an account without a list (S-INTEG-13)", () => {
 			shapeOf(withoutRoots.publicKeyOptions),
 		);
 		const credential = await attesting(ALLOWED, "packed");
-		expect((await registerOver(off, plain.sessionToken, credential)).status).toBe(200);
+		expect((await registerOver(off, plain, credential)).status).toBe(200);
 		expect((await signInWithPasskey(off, credential)).status).toBe(200);
 	});
 });

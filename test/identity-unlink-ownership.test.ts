@@ -89,7 +89,8 @@ describe("T-OWNER-5: unlinking reaches only the caller's own identity rows (S-OW
 
 		const answer = await unlink(stranger, owner.identityId);
 
-		expect(answer.status).toBe(204);
+		//a removal naming no identity of the account changes nothing and ends no session (E-3955)
+		expect(answer.status).toBe(409);
 		expect(await identityIds()).toEqual(before);
 	});
 
@@ -111,7 +112,7 @@ describe("T-OWNER-5: unlinking reaches only the caller's own identity rows (S-OW
 		const answer = await unlink(stranger, stranger.identityId);
 		const after = await identityIds();
 
-		expect(answer.status).toBe(204);
+		expect(answer.status).toBe(200);
 		expect(after).toEqual(before.filter((id) => id !== stranger.identityId));
 		expect(after).toContain(owner.identityId);
 	});

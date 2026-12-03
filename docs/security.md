@@ -32,6 +32,17 @@ up outside the database and keep every version stored rows still use.
   creates a new session row and deletes the old one in the same transaction.
 - A password change or reset ends every other session of the account, and the
   first confirmation of an address ends every session of the account.
+- Every change of the ways in made from a session ends every other session of
+  the account and gives the caller a new one: enrolling or removing TOTP,
+  registering or removing a passkey, generating recovery codes, and linking or
+  unlinking a provider.
+- The new session keeps the caller's sign-in time and absolute deadline, so no
+  change restarts freshness; only a new sign-in does.
+- On an account with TOTP, a passkey or recovery codes, such a change, a
+  password change and the start of an enrolment need a session that proved one
+  of them. A session that holds only the password answers
+  `freshness_required`.
+- A sign-up deletes the session row the browser presented, whoever owns it.
 - Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
 
 ## Origins and redirects
@@ -120,6 +131,17 @@ and its session still exists, and an address-change or confirmation link asked
 for in a session is kept only while that session still exists. A reset with a
 recovery code proves only the code and confirms nothing; an unconfirmed account
 cannot hold codes.
+
+A reset with a recovery code stands in for one second factor. On an account that
+also has TOTP or a passkey, it spends the code, writes nothing else and answers
+`second_factor_required`; only TOTP or a passkey completes it, never a second
+code. Where the codes are the only second factor, the reset goes through at once,
+and its session holds only the password: it checked only the code, so it cannot
+change the ways in.
+At a passkey sign-in, a due passkey recovery takes over the account only after
+the passkey's assertion verified. A cancel sent after the waiting period is too
+late and activates the recovery without an assertion (S-INTEG-12); it gives the
+account to no one who lacks the held passkey.
 
 ## The sealed security state
 

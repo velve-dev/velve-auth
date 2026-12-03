@@ -159,7 +159,10 @@ describe("T-INTEG-10: the bound on passkeys and identities (S-INTEG-10)", () => 
 	it("refuses the 21st passkey with passkey_limit_reached", async () => {
 		atTheCap = await signUp(`cap-${randomUUID()}@example.com`);
 		for (let index = 0; index < DEFAULT_LIMITS.passkeysPerAccount; index += 1) {
-			expect((await registerPasskey(atTheCap.session)).status).toBe(200);
+			const registered = await registerPasskey(atTheCap.session);
+			expect(registered.status).toBe(200);
+			//each registration replaces the session it was finished in (S-FIX-9)
+			atTheCap = { ...atTheCap, session: sessionOf(registered) };
 		}
 
 		const refused = await registerPasskey(atTheCap.session);

@@ -83,7 +83,7 @@ async function enrolTotp(mount: Mounted, session: string): Promise<void> {
 	const { secretBase32 } = (await started.json()) as { secretBase32: string };
 	const code = totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(new Date()));
 	const finished = await mount.auth.handler(postTo("/factor/totp/enroll/finish", { code }, cookie));
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
 }
 
 async function signInThroughTheProvider(mount: Mounted): Promise<Response> {

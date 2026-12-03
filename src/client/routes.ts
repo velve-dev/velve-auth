@@ -1,5 +1,9 @@
 import type { SignInResult, SignUpResult } from "../core/auth/results.js";
-import type { ResolvedSessionView, UsernameAvailabilityAnswer } from "../core/auth/routes.js";
+import type {
+	ReplacedSession,
+	ResolvedSessionView,
+	UsernameAvailabilityAnswer,
+} from "../core/auth/routes.js";
 import type { User } from "../core/auth/user.js";
 import type { TotpEnrollment } from "../core/factor/totp/secret.js";
 import type { WebAuthnCredential } from "../core/factor/webauthn/credential-repository.js";
@@ -168,7 +172,7 @@ export type VelveRouteTable = readonly [
 			recoveryCode: string;
 			newPassword: string;
 		} & {},
-		SetPasswordResult,
+		RedeemResetResult,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -328,7 +332,7 @@ export type VelveRouteTable = readonly [
 		{
 			code: string;
 		} & {},
-		void,
+		ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -360,7 +364,7 @@ export type VelveRouteTable = readonly [
 		{
 			code: string;
 		} & {},
-		void,
+		ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -376,7 +380,7 @@ export type VelveRouteTable = readonly [
 		{} & {},
 		{
 			codes: readonly string[];
-		},
+		} & ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -431,7 +435,7 @@ export type VelveRouteTable = readonly [
 		} & {},
 		{
 			credential: WebAuthnCredential;
-		},
+		} & ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -500,13 +504,14 @@ export type VelveRouteTable = readonly [
 		{
 			credentialId: string;
 		} & {},
-		void,
+		ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
 		| "account_disabled"
 		| "session_required"
 		| "freshness_required"
+		| "factor_not_enrolled"
 		| "last_sign_in_method"
 	>,
 	Route<

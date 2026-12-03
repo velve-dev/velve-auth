@@ -114,7 +114,7 @@ import { PendingAuthentication, Session } from "../core/http/caller.mjs";
 import { HttpMethod, Route } from "../core/http/route.mjs";
 import { ProofOfWorkRoute } from "../core/pow/config.mjs";
 import { SignInResult, SignUpResult } from "../core/auth/results.mjs";
-import { ResolvedSessionView, UsernameAvailabilityAnswer } from "../core/auth/routes.mjs";
+import { ReplacedSession, ResolvedSessionView, UsernameAvailabilityAnswer } from "../core/auth/routes.mjs";
 import { TotpEnrollment } from "../core/factor/totp/secret.mjs";
 import { WebAuthnCredential } from "../core/factor/webauthn/credential-repository.mjs";
 import { WebAuthnAuthenticationChallenge, WebAuthnRegistrationChallenge } from "../core/factor/webauthn/service.mjs";
@@ -150,7 +150,7 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
   newPassword: string;
   recoveryCode: string;
   username: string;
-} & {}, SetPasswordResult, "invalid_input" | "invalid_recovery_code" | "origin_not_allowed" | "password_unacceptable" | "rate_limited">, Route<"signIn.magicLink.request", "/sign-in/magic-link/request", {
+} & {}, RedeemResetResult, "invalid_input" | "invalid_recovery_code" | "origin_not_allowed" | "password_unacceptable" | "rate_limited">, Route<"signIn.magicLink.request", "/sign-in/magic-link/request", {
   email: string;
 } & {}, void, "invalid_input" | "origin_not_allowed" | "proof_of_work_required" | "rate_limited">, Route<"signIn.magicLink.redeem", "/sign-in/magic-link/redeem", {
   token: string;
@@ -177,13 +177,13 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
   newPassword: string;
 } & {}, SetPasswordResult, "account_disabled" | "freshness_required" | "invalid_credentials" | "invalid_input" | "origin_not_allowed" | "password_unacceptable" | "rate_limited" | "session_required">, Route<"factor.totp.enroll.start", "/factor/totp/enroll/start", {} & {}, TotpEnrollment, "account_disabled" | "address_not_confirmed" | "factor_already_enrolled" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.totp.enroll.finish", "/factor/totp/enroll/finish", {
   code: string;
-} & {}, void, "account_disabled" | "address_not_confirmed" | "factor_already_enrolled" | "factor_not_enrolled" | "freshness_required" | "invalid_factor_code" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.totp.verify", "/factor/totp/verify", {
+} & {}, ReplacedSession, "account_disabled" | "address_not_confirmed" | "factor_already_enrolled" | "factor_not_enrolled" | "freshness_required" | "invalid_factor_code" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.totp.verify", "/factor/totp/verify", {
   code: string;
 } & {}, SignInResult, "invalid_factor_code" | "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited" | "too_many_factor_attempts">, Route<"factor.totp.remove", "/factor/totp/remove", {
   code: string;
-} & {}, void, "account_disabled" | "factor_not_enrolled" | "freshness_required" | "invalid_factor_code" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.recovery.generate", "/factor/recovery/generate", {} & {}, {
+} & {}, ReplacedSession, "account_disabled" | "factor_not_enrolled" | "freshness_required" | "invalid_factor_code" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.recovery.generate", "/factor/recovery/generate", {} & {}, {
   codes: readonly string[];
-}, "account_disabled" | "address_not_confirmed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.recovery.verify", "/factor/recovery/verify", {
+} & ReplacedSession, "account_disabled" | "address_not_confirmed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.recovery.verify", "/factor/recovery/verify", {
   code: string;
 } & {}, SignInResult, "invalid_input" | "invalid_pending_authentication" | "invalid_recovery_code" | "origin_not_allowed" | "rate_limited" | "too_many_factor_attempts">, Route<"factor.recovery.remaining", "/factor/recovery/remaining", {} & {}, {
   remainingCount: number;
@@ -193,7 +193,7 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
   response: Record<string, unknown>;
 } & {}, {
   credential: WebAuthnCredential;
-}, "account_disabled" | "address_not_confirmed" | "authenticator_not_allowed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected">, Route<"factor.webauthn.authenticate.start", "/factor/webauthn/authenticate/start", {} & {}, WebAuthnAuthenticationChallenge, "factor_not_enrolled" | "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited">, Route<"factor.webauthn.authenticate.finish", "/factor/webauthn/authenticate/finish", {
+} & ReplacedSession, "account_disabled" | "address_not_confirmed" | "authenticator_not_allowed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected">, Route<"factor.webauthn.authenticate.start", "/factor/webauthn/authenticate/start", {} & {}, WebAuthnAuthenticationChallenge, "factor_not_enrolled" | "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited">, Route<"factor.webauthn.authenticate.finish", "/factor/webauthn/authenticate/finish", {
   challengeToken: string;
   response: Record<string, unknown>;
 } & {}, SignInResult, "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited" | "too_many_factor_attempts" | "webauthn_challenge_invalid" | "webauthn_credential_rejected">, Route<"factor.webauthn.list", "/factor/webauthn/list", {} & {}, WebAuthnCredential[], "account_disabled" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.rename", "/factor/webauthn/rename", {
@@ -203,7 +203,7 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
   credential: WebAuthnCredential;
 }, "account_disabled" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.remove", "/factor/webauthn/remove", {
   credentialId: string;
-} & {}, void, "account_disabled" | "freshness_required" | "invalid_input" | "last_sign_in_method" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"signIn.passkey.start", "/sign-in/passkey/start", {} & {}, WebAuthnAuthenticationChallenge, "invalid_input" | "origin_not_allowed" | "rate_limited">, Route<"signIn.passkey.finish", "/sign-in/passkey/finish", {
+} & {}, ReplacedSession, "account_disabled" | "factor_not_enrolled" | "freshness_required" | "invalid_input" | "last_sign_in_method" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"signIn.passkey.start", "/sign-in/passkey/start", {} & {}, WebAuthnAuthenticationChallenge, "invalid_input" | "origin_not_allowed" | "rate_limited">, Route<"signIn.passkey.finish", "/sign-in/passkey/finish", {
   challengeToken: string;
   response: Record<string, unknown>;
 } & {}, SignInResult, "invalid_input" | "origin_not_allowed" | "proof_of_work_required" | "rate_limited" | "webauthn_challenge_invalid" | "webauthn_credential_rejected">, Route<"passkeyRecovery.request", "/passkey-recovery/request", {
@@ -487,6 +487,7 @@ import { Clock } from "../http/environment.mjs";
 import { VelvePlugin } from "../plugin/config.mjs";
 import { ProofOfWorkConfig } from "../pow/config.mjs";
 import { KeyProvider } from "../keys/provider.mjs";
+import { SecurityStateAlarm } from "../security-state/alarm.mjs";
 import { SessionConfig } from "../session/config.mjs";
 import { SessionMetadataMode } from "../session/metadata.mjs";
 import { IdentityConfigurationInput } from "../identity/configuration.mjs";
@@ -494,7 +495,6 @@ import { OAuthConfig } from "../oauth/config.mjs";
 import { PasswordConfig } from "../password/config.mjs";
 import { WebAuthnAttestationConfig } from "../factor/webauthn/config.mjs";
 import { PasskeyRecoveryConfig } from "../recovery/config.mjs";
-import { SecurityStateAlarm } from "../security-state/alarm.mjs";
 import { LimitsConfig } from "../security-state/limits.mjs";
 
 //#region src/core/auth/config.d.ts
@@ -917,6 +917,7 @@ export {
 
 import { User } from "./user.mjs";
 import { Session } from "../http/caller.mjs";
+import { SessionToken } from "../session/token.mjs";
 
 //#region src/core/auth/routes.d.ts
 
@@ -924,12 +925,20 @@ interface ResolvedSessionView {
   readonly session: Session;
   readonly user: User;
 }
+/** the session a change of the account's ways in issued in place of the caller's */
+interface ReplacedSession {
+  /** how many other sessions of the account the change ended */
+  readonly revokedOtherSessionsCount: number;
+  readonly session: Session;
+  readonly sessionToken: SessionToken;
+}
 interface UsernameAvailabilityAnswer {
   readonly available: boolean;
   readonly reason?: string;
 }
 //#endregion
 export {
+	ReplacedSession,
 	ResolvedSessionView,
 	UsernameAvailabilityAnswer,
 };
@@ -1071,8 +1080,8 @@ export {
 ## core/auth/trust-level.d.mts
 
 //#region src/core/auth/trust-level.d.ts
-/** the eight events that issue a new token and leave no row of the old trust level standing */
-declare const TRUST_LEVEL_EVENTS: readonly ["sign_in_password", "sign_in_passkey", "second_factor_totp", "second_factor_webauthn", "second_factor_recovery_code", "password_change", "password_reset", "identity_linked"];
+/** the nine events that issue a new token and leave no row of the old trust level standing */
+declare const TRUST_LEVEL_EVENTS: readonly ["sign_in_password", "sign_in_passkey", "second_factor_totp", "second_factor_webauthn", "second_factor_recovery_code", "password_change", "password_reset", "identity_linked", "factor_change"];
 type TrustLevelEvent = (typeof TRUST_LEVEL_EVENTS)[number];
 /** whether each event revokes the account's other sessions as well as re-issuing its own */
 declare const TRUST_LEVEL_EVENT_REVOKES_OTHER_SESSIONS: Readonly<Record<TrustLevelEvent, boolean>>;
@@ -1403,13 +1412,13 @@ export {
 
 import { ServerCallFields } from "../http/route.mjs";
 import { SignInResult } from "../auth/results.mjs";
+import { ReplacedSession } from "../auth/routes.mjs";
 import { TotpEnrollment } from "./totp/secret.mjs";
 import { WebAuthnCredential } from "./webauthn/credential-repository.mjs";
 import { WebAuthnAuthenticationChallenge, WebAuthnRegistrationChallenge } from "./webauthn/service.mjs";
 import "../recovery/routes.mjs";
 
 //#region src/core/factor/routes.d.ts
-
 /** what the authenticator hands back, checked for shape and judged by the verifier */
 type AuthenticatorResponse = Record<string, unknown>;
 interface TotpNamespace {
@@ -1417,14 +1426,14 @@ interface TotpNamespace {
     start(input: ServerCallFields): Promise<TotpEnrollment>;
     finish(input: {
       code: string;
-    } & ServerCallFields): Promise<void>;
+    } & ServerCallFields): Promise<ReplacedSession>;
   };
   verify(input: {
     code: string;
   } & ServerCallFields): Promise<SignInResult>;
   remove(input: {
     code: string;
-  } & ServerCallFields): Promise<void>;
+  } & ServerCallFields): Promise<ReplacedSession>;
 }
 interface WebAuthnNamespace {
   readonly register: {
@@ -1435,7 +1444,7 @@ interface WebAuthnNamespace {
       response: AuthenticatorResponse;
     } & ServerCallFields): Promise<{
       credential: WebAuthnCredential;
-    }>;
+    } & ReplacedSession>;
   };
   readonly authenticate: {
     start(input: ServerCallFields): Promise<WebAuthnAuthenticationChallenge>;
@@ -1453,12 +1462,12 @@ interface WebAuthnNamespace {
   }>;
   remove(input: {
     credentialId: string;
-  } & ServerCallFields): Promise<void>;
+  } & ServerCallFields): Promise<ReplacedSession>;
 }
 interface RecoveryNamespace {
   generate(input: ServerCallFields): Promise<{
     codes: readonly string[];
-  }>;
+  } & ReplacedSession>;
   verify(input: {
     code: string;
   } & ServerCallFields): Promise<SignInResult>;
@@ -1587,7 +1596,7 @@ interface SetPasswordResult {
   readonly session: Session;
   readonly sessionToken: SessionToken;
 }
-/** a mailed reset writes the password at once, or holds it back until an enrolled second factor is proven */
+/** a reset writes the password at once, or holds it back until an enrolled second factor is proven */
 type RedeemResetResult = {
   /** how many sessions were revoked, which for a reset is every session the account had */
   readonly revokedOtherSessionsCount: number;
@@ -1646,7 +1655,7 @@ interface RecoveryPasswordNamespace<M extends IdentityMode> {
   redeemResetWithRecoveryCode(input: SignInLookup<M> & {
     newPassword: string;
     recoveryCode: string;
-  } & ServerCallFields): Promise<SetPasswordResult>;
+  } & ServerCallFields): Promise<RedeemResetResult>;
 }
 //#endregion
 export {
@@ -2221,6 +2230,7 @@ export {
 import { IdentityMode } from "../db/migrations/identity-mode.mjs";
 import { Route, ServerSurface } from "../http/route.mjs";
 import { Identity, OAuthRedirect } from "../auth/results.mjs";
+import { ReplacedSession } from "../auth/routes.mjs";
 import { OAuthCallbackOutcome } from "./service.mjs";
 
 //#region src/core/oauth/routes.d.ts
@@ -2249,7 +2259,7 @@ type OAuthRouteTable = readonly [Route<"signIn.oauth.start", "/sign-in/oauth/sta
   redirectPath?: string;
 }, OAuthRedirect, "account_disabled" | "address_not_confirmed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "provider_not_configured" | "rate_limited" | "session_required">, Route<"identity.unlink", "/identity/unlink", {
   identityId: string;
-} & {}, void, "account_disabled" | "freshness_required" | "invalid_input" | "last_sign_in_method" | "origin_not_allowed" | "rate_limited" | "session_required">];
+} & {}, ReplacedSession, "account_disabled" | "factor_not_enrolled" | "freshness_required" | "invalid_input" | "last_sign_in_method" | "origin_not_allowed" | "rate_limited" | "session_required">];
 type OAuthSurface<M extends IdentityMode> = M extends IdentityMode ? ServerSurface<OAuthRouteTable> : never;
 //#endregion
 export {
@@ -2352,7 +2362,7 @@ import { SecurityStateFloor, SecurityStateSealedEvent } from "../security-state/
 import { PluginRequestContext, RouteDeclaration } from "../http/route.mjs";
 
 //#region src/core/plugin/config.d.ts
-type RevokeReason = "email_verified" | "identity_linked" | "passkey_recovery" | "password_changed" | "password_reset" | "revoked_by_user" | "sign_out";
+type RevokeReason = "email_verified" | "factors_changed" | "identity_linked" | "passkey_recovery" | "password_changed" | "password_reset" | "revoked_by_user" | "sign_out";
 interface SignInEvent {
   readonly ipAddress: string | null;
   readonly method: "magic_link" | "oauth" | "passkey" | "password";
@@ -2837,12 +2847,12 @@ import { SessionToken } from "./core/session/token.mjs";
 import { Identity, OAuthCallbackResult, OAuthRedirect, SignInResult, SignUpResult } from "./core/auth/results.mjs";
 import { KeyProvider } from "./core/keys/provider.mjs";
 import { OneTimeTokenPurpose } from "./core/token/purpose.mjs";
+import { SecurityStateAlarm } from "./core/security-state/alarm.mjs";
 import { UsernameRules } from "./core/identity/configuration.mjs";
 import { rootKeyProvider } from "./core/keys/root-key-provider.mjs";
 import { GenericProviderConfig, KnownProvider, OAuthConfig, OAuthPrompt, OAuthResponseMode, ProviderCredentials } from "./core/oauth/config.mjs";
 import { WebAuthnAttestationConfig } from "./core/factor/webauthn/config.mjs";
 import { LONGEST_PASSKEY_RECOVERY_WAIT_IN_SECONDS, PasskeyRecoveryConfig, PasskeyRecoveryContext } from "./core/recovery/config.mjs";
-import { SecurityStateAlarm } from "./core/security-state/alarm.mjs";
 import { LimitsConfig } from "./core/security-state/limits.mjs";
 import { BaseConfig, EmailConfig, EmailMessage, IdentityConfig, IdentityFields, ModeHasEmail, ModeHasUsername, OnlyWhen, RateAlert, RateLimitConfig, RecoveryCodesConfig, RecoveryCodesRequirement, SecurityStateConfig, SignInLookup, TotpConfig, VelveAuthConfig, WebAuthnConfig } from "./core/auth/config.mjs";
 import { ResolvedSessionView } from "./core/auth/routes.mjs";

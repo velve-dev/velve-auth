@@ -99,6 +99,16 @@ async function signUp(email: string): Promise<string> {
 	return session;
 }
 
+/** a code of an account whose only second factor is its codes, whose reset with one signs in */
+async function firstCodeOf(session: string): Promise<string> {
+	const generated = await mounted.handler(
+		postTo("/factor/recovery/generate", {}, withSession(session)),
+	);
+	expect(generated.status).toBe(200);
+	const { codes } = (await generated.json()) as { codes: readonly string[] };
+	return codes[0] ?? "";
+}
+
 async function pendingAfterPassword(email: string): Promise<string> {
 	const answer = await mounted.handler(postTo("/sign-in/password", { email, password: PASSWORD }));
 	expect(answer.status).toBe(200);
@@ -109,7 +119,7 @@ function codeNow(secretBase32: string): string {
 	return totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now()));
 }
 
-async function enrolTotp(sessionToken: string): Promise<string> {
+async function enrolTotp(sessionToken: string): Promise<{ secretBase32: string; session: string }> {
 	const started = await mounted.handler(
 		postTo("/factor/totp/enroll/start", {}, withSession(sessionToken)),
 	);
@@ -121,12 +131,15 @@ async function enrolTotp(sessionToken: string): Promise<string> {
 			withSession(sessionToken),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect(started.status).toBe(200);
+	const session = sessionOf("POST /factor/totp/enroll/finish", finished);
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
-	return secretBase32;
+	return { secretBase32, session };
 }
 
-async function registerPasskey(sessionToken: string): Promise<VirtualAuthenticator> {
+async function registerPasskey(
+	sessionToken: string,
+): Promise<{ authenticator: VirtualAuthenticator; credentialId: string; session: string }> {
 	const authenticator = await createVirtualAuthenticator({
 		relyingPartyId: "app.example.com",
 		origin: TEST_ORIGIN,
@@ -147,8 +160,10 @@ async function registerPasskey(sessionToken: string): Promise<VirtualAuthenticat
 			withSession(sessionToken),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 200]);
-	return authenticator;
+	expect(started.status).toBe(200);
+	const session = sessionOf("POST /factor/webauthn/register/finish", finished);
+	const { credential } = (await finished.json()) as { credential: { id: string } };
+	return { authenticator, credentialId: credential.id, session };
 }
 
 async function walkEverySessionCreatingRoute(): Promise<void> {
@@ -216,8 +231,8 @@ async function walkEverySessionCreatingRoute(): Promise<void> {
 		),
 	);
 
-	const secretBase32 = await enrolTotp(await signUp("totp@example.com"));
-	sessionOf(
+	const { secretBase32 } = await enrolTotp(await signUp("totp@example.com"));
+	const verified = sessionOf(
 		"POST /factor/totp/verify",
 		await mounted.handler(
 			postTo(
@@ -227,11 +242,18 @@ async function walkEverySessionCreatingRoute(): Promise<void> {
 			),
 		),
 	);
-	const totpSession = await signUp("recovery@example.com");
-	await enrolTotp(totpSession);
+	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
+	sessionOf(
+		"POST /factor/totp/remove",
+		await mounted.handler(
+			postTo("/factor/totp/remove", { code: codeNow(secretBase32) }, withSession(verified)),
+		),
+	);
+	const { session: totpSession } = await enrolTotp(await signUp("recovery@example.com"));
 	const generated = await mounted.handler(
 		postTo("/factor/recovery/generate", {}, withSession(totpSession)),
 	);
+	sessionOf("POST /factor/recovery/generate", generated);
 	const { codes } = (await generated.json()) as { codes: readonly string[] };
 	sessionOf(
 		"POST /factor/recovery/verify",
@@ -247,14 +269,15 @@ async function walkEverySessionCreatingRoute(): Promise<void> {
 		"POST /password/redeem-reset-with-recovery-code",
 		await mounted.handler(
 			postTo("/password/redeem-reset-with-recovery-code", {
-				email: "recovery@example.com",
-				recoveryCode: codes[1],
+				email: "codes@example.com",
+				recoveryCode: await firstCodeOf(await signUp("codes@example.com")),
 				newPassword: PASSWORD,
 			}),
 		),
 	);
 
-	const authenticator = await registerPasskey(await signUp("passkey@example.com"));
+	const registered = await registerPasskey(await signUp("passkey@example.com"));
+	const { authenticator } = registered;
 	const passkeyStart = await mounted.handler(postTo("/sign-in/passkey/start", {}));
 	const passkeyChallenge = ((await passkeyStart.json()) as { challengeToken: string })
 		.challengeToken;
@@ -328,7 +351,32 @@ async function walkEverySessionCreatingRoute(): Promise<void> {
 			},
 		),
 	);
-	sessionOf("GET /sign-in/oauth/callback/:provider, linking an identity", linked);
+	const withLinked = sessionOf(
+		"GET /sign-in/oauth/callback/:provider, linking an identity",
+		linked,
+	);
+	const identities = await mounted.handler(
+		new Request("https://api.example.com/identity/list", {
+			headers: { Origin: TEST_ORIGIN, ...withSession(withLinked) },
+		}),
+	);
+	const [identity] = (await identities.json()) as readonly { id: string }[];
+	sessionOf(
+		"POST /identity/unlink",
+		await mounted.handler(
+			postTo("/identity/unlink", { identityId: identity?.id }, withSession(withLinked)),
+		),
+	);
+	sessionOf(
+		"POST /factor/webauthn/remove",
+		await mounted.handler(
+			postTo(
+				"/factor/webauthn/remove",
+				{ credentialId: registered.credentialId },
+				withSession(registered.session),
+			),
+		),
+	);
 }
 
 describe("T-FIX-5 — every response that creates a session writes one cookie, one way (S-FIX-5)", () => {
@@ -345,13 +393,19 @@ describe("T-FIX-5 — every response that creates a session writes one cookie, o
 			"POST /sign-in/magic-link/redeem",
 			"POST /sign-up/passwordless",
 			"POST /password/set",
+			"POST /factor/totp/enroll/finish",
 			"POST /factor/totp/verify",
+			"POST /factor/totp/remove",
+			"POST /factor/recovery/generate",
 			"POST /factor/recovery/verify",
 			"POST /password/redeem-reset-with-recovery-code",
+			"POST /factor/webauthn/register/finish",
 			"POST /sign-in/passkey/finish",
 			"POST /factor/webauthn/authenticate/finish",
 			"GET /sign-in/oauth/callback/:provider",
 			"GET /sign-in/oauth/callback/:provider, linking an identity",
+			"POST /identity/unlink",
+			"POST /factor/webauthn/remove",
 		]);
 	});
 

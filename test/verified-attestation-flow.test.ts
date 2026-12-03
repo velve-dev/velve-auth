@@ -1,8 +1,10 @@
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { TEST_ORIGIN } from "./auth-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
+	cookieIn,
 	countOf,
 	errorCodeOf,
 	finishRecovery,
@@ -91,22 +93,25 @@ async function startRegistration(on: RecoveryBench, sessionToken: string): Promi
 	return (await answer.json()) as Started;
 }
 
+/** a registration replaces the session it was finished in, which the account then carries (S-FIX-9) */
 async function registerOver(
 	on: RecoveryBench,
-	sessionToken: string,
+	account: { sessionToken: string },
 	authenticator: VirtualAuthenticator,
 ): Promise<Response> {
-	const started = await startRegistration(on, sessionToken);
+	const started = await startRegistration(on, account.sessionToken);
 	const response: RegistrationResponseJSON = await authenticator.attest({
 		challenge: started.challengeToken,
 	});
-	return on.handler(
+	const finished = await on.handler(
 		postTo(
 			"/factor/webauthn/register/finish",
 			{ challengeToken: started.challengeToken, response, label: "key" },
-			withSession(sessionToken),
+			withSession(account.sessionToken),
 		),
 	);
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? account.sessionToken;
+	return finished;
 }
 
 async function codeOf(attempt: Promise<unknown>): Promise<string> {
@@ -173,25 +178,13 @@ describe("registration in a session under a list (S-INTEG-13)", () => {
 		await bench.auth.user.limitAuthenticators({ userId: account.userId, aaguids: [ALLOWED] });
 		const started = await startRegistration(bench, account.sessionToken);
 		expect(started.publicKeyOptions.attestation).toBe("direct");
-		const refused = await registerOver(
-			bench,
-			account.sessionToken,
-			await attesting(ALLOWED, "none"),
-		);
+		const refused = await registerOver(bench, account, await attesting(ALLOWED, "none"));
 		expect(refused.status).toBe(403);
 		expect(await errorCodeOf(refused)).toBe("authenticator_not_allowed");
-		const outside = await registerOver(
-			bench,
-			account.sessionToken,
-			await attesting(OTHER, "packed"),
-		);
+		const outside = await registerOver(bench, account, await attesting(OTHER, "packed"));
 		expect(await errorCodeOf(outside)).toBe("authenticator_not_allowed");
 		expect(await countOf(bench, "webauthn_credential", account.userId)).toBe(0);
-		const accepted = await registerOver(
-			bench,
-			account.sessionToken,
-			await attesting(ALLOWED, "packed"),
-		);
+		const accepted = await registerOver(bench, account, await attesting(ALLOWED, "packed"));
 		expect(accepted.status).toBe(200);
 		const body = (await accepted.json()) as { credential: { attestationVerified: boolean } };
 		expect(body.credential.attestationVerified).toBe(true);
@@ -202,7 +195,7 @@ describe("passkey sign-in under a list (S-INTEG-13)", () => {
 	it("answers a passkey outside the list byte for byte as a passkey nobody registered", async () => {
 		const account = await signUp(bench);
 		const outside = await attesting(OTHER, "packed");
-		expect((await registerOver(bench, account.sessionToken, outside)).status).toBe(200);
+		expect((await registerOver(bench, account, outside)).status).toBe(200);
 		expect((await signInWithPasskey(bench, outside)).status).toBe(200);
 		await bench.auth.user.limitAuthenticators({ userId: account.userId, aaguids: [ALLOWED] });
 		const refused = await signInWithPasskey(bench, outside);
@@ -268,7 +261,7 @@ describe("the administrator reseal (S-INTEG-7, S-INTEG-13)", () => {
 	async function listedAccount() {
 		const account = await signUp(bench);
 		const inside = await attesting(ALLOWED, "packed");
-		expect((await registerOver(bench, account.sessionToken, inside)).status).toBe(200);
+		expect((await registerOver(bench, account, inside)).status).toBe(200);
 		await bench.auth.user.limitAuthenticators({ userId: account.userId, aaguids: [ALLOWED] });
 		return { account, inside };
 	}

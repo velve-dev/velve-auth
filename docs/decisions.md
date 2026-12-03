@@ -25,6 +25,9 @@ that states the rule.
 - **S-FIX-6** — Password reset and password change revoke all other sessions of the user.
 - **S-FIX-7** — When an account has a second factor, redeeming a mailed reset token writes no password, revokes no session and creates no session; it spends the token and answers `second_factor_required` with the new password held back sealed in the pending row.
 - **S-FIX-8** — Password, revocation of all sessions and new session of a held-back reset happen only when the second factor completes, in the transaction that removes the pending row and only while the seal under the account lock is unchanged.
+- **S-FIX-9** — Every change of an account's ways in made from a session ends every session of the account under a new epoch and issues the caller's replacement in the same transaction.
+- **S-FIX-10** — On an account with a second factor, a change of its ways in or its password needs a session that proved a second factor, and any other session gets `freshness_required`.
+- **S-FIX-11** — A reset with a recovery code on an account that also has TOTP or a passkey spends the code and is held back as a mailed reset is, and only TOTP or a passkey completes it.
 - **S-ENUM-1** — `POST /sign-in/password` with a wrong password answers an existing and an unknown identifier with the same status, headers (apart from `Date`) and body bytes.
 - **S-ENUM-2** — `POST /sign-in/password` with a wrong password answers the same for a missing, unconfirmed, confirmed, disabled or password-less account.
 - **S-ENUM-3** — `POST /sign-up` answers a taken and a free email with the same status, headers and body bytes, apart from fields the caller sent.
@@ -256,7 +259,7 @@ that states the rule.
 - **E-238** — Freshness uses the database clock, never the server clock.
 - **E-239** — A re-issue whose session is already gone issues nothing.
 - **E-242** — Four repository methods address rows by token hash and need no actor.
-- **E-243** — Only password change and reset revoke other sessions; other changes re-issue one session.
+- **E-243** — A password change or reset, a link and a change of the factors revoke other sessions; other changes re-issue one session.
 - **E-245** — Exports without callers are listed and justified in a test.
 - **E-247** — The session service takes no clock.
 - **E-249** — A SQL marker whose reason contains an asterisk is still read correctly.
@@ -323,7 +326,7 @@ that states the rule.
 - **E-583** — Every assertion must be able to fail.
 - **E-584** — The tests read the call site, not a helper left standing.
 - **E-585** — For a tenant issuer, the signed ID token must name the `iss`.
-- **E-588** — A link replaces the session it began in.
+- **E-588** — A link replaces the session it began in and ends every other session of the account.
 - **E-590** — Three atomic statements cover the OAuth consumption.
 - **E-595** — `password_credential` records the session that set the password, for L-12.
 - **E-596** — The email flows, not the password repository, write the password provenance.
@@ -870,6 +873,13 @@ that states the rule.
 - **E-3948** — A `before…` hook, and `afterUserCreate` or a sign-up's `afterSessionCreate` inside the sign-up transaction, refuse by throwing and nothing is written; every other `after…` hook comes after the write, so its throw is logged and the answer fails with `internal_error` while the write stands.
 - **E-3949** — An identity proves an address only where a trusted provider verified that same address, and only such an identity outlives the first confirmation.
 - **E-3950** — A first confirmation by link redeemed in a session of the account replaces that session with a fresh one carrying the same factors, issued and asked of `beforeSessionCreate` in the confirming transaction.
-- **E-3951** — A write that adds a way in checks under the account lock that the address is confirmed and the calling session still exists; a start that writes no way in refuses early from the account row.
+- **E-3951** — A write that adds a way in checks under the account lock that the address is confirmed and the calling session still exists; a start that writes no way in refuses early from the account's state.
 - **E-3952** — A mailed password reset on an account whose address is not confirmed is its first confirmation, written through the same write in the reset's sealed change before the new password, and no factor set before holds it back.
 - **E-3953** — A link asked for in a session is minted first and then kept only if the asking session still stands under the account lock, so a link minted after a first confirmation ended that session is never sent.
+- **E-3954** — The session that replaces the caller's after a change of its ways in holds the caller's factors and the factor the change proved.
+- **E-3955** — A removal that names no passkey or identity of the account answers `factor_not_enrolled` and ends no session.
+- **E-3956** — A pending row never offers a factor it already completed.
+- **E-3957** — At a passkey sign-in, a due passkey recovery is activated only after the assertion verified against the held passkey under the account lock, while a cancel after the waiting period activates it without one as S-INTEG-12 decides.
+- **E-3958** — A sign-up deletes the session row the browser presented for a free and a taken address alike.
+- **E-3959** — The session that replaces the caller's after a change keeps the caller's sign-in time and absolute deadline, so only a real sign-in restarts freshness.
+- **E-3960** — A reset with a recovery code that goes through at once issues a session holding only the password, because it checked only the code and a session that may change the ways in would let one leaked code shut the owner out.

@@ -149,7 +149,7 @@ export async function openRecoveryBench(
 	});
 }
 
-function cookieIn(answer: Response, name: string): string | null {
+export function cookieIn(answer: Response, name: string): string | null {
 	for (const header of answer.headers.getSetCookie()) {
 		const pair = header.split(";")[0] ?? "";
 		const separator = pair.indexOf("=");
@@ -186,7 +186,8 @@ export function newAuthenticator(): Promise<VirtualAuthenticator> {
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly sessionToken: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	sessionToken: string;
 }
 
 let accounts = 0;
@@ -221,6 +222,7 @@ export async function generateCodes(
 	if (answer.status !== 200) {
 		throw new Error(`generating codes answered ${answer.status}`);
 	}
+	account.sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";
 	return ((await answer.json()) as { codes: readonly string[] }).codes;
 }
 
@@ -244,6 +246,7 @@ export async function registerPasskey(
 	if (finished.status !== 200) {
 		throw new Error(`the registration answered ${finished.status}`);
 	}
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 	return authenticator;
 }
 

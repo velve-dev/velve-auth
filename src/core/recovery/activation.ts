@@ -16,7 +16,11 @@ import { type FlowEnvironment, mailerOf } from "../flows/environment.js";
 import { ConcealedError } from "../http/error-map.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
 import { announceEachRevocation } from "../plugin/revocation.js";
-import { type SecurityStateRead, satisfiesTheAllowlist } from "../security-state/read.js";
+import {
+	type ReadPasskeyRecovery,
+	type SecurityStateRead,
+	satisfiesTheAllowlist,
+} from "../security-state/read.js";
 import { sealChange } from "../security-state/runtime.js";
 import {
 	componentsAfter,
@@ -141,11 +145,15 @@ export async function confirmTheRecovery(
 	});
 }
 
+/** what the activation checks of the held passkey under the account lock before anything is written */
+type HeldPasskeyProof = (held: ReadPasskeyRecovery) => Promise<void>;
+
 //a due recovery is activated under the account lock and only once it is still due there (S-INTEG-12)
 export async function activateDueRecovery(
 	activation: PasskeyRecoveryActivation,
 	actor: Actor,
 	refusal: "broken_state_on_passkey_sign_in" | "broken_state_on_change",
+	proves?: HeldPasskeyProof,
 ): Promise<boolean> {
 	const { securityState, schema } = activation.flow.services;
 	const sealed = await sealChange(
@@ -155,9 +163,12 @@ export async function activateDueRecovery(
 			epoch: (read) => (isActivatable(read) ? "raise" : "keep"),
 			moves: (read) => (isActivatable(read) ? EVERY_WAY_IN_THAT_WAS_MAILED_OR_PENDING : {}),
 			write: async (tx, read) => {
-				if (!isActivatable(read)) {
+				const held = read.passkeyRecovery;
+				if (held === null || !isActivatable(read)) {
 					return null;
 				}
+				//a sign-in activates only with an assertion that verified against the sealed held passkey (E-3957)
+				await proves?.(held);
 				return replaceEveryWayIn(activation, tx, actor, async () => {
 					const moved = await createPasskeyRecoveryRepository({
 						driver: tx,
@@ -185,6 +196,7 @@ export async function activateDueRecovery(
 export async function activateDueRecoveryOfCredential(
 	activation: PasskeyRecoveryActivation,
 	credentialId: Uint8Array<ArrayBuffer>,
+	proves: HeldPasskeyProof,
 ): Promise<void> {
 	const { driver, schema } = activation.flow.services;
 	const due = await createPasskeyRecoveryRepository({
@@ -198,5 +210,6 @@ export async function activateDueRecoveryOfCredential(
 		activation,
 		actorOfDuePasskeyRecovery(due),
 		"broken_state_on_passkey_sign_in",
+		proves,
 	);
 }

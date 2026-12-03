@@ -182,9 +182,12 @@ describe("no interleaving of two account writes deadlocks (CONTRIBUTING.md)", ()
 		const { codes } = (await generated.json()) as { codes: readonly string[] };
 		expect(codes).toHaveLength(10);
 
+		//the first generation replaced the session it was asked in (S-FIX-9)
+		const replaced = sessionCookieOf(generated);
+
 		const outcomes = await interleave(
 			new RegExp(`DELETE FROM ${schema}\\.recovery_code`),
-			() => post(first, "/factor/recovery/generate", {}, cookie),
+			() => post(first, "/factor/recovery/generate", {}, replaced),
 			() =>
 				post(second, "/password/redeem-reset-with-recovery-code", {
 					email: address,

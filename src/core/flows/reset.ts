@@ -176,6 +176,8 @@ interface ReplacedPassword {
 }
 
 const NO_FACTOR_HOLDS_IT_BACK: readonly SecondFactor[] = [];
+const NO_FACTOR_COMPLETED: readonly AuthenticationFactor[] = [];
+const A_RECOVERY_CODE: readonly AuthenticationFactor[] = Object.freeze(["recovery"] as const);
 
 //revocation, new session and credential are one sealing transaction and the revocation comes first (E-610)
 async function replacePassword(
@@ -379,6 +381,8 @@ export async function redeemReset(
 			userId: replaced.toRecord.userId,
 			heldBack: result,
 			derived,
+			factorsCompleted: NO_FACTOR_COMPLETED,
+			refusal: "broken_state_on_token_redemption",
 		});
 	}
 
@@ -395,13 +399,16 @@ async function holdBackForASecondFactor(
 		readonly userId: string;
 		readonly heldBack: HeldBackForASecondFactor;
 		readonly derived: DerivedPassword;
+		/** what the reset already proved, a recovery code or nothing beyond the mailbox */
+		readonly factorsCompleted: readonly AuthenticationFactor[];
+		readonly refusal: ConcealedReason;
 	},
 ): Promise<RedeemResetResult> {
 	const begun = await environment.services.pending.begin({
 		userId: input.userId,
-		factorsCompleted: [],
+		factorsCompleted: input.factorsCompleted,
 		sessionEpoch: input.heldBack.sessionEpoch,
-		offered: { factors: input.heldBack.factors, refusal: "broken_state_on_token_redemption" },
+		offered: { factors: input.heldBack.factors, refusal: input.refusal },
 		newPassword: input.derived,
 	});
 	context.cookies.setPending(begun.token);
@@ -469,7 +476,6 @@ export async function completeResetBySecondFactor(
 	checked: CheckedFactorOfAReset,
 ): Promise<SignInResult> {
 	const { driver, keys, schema, reportTokenBindingRefusal } = environment.services;
-	const factors: readonly AuthenticationFactor[] = ["password", checked.factor];
 	const replaced = await driver.transaction(async (transaction) => {
 		const consumed = await createPendingAuthenticationService({
 			driver: transaction,
@@ -482,6 +488,13 @@ export async function completeResetBySecondFactor(
 		}
 		const { reset } = consumed;
 		const actor = actorOfConsumedPendingReset(reset.consumed);
+		//a reset begun with a recovery code proved no mailbox, and its session holds the code as well (S-FIX-11)
+		const mailed = !consumed.factorsCompleted.includes("recovery");
+		const factors: readonly AuthenticationFactor[] = [
+			"password",
+			...consumed.factorsCompleted,
+			checked.factor,
+		];
 		return replacePassword(environment, context, {
 			transaction,
 			userId: consumed.userId,
@@ -495,8 +508,8 @@ export async function completeResetBySecondFactor(
 			refusal: BROKEN_STATE_ON_FACTOR[checked.factor],
 			occasion: "factor_check",
 			//the link that held the reset back was spent at its redemption, so only a first confirmation moves links
-			moves: (read) => movesOfAMailboxProof(null, read),
-			provesTheMailbox: true,
+			moves: (read) => (mailed ? movesOfAMailboxProof(null, read) : {}),
+			...(mailed ? { provesTheMailbox: true as const } : {}),
 			issue: { completes: SECOND_FACTOR_PATH[checked.factor], factors },
 			//a change of the account since the factor check answers as the factor fails (S-INTEG-5)
 			claim: async (_tx, read) => {
@@ -544,7 +557,7 @@ export async function redeemResetWithRecoveryCode(
 		readonly recoveryCode: string;
 		readonly newPassword: string;
 	},
-): Promise<SetPasswordResult> {
+): Promise<RedeemResetResult> {
 	//an attempt the account bucket refuses must derive nothing (S-RATE-7)
 	await context.enforceAccountRateLimit(comparisonFormOf(input.identifier));
 	const derived = await derivePassword(
@@ -596,7 +609,10 @@ export async function redeemResetWithRecoveryCode(
 			derived,
 			refusal: "recovery_code_not_found",
 			occasion: "change",
+			//the code is all the reset checked, so its session may change no way in (E-3960)
 			issue: ISSUE_OF_A_RESET,
+			//a code stands in for one second factor, so an account with another one asks for it too (S-FIX-11)
+			heldBackBy: (read) => secondFactorsOf(read).filter((factor) => factor !== "recovery"),
 			//the code is consumed under the account lock and must be one of the codes the seal covers (E-1601)
 			claim: async (tx, read) => {
 				//a code presented while recovery is off answers as a wrong code (S-ENUM-9)
@@ -626,11 +642,20 @@ export async function redeemResetWithRecoveryCode(
 	);
 	const result = recordedAfterCommit(environment, replaced, "change");
 	//a disabled account must answer as a wrong code does
-	if (result === SPENT_ON_A_DISABLED_ACCOUNT || result instanceof HeldBackForASecondFactor) {
+	if (result === SPENT_ON_A_DISABLED_ACCOUNT) {
 		throw new ConcealedError("recovery_code_not_found");
+	}
+	if (result instanceof HeldBackForASecondFactor) {
+		return holdBackForASecondFactor(environment, context, {
+			userId: found.id,
+			heldBack: result,
+			derived,
+			factorsCompleted: A_RECOVERY_CODE,
+			refusal: "recovery_code_not_found",
+		});
 	}
 
 	await tellAfterSessionCreate(environment.services.pluginRuntime.hooks, result.session);
 	context.cookies.setSession(result.sessionToken);
-	return result;
+	return { status: "password_reset", ...result };
 }

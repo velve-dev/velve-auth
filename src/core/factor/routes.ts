@@ -5,8 +5,10 @@ import {
 	additionGuardOf,
 	addressAndAccount,
 	addressOnly,
+	changeReplacingTheSession,
+	type ReplacedSession,
 	type RouteServices,
-	refuseAStartBeforeTheAddressIsConfirmed,
+	refuseAStartTheSessionMayNotMake,
 } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import { completeResetBySecondFactor } from "../flows/reset.js";
@@ -62,10 +64,10 @@ export type AuthenticatorResponse = Record<string, unknown>;
 export interface TotpNamespace {
 	readonly enroll: {
 		start(input: ServerCallFields): Promise<TotpEnrollment>;
-		finish(input: { code: string } & ServerCallFields): Promise<void>;
+		finish(input: { code: string } & ServerCallFields): Promise<ReplacedSession>;
 	};
 	verify(input: { code: string } & ServerCallFields): Promise<SignInResult>;
-	remove(input: { code: string } & ServerCallFields): Promise<void>;
+	remove(input: { code: string } & ServerCallFields): Promise<ReplacedSession>;
 }
 
 export interface WebAuthnNamespace {
@@ -77,7 +79,7 @@ export interface WebAuthnNamespace {
 				response: AuthenticatorResponse;
 				label: string;
 			} & ServerCallFields,
-		): Promise<{ credential: WebAuthnCredential }>;
+		): Promise<{ credential: WebAuthnCredential } & ReplacedSession>;
 	};
 	readonly authenticate: {
 		start(input: ServerCallFields): Promise<WebAuthnAuthenticationChallenge>;
@@ -89,11 +91,11 @@ export interface WebAuthnNamespace {
 	rename(
 		input: { credentialId: string; label: string } & ServerCallFields,
 	): Promise<{ credential: WebAuthnCredential }>;
-	remove(input: { credentialId: string } & ServerCallFields): Promise<void>;
+	remove(input: { credentialId: string } & ServerCallFields): Promise<ReplacedSession>;
 }
 
 export interface RecoveryNamespace {
-	generate(input: ServerCallFields): Promise<{ codes: readonly string[] }>;
+	generate(input: ServerCallFields): Promise<{ codes: readonly string[] } & ReplacedSession>;
 	verify(input: { code: string } & ServerCallFields): Promise<SignInResult>;
 	remaining(input: ServerCallFields): Promise<{ remainingCount: number }>;
 }
@@ -297,14 +299,21 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressAndAccount(services),
-		handler: async (input, context): Promise<void> => {
+		handler: async (input, context): Promise<ReplacedSession> => {
 			const actor = actorOf(services, context.session);
 			await spendAccountToken(services, context, actor);
-			await totp.enroll.finish({
-				actor,
-				code: input.code,
-				guard: additionGuardOf(services, context.session),
-			});
+			const { replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: true,
+					proves: "totp",
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => totp.enroll.finish({ actor, code: input.code, change }),
+			);
+			return replaced;
 		},
 	});
 
@@ -345,10 +354,21 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		originCheck: "checked",
 		rateLimit: addressAndAccount(services),
 		//removing the factor must require holding it
-		handler: async (input, context): Promise<void> => {
+		handler: async (input, context): Promise<ReplacedSession> => {
 			const actor = actorOf(services, context.session);
 			await spendAccountToken(services, context, actor);
-			await totp.remove({ actor, code: input.code });
+			const { replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: false,
+					proves: "totp",
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => totp.remove({ actor, code: input.code, change }),
+			);
+			return replaced;
 		},
 	});
 
@@ -367,11 +387,21 @@ function recoveryRoutes(services: RouteServices, recovery: RecoveryCodeService) 
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//the plaintext codes must leave the process here and never again
-		handler: async (_input, context): Promise<{ codes: readonly string[] }> =>
-			recovery.generate({
-				actor: actorOf(services, context.session),
-				guard: additionGuardOf(services, context.session),
-			}),
+		handler: async (_input, context): Promise<{ codes: readonly string[] } & ReplacedSession> => {
+			const actor = actorOf(services, context.session);
+			const { written, replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: true,
+					proves: "recovery",
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => recovery.generate({ actor, change }),
+			);
+			return { codes: written.codes, ...replaced };
+		},
 	});
 
 	const verify = defineRoute({
@@ -430,8 +460,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		handler: async (_input, context): Promise<WebAuthnRegistrationChallenge> => {
-			const actor = actorOf(services, context.session);
-			await refuseAStartBeforeTheAddressIsConfirmed(services, actor);
+			const actor = await refuseAStartTheSessionMayNotMake(services, context.session);
 			return webauthn.register.start({ actor, userName: await accountNameOf(services, actor) });
 		},
 	});
@@ -453,14 +482,31 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//a label is required so several credentials stay distinguishable
-		handler: async (input, context): Promise<{ credential: WebAuthnCredential }> =>
-			webauthn.register.finish({
-				actor: actorOf(services, context.session),
-				challengeToken: input.challengeToken,
-				response: input.response as unknown as RegistrationResponseJSON,
-				label: input.label,
-				guard: additionGuardOf(services, context.session),
-			}),
+		handler: async (
+			input,
+			context,
+		): Promise<{ credential: WebAuthnCredential } & ReplacedSession> => {
+			const actor = actorOf(services, context.session);
+			const { written, replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: true,
+					proves: "webauthn",
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) =>
+					webauthn.register.finish({
+						actor,
+						challengeToken: input.challengeToken,
+						response: input.response as unknown as RegistrationResponseJSON,
+						label: input.label,
+						change,
+					}),
+			);
+			return { credential: written.credential, ...replaced };
+		},
 	});
 
 	const authenticateStart = defineRoute({
@@ -560,17 +606,26 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		method: "POST",
 		path: "/factor/webauthn/remove",
 		input: object({ credentialId: string() }),
-		errors: [...FRESH_SESSION_ERRORS, "last_sign_in_method"] as const,
+		errors: [...FRESH_SESSION_ERRORS, "factor_not_enrolled", "last_sign_in_method"] as const,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//another account's credential and an invented one must answer alike (S-OWNER-3)
-		handler: async (input, context): Promise<void> =>
-			webauthn.remove({
-				actor: actorOf(services, context.session),
-				credentialId: input.credentialId,
-			}),
+		handler: async (input, context): Promise<ReplacedSession> => {
+			const actor = actorOf(services, context.session);
+			const { replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: false,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => webauthn.remove({ actor, credentialId: input.credentialId, change }),
+			);
+			return replaced;
+		},
 	});
 
 	return [
@@ -722,8 +777,8 @@ export function factorRoutes(services: RouteServices): readonly AnyRoute[] {
 		...(activation === null
 			? {}
 			: {
-					activateDuePasskeyRecovery: (credentialId: Uint8Array<ArrayBuffer>) =>
-						activateDueRecoveryOfCredential(activation, credentialId),
+					activateDuePasskeyRecovery: (credentialId, proves) =>
+						activateDueRecoveryOfCredential(activation, credentialId, proves),
 				}),
 	});
 	return [

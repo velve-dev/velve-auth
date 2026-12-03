@@ -15,7 +15,7 @@ export interface SetPasswordResult {
 	readonly revokedOtherSessionsCount: number;
 }
 
-/** a mailed reset writes the password at once, or holds it back until an enrolled second factor is proven */
+/** a reset writes the password at once, or holds it back until an enrolled second factor is proven */
 export type RedeemResetResult =
 	| {
 			readonly status: "password_reset";
@@ -68,5 +68,5 @@ export interface MailedPasswordNamespace {
 export interface RecoveryPasswordNamespace<M extends IdentityMode> {
 	redeemResetWithRecoveryCode(
 		input: SignInLookup<M> & { recoveryCode: string; newPassword: string } & ServerCallFields,
-	): Promise<SetPasswordResult>;
+	): Promise<RedeemResetResult>;
 }

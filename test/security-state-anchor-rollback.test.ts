@@ -202,12 +202,14 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		const account = await signedUp(auth);
 		await delivered();
 		const learned: boolean[] = [];
+		let { sessionToken } = account;
 		for (let change = 0; change < 5; change += 1) {
-			await auth.factor.recovery.generate({
+			//each generation replaces the session it was asked in (S-FIX-9)
+			({ sessionToken } = await auth.factor.recovery.generate({
 				ipAddress: "192.0.2.1",
 				origin: TEST_ORIGIN,
-				sessionToken: account.sessionToken,
-			});
+				sessionToken,
+			}));
 			await delivered();
 			const stored = await storedSealOf(account.userId);
 			learned.push(

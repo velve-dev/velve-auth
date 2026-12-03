@@ -102,7 +102,8 @@ async function registerACredential(label = "A key"): Promise<Registered> {
 	expect([started.status, finished.status]).toStrictEqual([200, 200]);
 	return {
 		email: account.email,
-		sessionToken: account.sessionToken,
+		//the registration replaced the session it was finished in (S-FIX-9)
+		sessionToken: cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "",
 		authenticator,
 		credentialRowId: body.credential.id,
 	};
@@ -235,7 +236,7 @@ describe("managing enrolled credentials from a session (B.6, S-OWNER-3)", () => 
 	 * S-OWNER-3 and S-OWNER-8: a credential belonging to another account, and one that never
 	 * existed, are one answer with the same status, the same headers and the same body.
 	 */
-	it("answers a foreign credential exactly as an invented one", async () => {
+	it("answers a foreign credential exactly as an invented one, factor_not_enrolled", async () => {
 		const mine = await registerACredential();
 		const theirs = await registerACredential();
 
@@ -255,6 +256,7 @@ describe("managing enrolled credentials from a session (B.6, S-OWNER-3)", () => 
 		);
 
 		expect(await difference(foreign, invented)).toStrictEqual([]);
+		expect(foreign.status).toBe(409);
 
 		// And the foreign credential is still there, which is what the identical answer conceals.
 		const stillListed = await mounted.handler(
@@ -279,11 +281,15 @@ describe("managing enrolled credentials from a session (B.6, S-OWNER-3)", () => 
 				withSession(registered.sessionToken),
 			),
 		);
+		//the removal replaced the session it was made in (S-FIX-9)
 		const listed = await mounted.handler(
-			getFrom("/factor/webauthn/list", withSession(registered.sessionToken)),
+			getFrom(
+				"/factor/webauthn/list",
+				withSession(cookieIn(removed, DEFAULT_COOKIE_NAMES.session) ?? ""),
+			),
 		);
 
-		expect(removed.status).toBe(204);
+		expect(removed.status).toBe(200);
 		expect((await listed.json()) as readonly unknown[]).toStrictEqual([]);
 	});
 });

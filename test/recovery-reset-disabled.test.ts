@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth } from "../src/index.js";
@@ -8,7 +7,6 @@ import { configFor, confirmAddressUnder, testKeyProvider } from "./auth-fixtures
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { difference, postTo } from "./flows-fixtures.js";
-import { secretBytesOfBase32 } from "./totp-fixtures.js";
 
 /**
  * A recovery code presented for a disabled account is answered as a wrong code, and it is spent:
@@ -19,7 +17,6 @@ import { secretBytesOfBase32 } from "./totp-fixtures.js";
 const PASSWORD = "correct-horse-battery-staple";
 const REPLACEMENT = "a different password entirely";
 const ADDRESS = "disabled-recovery@example.com";
-const ONE_TOTP_STEP_IN_MILLISECONDS = 30_000;
 const ROUTE = "/password/redeem-reset-with-recovery-code";
 
 let connection: TestConnection;
@@ -74,17 +71,7 @@ async function codesOfANewAccount(
 	await confirmAddressUnder({ connection, schema }, keys, address);
 	expect(signedUp.status).toBe(200);
 	const session = sessionCookieOf(signedUp);
-	const started = await handler(postTo("/factor/totp/enroll/start", {}, withSession(session)));
-	const { secretBase32 } = (await started.json()) as { secretBase32: string };
-	const finished = await handler(
-		postTo(
-			"/factor/totp/enroll/finish",
-			{ code: totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now())) },
-			withSession(session),
-		),
-	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
-	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
+	//codes as the only second factor, so a reset with one goes through at once (S-FIX-11)
 	const generated = await handler(postTo("/factor/recovery/generate", {}, withSession(session)));
 	expect(generated.status).toBe(200);
 	const { codes } = (await generated.json()) as { codes: readonly string[] };
