@@ -152,12 +152,6 @@ const ISSUE_OF_A_RESET: ReplacementIssue = Object.freeze({
 	factors: Object.freeze(["password"] as const),
 });
 
-//a reset with a recovery code proved the code as a second factor, as its held back completion does (E-3960)
-const ISSUE_OF_A_RECOVERY_CODE_RESET: ReplacementIssue = Object.freeze({
-	completes: "password_reset",
-	factors: Object.freeze(["password", "recovery"] as const),
-});
-
 function withoutTheSpentCode(read: SecurityStateRead, spent: Uint8Array<ArrayBuffer> | null) {
 	if (spent === null) {
 		return read.recoveryCodes;
@@ -615,7 +609,8 @@ export async function redeemResetWithRecoveryCode(
 			derived,
 			refusal: "recovery_code_not_found",
 			occasion: "change",
-			issue: ISSUE_OF_A_RECOVERY_CODE_RESET,
+			//the code is all the reset checked, so its session may change no way in (E-3960)
+			issue: ISSUE_OF_A_RESET,
 			//a code stands in for one second factor, so an account with another one asks for it too (S-FIX-11)
 			heldBackBy: (read) => secondFactorsOf(read).filter((factor) => factor !== "recovery"),
 			//the code is consumed under the account lock and must be one of the codes the seal covers (E-1601)
