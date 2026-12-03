@@ -217,9 +217,9 @@ interface AskedChange {
 }
 
 //a replacement outlives no deadline of the caller's session and is as fresh as the sign-in behind it (E-3959)
-export function lifetimeKeptFrom(replaced: Session, restartsFreshness: boolean): InheritedLifetime {
+export function lifetimeKeptFrom(replaced: Session): InheritedLifetime {
 	return {
-		signedInAt: restartsFreshness ? null : replaced.createdAt,
+		signedInAt: replaced.createdAt,
 		absoluteExpiresAt: replaced.absoluteExpiresAt,
 	};
 }
@@ -260,7 +260,7 @@ export async function changeReplacingTheSession<T>(
 			...(asked.proves === undefined ? [] : [asked.proves]),
 		]),
 	];
-	const outcome: { ended?: number; issued?: IssuedSession; restartsFreshness?: boolean } = {};
+	const outcome: { ended?: number; issued?: IssuedSession } = {};
 	const factorChange: FactorChange = {
 		guard: async (transaction, read) => {
 			if (asked.adds) {
@@ -271,11 +271,6 @@ export async function changeReplacingTheSession<T>(
 			await refuseUnlessTheCallingSessionStands(services, transaction, context.session);
 		},
 		replacementSessionId: randomUuid(),
-		//a credential the session wrote itself renews nothing, or writing and checking it would loop (E-3959)
-		checkedACredentialWrittenAt: (writtenAt) => {
-			outcome.restartsFreshness =
-				writtenAt !== null && writtenAt.getTime() < resolved.session.createdAt.getTime();
-		},
 		endEverySession: async (transaction) => {
 			outcome.ended = await endEverySessionOf(services, transaction, {
 				actor,
@@ -290,7 +285,7 @@ export async function changeReplacingTheSession<T>(
 				factors,
 				observed: { ipAddress: context.ipAddress, userAgent: context.userAgent },
 				sessionId: factorChange.replacementSessionId,
-				inherits: lifetimeKeptFrom(resolved.session, outcome.restartsFreshness === true),
+				inherits: lifetimeKeptFrom(resolved.session),
 			});
 		},
 	};

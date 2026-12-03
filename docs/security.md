@@ -36,10 +36,8 @@ up outside the database and keep every version stored rows still use.
   the account and gives the caller a new one: enrolling or removing TOTP,
   registering or removing a passkey, generating recovery codes, and linking or
   unlinking a provider.
-- The new session never outlives the caller's absolute deadline. It counts
-  freshness from the caller's sign-in, unless the change checked a credential
-  that predates the session's sign-in (the current password, a TOTP code at
-  removal) or is the provider sign-in of a link.
+- The new session keeps the caller's sign-in time and absolute deadline, so no
+  change restarts freshness; only a new sign-in does.
 - On an account with TOTP, a passkey or recovery codes, such a change, a
   password change and the start of an enrolment need a session that proved one
   of them. A session that holds only the password answers

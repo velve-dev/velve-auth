@@ -881,5 +881,5 @@ that states the rule.
 - **E-3956** — A pending row never offers a factor it already completed.
 - **E-3957** — At a passkey sign-in, a due passkey recovery is activated only after the assertion verified against the held passkey under the account lock, while a cancel after the waiting period activates it without one as S-INTEG-12 decides.
 - **E-3958** — A sign-up deletes the session row the browser presented for a free and a taken address alike.
-- **E-3959** — The session that replaces the caller's after a change never outlives the caller's absolute deadline and keeps its sign-in time, unless the change checked a credential that predates the session's sign-in or is the provider sign-in of a link.
+- **E-3959** — The session that replaces the caller's after a change keeps the caller's sign-in time and absolute deadline, so only a real sign-in restarts freshness.
 - **E-3960** — A reset with a recovery code that goes through at once issues a session holding only the password, because it checked only the code and a session that may change the ways in would let one leaked code shut the owner out.

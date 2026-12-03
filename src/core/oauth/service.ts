@@ -620,8 +620,7 @@ export function createOAuthService(input: {
 					userId: actor,
 					factors: input.factors,
 					observed: input.observed,
-					//the provider sign-in the callback just verified restarts the freshness window
-					inherits: lifetimeKeptFrom(outcome.linking, true),
+					inherits: lifetimeKeptFrom(outcome.linking),
 				});
 			},
 		});

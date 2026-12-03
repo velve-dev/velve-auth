@@ -287,12 +287,9 @@ export function createTotpService(options: TotpServiceOptions): TotpService {
 					rejectAReplayedStep(
 						await repository.claimTimeStep({ actor, timeStep: step, retentionSeconds }),
 					);
-					const removed = await repository.removeCredential({ actor });
-					if (removed === null) {
+					if (!(await repository.removeCredential({ actor }))) {
 						throw new VelveError("factor_not_enrolled");
 					}
-					//the code proved a secret the account held, which renews only if it predates the sign-in (E-3959)
-					change.checkedACredentialWrittenAt(removed.confirmedAt);
 					await change.endEverySession(tx);
 				},
 				after: (read) => totpAfter(read, null),

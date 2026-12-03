@@ -81,17 +81,12 @@ export async function replacePasswordOfSession(
 					write: async (transaction, read) => {
 						await change.guard(transaction, read);
 						refuseUnlessTheReadHoldsTheCheckedPassword(read, input.checkedPhc);
-						const passwords = createPasswordCredentialRepository({
+						const stored = await createPasswordCredentialRepository({
 							driver: transaction,
 							keys: services.keys,
 							schema: services.schema,
 							memoryCeilingKiB: storedMemoryCeilingKiB(services.password.argon2id.memoryKiB),
-						});
-						//a checked current password renews only if it was written before the sign-in (E-3959)
-						if (input.checkedPhc !== null) {
-							change.checkedACredentialWrittenAt(await passwords.writtenAtOwnedBy({ actor }));
-						}
-						const stored = await passwords.write({
+						}).write({
 							actor,
 							phc,
 							//the password is recorded as set by the session this change issues (E-626)

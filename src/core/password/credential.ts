@@ -74,8 +74,6 @@ export interface PasswordCredentialRepository {
 	//a sign-in has no proof yet as the row read here is what the proof is made from (E-2423)
 	findByUserId(userId: string): Promise<PasswordCredentialRow | null>;
 	findOwnedBy(input: { readonly actor: Actor }): Promise<PasswordCredentialRow | null>;
-	/** when the password the account holds now was written, or null for an account without one (E-3959) */
-	writtenAtOwnedBy(input: { readonly actor: Actor }): Promise<Date | null>;
 	write(input: { actor: Actor } & PasswordCredentialWrite): Promise<SealedPhc>;
 	//the account row was inserted by the same transaction so no other caller can own it (E-2428)
 	writeForCreatedAccount(input: { userId: string } & PasswordCredentialWrite): Promise<SealedPhc>;
@@ -140,9 +138,6 @@ export function createPasswordCredentialRepository(
 	const findStatement = `SELECT credential.user_id, credential.phc, credential.key_version, credential.scheme,
 ${sealRowPresentFor(schema, "credential.user_id")} AS sealed
 FROM ${table} credential WHERE credential.user_id = $1`;
-
-	//a write and a rehash both move the time so it is when the current password was written (E-3959)
-	const writtenAtStatement = `SELECT updated_at FROM ${table} WHERE user_id = $1`;
 
 	async function findOne(ownerId: string): Promise<PasswordCredentialRow | null> {
 		const [row] = await options.driver.query<RawRow>(findStatement, [ownerId]);
@@ -218,11 +213,6 @@ FROM ${table} credential WHERE credential.user_id = $1`;
 		findByUserId: findOne,
 
 		findOwnedBy: ({ actor }) => findOne(actor),
-
-		async writtenAtOwnedBy({ actor }) {
-			const [row] = await options.driver.query<{ updated_at: Date }>(writtenAtStatement, [actor]);
-			return row?.updated_at ?? null;
-		},
 
 		write: ({ actor, ...credential }) => writeOwnedBy(actor, credential),
 

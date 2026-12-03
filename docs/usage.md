@@ -193,11 +193,9 @@ factor, the session must have proved one, or the change answers
 `freshness_required` (403).
 
 The session a change hands back is no fresher than the one that made it and
-expires no later. Enrolling, generating codes, removing a passkey and unlinking
-keep counting from the original sign-in. Only a change that checked a
-credential that predates the session's sign-in (`password.change`,
-`totp.remove`) or a link starts the 15 minutes again; a password or TOTP the
-session set up itself does not.
+expires no later: it keeps the original sign-in time and absolute deadline.
+No change starts the 15 minutes again, a password change and a link included;
+only a new sign-in does.
 
 Every finished change (`totp.enroll.finish`, `totp.remove`, `recovery.generate`,
 `webauthn.register.finish`, `webauthn.remove`, `identity.unlink`) ends every

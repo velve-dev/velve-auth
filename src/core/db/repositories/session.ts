@@ -95,8 +95,8 @@ export interface SessionInsert {
 
 /** the part of a replaced session's lifetime its replacement keeps (E-3959) */
 export interface InheritedLifetime {
-	/** the sign-in the freshness window keeps counting from, or null where the change restarts it */
-	readonly signedInAt: Date | null;
+	/** the sign-in the freshness window keeps counting from */
+	readonly signedInAt: Date;
 	/** the deadline the replacement never outlives */
 	readonly absoluteExpiresAt: Date;
 }
@@ -606,7 +606,7 @@ function insertParameters(insert: SessionInsert): unknown[] {
 //an instant is bound as its iso text so every driver hands postgresql the same value
 function inheritedParameters(insert: SessionInsert): [string | null, string | null] {
 	return [
-		insert.inherits?.signedInAt?.toISOString() ?? null,
+		insert.inherits?.signedInAt.toISOString() ?? null,
 		insert.inherits?.absoluteExpiresAt.toISOString() ?? null,
 	];
 }

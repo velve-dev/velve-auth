@@ -198,7 +198,6 @@ export const ANY_ADDITION: AdditionGuard = () => Promise.resolve();
 export const ANY_CHANGE: FactorChange = {
 	guard: ANY_ADDITION,
 	replacementSessionId: "00000000-0000-4000-8000-000000000000",
-	checkedACredentialWrittenAt: () => undefined,
 	endEverySession: () => Promise.resolve(),
 	replaceTheCaller: () => Promise.resolve(),
 };
