@@ -172,7 +172,7 @@ export type VelveRouteTable = readonly [
 			recoveryCode: string;
 			newPassword: string;
 		} & {},
-		SetPasswordResult,
+		RedeemResetResult,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"

@@ -129,6 +129,11 @@ for in a session is kept only while that session still exists. A reset with a
 recovery code proves only the code and confirms nothing; an unconfirmed account
 cannot hold codes.
 
+A reset with a recovery code stands in for one second factor. On an account that
+also has TOTP or a passkey, it spends the code, writes nothing else and answers
+`second_factor_required`; only TOTP or a passkey completes it, never a second
+code. Where the codes are the only second factor, the reset goes through at once.
+
 ## The sealed security state
 
 The threat is someone who can write to the `velve` schema but does not have the

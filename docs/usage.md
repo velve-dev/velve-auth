@@ -221,8 +221,11 @@ code.
 A user who lost the password can reset it with a recovery code, without email:
 `client.password.redeemResetWithRecoveryCode({ username, recoveryCode, newPassword })`,
 with the sign-in field of your mode in place of `username`. It spends the code,
-sets the password, ends the account's sessions and signs the caller in. An
-unknown account and a wrong code both answer `invalid_recovery_code`.
+sets the password, ends the account's sessions and signs the caller in with
+`status: "password_reset"`. On an account that also has TOTP or a passkey it
+answers `status: "second_factor_required"` instead, as `redeemReset` does, and
+`client.factor.totp.verify` or the passkey finishes the reset. An unknown account
+and a wrong code both answer `invalid_recovery_code`.
 
 ## OAuth
 

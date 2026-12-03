@@ -101,7 +101,7 @@ async function signsInWith(email: string, password: string): Promise<boolean> {
 	return answer.status === 200;
 }
 
-describe("the reset with a recovery code on an account with TOTP", () => {
+describe("the reset with a recovery code on an account with TOTP (S-FIX-11)", () => {
 	it("issues no session and writes no password for a recovery code alone", async () => {
 		const owner = await account(true);
 

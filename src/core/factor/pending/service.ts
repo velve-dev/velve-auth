@@ -134,6 +134,14 @@ function wellFormedNewPassword(candidate: PendingCandidate<unknown>): StoredNewP
 	return candidate.newPassword === "malformed" ? null : candidate.newPassword;
 }
 
+//a row never offers a factor it already completed, as a reset begun with a recovery code (E-3956)
+function stillToProve(
+	available: readonly SecondFactor[],
+	completed: readonly AuthenticationFactor[],
+): readonly SecondFactor[] {
+	return available.filter((factor) => !completed.includes(factor));
+}
+
 function attemptsRemainingAfter(attempts: number): number {
 	return Math.max(MAXIMUM_PENDING_ATTEMPTS - attempts, 0);
 }
@@ -425,7 +433,7 @@ export function createPendingAuthenticationService(
 			userId: found.userId,
 			pending: {
 				factorsCompleted: found.factorsCompleted,
-				availableFactors: found.availableFactors,
+				availableFactors: stillToProve(found.availableFactors, found.factorsCompleted),
 				attemptsRemaining: attemptsRemainingAfter(found.attempts),
 				expiresAt: found.expiresAt,
 			},
@@ -504,7 +512,10 @@ export function createPendingAuthenticationService(
 				token,
 				pending: {
 					factorsCompleted: stored.factorsCompleted,
-					availableFactors: offered?.factors ?? stored.availableFactors,
+					availableFactors: stillToProve(
+						offered?.factors ?? stored.availableFactors,
+						stored.factorsCompleted,
+					),
 					attemptsRemaining: attemptsRemainingAfter(stored.attempts),
 					expiresAt: stored.expiresAt,
 				},

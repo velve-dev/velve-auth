@@ -27,6 +27,7 @@ that states the rule.
 - **S-FIX-8** — Password, revocation of all sessions and new session of a held-back reset happen only when the second factor completes, in the transaction that removes the pending row and only while the seal under the account lock is unchanged.
 - **S-FIX-9** — Every change of an account's ways in made from a session ends every session of the account under a new epoch and issues the caller's replacement in the same transaction.
 - **S-FIX-10** — On an account with a second factor, a change of its ways in or its password needs a session that proved a second factor, and any other session gets `freshness_required`.
+- **S-FIX-11** — A reset with a recovery code on an account that also has TOTP or a passkey spends the code and is held back as a mailed reset is, and only TOTP or a passkey completes it.
 - **S-ENUM-1** — `POST /sign-in/password` with a wrong password answers an existing and an unknown identifier with the same status, headers (apart from `Date`) and body bytes.
 - **S-ENUM-2** — `POST /sign-in/password` with a wrong password answers the same for a missing, unconfirmed, confirmed, disabled or password-less account.
 - **S-ENUM-3** — `POST /sign-up` answers a taken and a free email with the same status, headers and body bytes, apart from fields the caller sent.
@@ -877,3 +878,4 @@ that states the rule.
 - **E-3953** — A link asked for in a session is minted first and then kept only if the asking session still stands under the account lock, so a link minted after a first confirmation ended that session is never sent.
 - **E-3954** — The session that replaces the caller's after a change of its ways in holds the caller's factors and the factor the change proved.
 - **E-3955** — A removal that names no passkey or identity of the account answers `factor_not_enrolled` and ends no session.
+- **E-3956** — A pending row never offers a factor it already completed.

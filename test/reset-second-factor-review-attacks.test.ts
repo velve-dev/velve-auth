@@ -301,7 +301,7 @@ async function sessionResolves(sessionToken: string): Promise<boolean> {
 }
 
 describe("the factor without the mailbox", () => {
-	it("leaves redeemResetWithRecoveryCode as it was on an account with TOTP: no status, no pending row", async () => {
+	it("holds redeemResetWithRecoveryCode back on an account with TOTP, as it holds the mailed reset (S-FIX-11)", async () => {
 		const account = await signUp();
 		await enrolTotp(account);
 		const codes = await generateRecoveryCodes(account);
@@ -316,12 +316,13 @@ describe("the factor without the mailbox", () => {
 		const body = (await answer.json()) as Record<string, unknown>;
 
 		expect(answer.status).toBe(200);
-		expect(Object.keys(body).sort()).toStrictEqual(["revokedOtherSessionsCount", "session"]);
-		expect(cookieIn(answer, DEFAULT_COOKIE_NAMES.pending)).toBeNull();
-		expect(cookieIn(answer, DEFAULT_COOKIE_NAMES.session)).not.toBeNull();
-		expect(await pendingRowsOf(account.userId)).toBe(0);
-		expect(await sessionResolves(account.sessionToken)).toBe(false);
-		expect(await signInStatus(account.email, REPLACEMENT)).toBe("200 second_factor_required");
+		expect(Object.keys(body).sort()).toStrictEqual(["pending", "status"]);
+		expect(body.status).toBe("second_factor_required");
+		expect(cookieIn(answer, DEFAULT_COOKIE_NAMES.pending)).not.toBeNull();
+		expect(cookieIn(answer, DEFAULT_COOKIE_NAMES.session)).toBeNull();
+		expect(await pendingRowsOf(account.userId)).toBe(1);
+		expect(await sessionResolves(account.sessionToken)).toBe(true);
+		expect(await signInStatus(account.email, REPLACEMENT)).toBe("401 invalid_credentials");
 	});
 
 	it("refuses a writer who moves their own pending reset onto the victim and completes it with the victim's TOTP", async () => {
