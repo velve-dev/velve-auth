@@ -221,7 +221,7 @@ FROM ${table} credential WHERE credential.user_id = $1`;
 
 		async writtenAtOwnedBy({ actor }) {
 			const [row] = await options.driver.query<{ updated_at: Date }>(writtenAtStatement, [actor]);
-			return row === undefined ? null : new Date(row.updated_at);
+			return row?.updated_at ?? null;
 		},
 
 		write: ({ actor, ...credential }) => writeOwnedBy(actor, credential),

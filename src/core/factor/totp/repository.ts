@@ -177,9 +177,7 @@ RETURNING time_step`;
 				if (removed === undefined) {
 					return null;
 				}
-				return {
-					confirmedAt: removed.confirmed_at === null ? null : new Date(removed.confirmed_at),
-				};
+				return { confirmedAt: removed.confirmed_at };
 			});
 		},
 
