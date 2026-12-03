@@ -2,21 +2,24 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { secretBytesOfBase32 } from "./totp-fixtures.js";
+import { createVirtualAuthenticator, type VirtualAuthenticator } from "./webauthn-simulator.js";
 
 /**
  * A reset with a recovery code asks for what sign-in asks for. An account with a password and
  * TOTP signs in with the password and one of TOTP or a recovery code, so a code alone must not
  * replace the password and sign in: the reset is held back for TOTP or a passkey, as the mailed
- * reset is. Where the codes are the account's only second factor the reset goes through at once.
+ * reset is. Where the codes are the account's only second factor the reset goes through at once,
+ * and its session counts the code as the second factor it proved.
  */
 
 const PASSWORD = "the owner's long password";
 const NEW_PASSWORD = "the password chosen at the reset";
 const ONE_TOTP_STEP = 30_000;
+const RELYING_PARTY_ID = "app.example.com";
 
 let mounted: MountedAuth;
 let clock: TestClock;
@@ -27,6 +30,12 @@ beforeAll(async () => {
 	mounted = await mountAuth("recoverycodereset2fa", {
 		clock,
 		recoveryCodes: { count: 10, groupSize: 5 },
+		webauthn: {
+			relyingPartyId: RELYING_PARTY_ID,
+			relyingPartyName: "Velve Auth tests",
+			origins: [TEST_ORIGIN],
+			userVerification: "required",
+		},
 		rateLimit: {
 			perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
 			perAccount: { capacity: 100_000, refillPerSecond: 100_000 },
@@ -56,9 +65,13 @@ const withPending = (token: string) => ({ Cookie: `${DEFAULT_COOKIE_NAMES.pendin
 const codeNow = (secret: string) =>
 	totpCodeForStep(secretBytesOfBase32(secret), timeStepAt(clock.now()));
 
-async function account(withTotp: boolean): Promise<{
+async function account(
+	withTotp: boolean,
+	withPasskey = false,
+): Promise<{
 	email: string;
 	secret: string | null;
+	authenticator: VirtualAuthenticator | null;
 	codes: readonly string[];
 }> {
 	accounts += 1;
@@ -78,12 +91,37 @@ async function account(withTotp: boolean): Promise<{
 		session = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? session;
 		clock.advanceBy(2 * ONE_TOTP_STEP);
 	}
+	let authenticator: VirtualAuthenticator | null = null;
+	if (withPasskey) {
+		authenticator = await createVirtualAuthenticator({
+			relyingPartyId: RELYING_PARTY_ID,
+			origin: TEST_ORIGIN,
+			flags: { userVerified: true, backupEligible: false, backupState: false },
+		});
+		const started = await mounted.handler(
+			postTo("/factor/webauthn/register/start", {}, withSession(session)),
+		);
+		const { challengeToken } = (await started.json()) as { challengeToken: string };
+		const finished = await mounted.handler(
+			postTo(
+				"/factor/webauthn/register/finish",
+				{
+					challengeToken,
+					response: await authenticator.attest({ challenge: challengeToken }),
+					label: "key",
+				},
+				withSession(session),
+			),
+		);
+		expect(finished.status, await finished.clone().text()).toBe(200);
+		session = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? session;
+	}
 	const generated = await mounted.handler(
 		postTo("/factor/recovery/generate", {}, withSession(session)),
 	);
 	expect(generated.status).toBe(200);
 	const { codes } = (await generated.json()) as { codes: readonly string[] };
-	return { email, secret, codes };
+	return { email, secret, authenticator, codes };
 }
 
 function resetWith(email: string, recoveryCode: string | undefined): Promise<Response> {
@@ -158,16 +196,69 @@ describe("the reset with a recovery code on an account with TOTP (S-FIX-11)", ()
 	});
 });
 
+describe("the reset with a recovery code on an account with a passkey (S-FIX-11)", () => {
+	it("writes the new password and signs in once the passkey completes the held back reset", async () => {
+		const owner = await account(false, true);
+		const held = await resetWith(owner.email, owner.codes[0]);
+		const pending = cookieIn(held, DEFAULT_COOKIE_NAMES.pending);
+		if (pending === null || owner.authenticator === null) {
+			throw new Error("the reset was not held back");
+		}
+		const { pending: offered } = (await held.clone().json()) as {
+			pending: { availableFactors: string[] };
+		};
+
+		const started = await mounted.handler(
+			postTo("/factor/webauthn/authenticate/start", {}, withPending(pending)),
+		);
+		const { challengeToken } = (await started.json()) as { challengeToken: string };
+		const completed = await mounted.handler(
+			postTo(
+				"/factor/webauthn/authenticate/finish",
+				{
+					challengeToken,
+					response: await owner.authenticator.assert({ challenge: challengeToken }),
+				},
+				withPending(pending),
+			),
+		);
+		const body = (await completed.json()) as { status: string; session: { factors: string[] } };
+
+		expect(offered.availableFactors).toStrictEqual(["webauthn"]);
+		expect(completed.status).toBe(200);
+		expect(body.status).toBe("signed_in");
+		expect([...body.session.factors].sort()).toStrictEqual(["password", "recovery", "webauthn"]);
+		expect(await signsInWith(owner.email, NEW_PASSWORD)).toBe(true);
+		expect(await signsInWith(owner.email, PASSWORD)).toBe(false);
+	});
+});
+
 describe("the reset with a recovery code on an account whose only second factor is its codes", () => {
 	it("still writes the new password and signs in at once", async () => {
 		const owner = await account(false);
 
 		const reset = await resetWith(owner.email, owner.codes[0]);
-		const body = (await reset.json()) as { status: string; session: { factors: string[] } };
+		const body = (await reset.json()) as { status: string };
 
 		expect(reset.status).toBe(200);
 		expect(body.status).toBe("password_reset");
-		expect(body.session.factors).toStrictEqual(["password"]);
 		expect(cookieIn(reset, DEFAULT_COOKIE_NAMES.session)).not.toBeNull();
+	});
+
+	it("counts the code as the second factor the new session proved, as the held back reset does (E-3960)", async () => {
+		const owner = await account(false);
+		const reset = await resetWith(owner.email, owner.codes[0]);
+		const { session } = (await reset.json()) as { session: { factors: string[] } };
+
+		const generated = await mounted.handler(
+			postTo(
+				"/factor/recovery/generate",
+				{},
+				withSession(cookieIn(reset, DEFAULT_COOKIE_NAMES.session) ?? ""),
+			),
+		);
+
+		expect([...session.factors].sort()).toStrictEqual(["password", "recovery"]);
+		expect(generated.status, await generated.clone().text()).toBe(200);
 	});
 });
