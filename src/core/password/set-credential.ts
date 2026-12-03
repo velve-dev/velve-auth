@@ -69,8 +69,6 @@ export async function replacePasswordOfSession(
 		{
 			adds: false,
 			proves: "password",
-			//only a change that checked the current password restarts the freshness window (E-3959)
-			verifiesAHeldCredential: input.checkedPhc !== null,
 			completes: input.completes,
 			reason: "password_changed",
 		},
@@ -83,12 +81,17 @@ export async function replacePasswordOfSession(
 					write: async (transaction, read) => {
 						await change.guard(transaction, read);
 						refuseUnlessTheReadHoldsTheCheckedPassword(read, input.checkedPhc);
-						const stored = await createPasswordCredentialRepository({
+						const passwords = createPasswordCredentialRepository({
 							driver: transaction,
 							keys: services.keys,
 							schema: services.schema,
 							memoryCeilingKiB: storedMemoryCeilingKiB(services.password.argon2id.memoryKiB),
-						}).write({
+						});
+						//a checked current password renews only if it was written before the sign-in (E-3959)
+						if (input.checkedPhc !== null) {
+							change.checkedACredentialWrittenAt(await passwords.writtenAtOwnedBy({ actor }));
+						}
+						const stored = await passwords.write({
 							actor,
 							phc,
 							//the password is recorded as set by the session this change issues (E-626)

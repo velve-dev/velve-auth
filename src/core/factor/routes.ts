@@ -308,7 +308,6 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 				{
 					adds: true,
 					proves: "totp",
-					verifiesAHeldCredential: false,
 					completes: "factor_change",
 					reason: "factors_changed",
 				},
@@ -364,8 +363,6 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 				{
 					adds: false,
 					proves: "totp",
-					//the code checked is one of the totp the account held before the removal
-					verifiesAHeldCredential: true,
 					completes: "factor_change",
 					reason: "factors_changed",
 				},
@@ -398,7 +395,6 @@ function recoveryRoutes(services: RouteServices, recovery: RecoveryCodeService) 
 				{
 					adds: true,
 					proves: "recovery",
-					verifiesAHeldCredential: false,
 					completes: "factor_change",
 					reason: "factors_changed",
 				},
@@ -497,7 +493,6 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 				{
 					adds: true,
 					proves: "webauthn",
-					verifiesAHeldCredential: false,
 					completes: "factor_change",
 					reason: "factors_changed",
 				},
@@ -624,7 +619,6 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 				context,
 				{
 					adds: false,
-					verifiesAHeldCredential: false,
 					completes: "factor_change",
 					reason: "factors_changed",
 				},

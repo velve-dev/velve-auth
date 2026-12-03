@@ -46,7 +46,8 @@ export interface TotpRepository {
 	isConfirmedFor(input: { userId: string }): Promise<boolean>;
 	//only the secret the code was matched against may be confirmed
 	confirmCredential(input: { actor: Actor; secretEnc: Uint8Array<ArrayBuffer> }): Promise<boolean>;
-	removeCredential(input: { actor: Actor }): Promise<boolean>;
+	/** removes the credential and answers when it was confirmed, or null where there was none */
+	removeCredential(input: { actor: Actor }): Promise<{ readonly confirmedAt: Date | null } | null>;
 	//only the ciphertext and key version the verified read returned may be replaced (S-INTEG-3)
 	replaceSecretIfUnchanged(input: {
 		actor: Actor;
@@ -108,7 +109,7 @@ RETURNING user_id`;
 WHERE user_id = $1 AND secret_enc = $2 AND key_version = $5
 RETURNING user_id`;
 
-	const removeCredentialStatement = `DELETE FROM ${credentials} WHERE user_id = $1 RETURNING user_id`;
+	const removeCredentialStatement = `DELETE FROM ${credentials} WHERE user_id = $1 RETURNING user_id, confirmed_at`;
 
 	//a re-enrolment must not inherit the previous secret's replay ledger
 	const removeUsedStepsStatement = `DELETE FROM ${usedSteps} WHERE user_id = $1`;
@@ -169,9 +170,16 @@ RETURNING time_step`;
 			return options.driver.transaction(async (tx) => {
 				//two user-owned tables are written so the account row is locked first
 				await lockAccountRow(tx, schema, actor);
-				const removed = await tx.query(removeCredentialStatement, [actor]);
+				const [removed] = await tx.query<{ confirmed_at: Date | null }>(removeCredentialStatement, [
+					actor,
+				]);
 				await tx.query(removeUsedStepsStatement, [actor]);
-				return removed.length === 1;
+				if (removed === undefined) {
+					return null;
+				}
+				return {
+					confirmedAt: removed.confirmed_at === null ? null : new Date(removed.confirmed_at),
+				};
 			});
 		},
 

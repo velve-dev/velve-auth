@@ -212,19 +212,14 @@ interface AskedChange {
 	readonly adds: boolean;
 	/** the factor the change proves or hands to the caller, which the replacement carries besides the caller's (E-3954) */
 	readonly proves?: AuthenticationFactor;
-	/** whether the change verified a credential the account held before it, which restarts the freshness window (E-3959) */
-	readonly verifiesAHeldCredential: boolean;
 	readonly completes: SessionIssuePath;
 	readonly reason: RevokeReason;
 }
 
 //a replacement outlives no deadline of the caller's session and is as fresh as the sign-in behind it (E-3959)
-export function lifetimeKeptFrom(
-	replaced: Session,
-	verifiesAHeldCredential: boolean,
-): InheritedLifetime {
+export function lifetimeKeptFrom(replaced: Session, restartsFreshness: boolean): InheritedLifetime {
 	return {
-		signedInAt: verifiesAHeldCredential ? null : replaced.createdAt,
+		signedInAt: restartsFreshness ? null : replaced.createdAt,
 		absoluteExpiresAt: replaced.absoluteExpiresAt,
 	};
 }
@@ -265,7 +260,7 @@ export async function changeReplacingTheSession<T>(
 			...(asked.proves === undefined ? [] : [asked.proves]),
 		]),
 	];
-	const outcome: { ended?: number; issued?: IssuedSession } = {};
+	const outcome: { ended?: number; issued?: IssuedSession; restartsFreshness?: boolean } = {};
 	const factorChange: FactorChange = {
 		guard: async (transaction, read) => {
 			if (asked.adds) {
@@ -276,6 +271,11 @@ export async function changeReplacingTheSession<T>(
 			await refuseUnlessTheCallingSessionStands(services, transaction, context.session);
 		},
 		replacementSessionId: randomUuid(),
+		//a credential the session wrote itself renews nothing, or writing and checking it would loop (E-3959)
+		checkedACredentialWrittenAt: (writtenAt) => {
+			outcome.restartsFreshness =
+				writtenAt !== null && writtenAt.getTime() < resolved.session.createdAt.getTime();
+		},
 		endEverySession: async (transaction) => {
 			outcome.ended = await endEverySessionOf(services, transaction, {
 				actor,
@@ -290,7 +290,7 @@ export async function changeReplacingTheSession<T>(
 				factors,
 				observed: { ipAddress: context.ipAddress, userAgent: context.userAgent },
 				sessionId: factorChange.replacementSessionId,
-				inherits: lifetimeKeptFrom(resolved.session, asked.verifiesAHeldCredential),
+				inherits: lifetimeKeptFrom(resolved.session, outcome.restartsFreshness === true),
 			});
 		},
 	};

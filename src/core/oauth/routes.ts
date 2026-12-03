@@ -228,7 +228,6 @@ export function oauthRoutes(services: RouteServices) {
 				context,
 				{
 					adds: false,
-					verifiesAHeldCredential: false,
 					completes: "factor_change",
 					reason: "factors_changed",
 				},
