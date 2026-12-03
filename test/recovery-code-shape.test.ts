@@ -56,7 +56,11 @@ async function generateASet(
 	const body = (await generated.json()) as { codes: readonly string[] };
 
 	expect([signedUp.status, generated.status]).toStrictEqual([200, 200]);
-	return { email, codes: body.codes, headers };
+	//the generation replaced the session it was asked in (S-FIX-9)
+	const replaced = {
+		Cookie: `${DEFAULT_COOKIE_NAMES.session}=${cookieIn(generated, DEFAULT_COOKIE_NAMES.session)}`,
+	};
+	return { email, codes: body.codes, headers: replaced };
 }
 
 /**

@@ -598,12 +598,12 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 
 	/**
 	 * The case the two above cannot see: both begin with one session, so neither tells replacing the
-	 * one from revoking them all. `TRUST_LEVEL_EVENT_REVOKES_OTHER_SESSIONS` states
-	 * `identity_linked: false` and S-FIX-6 names only the two credential changes; this is what says
-	 * so in the database (E-588). The callback carries no session cookie, so the row that goes is
+	 * one from revoking them all. A link is a change of the account's ways in, so it ends the other
+	 * device's session as well (S-FIX-9, E-588), and `TRUST_LEVEL_EVENT_REVOKES_OTHER_SESSIONS`
+	 * states `identity_linked: true`. The callback carries no session cookie, so the replaced row is
 	 * named by `oauth_flow.link_from_session_id` and by nothing the request could carry.
 	 */
-	it("replaces the session the link began in and leaves the other device signed in", async () => {
+	it("replaces the session the link began in and ends the other device's session", async () => {
 		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const deviceA =
 			sessionCookieOf(await mounted.auth.handler(callbackRequest(await start(mounted)))) ?? "";
@@ -615,7 +615,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 		const linkFlow = await startLink(mounted, deviceB);
 		const linked = await mounted.auth.handler(callbackRequest(linkFlow));
 
-		const stillSignedIn = await mounted.auth.handler(
+		const otherDevice = await mounted.auth.handler(
 			requestTo("/session", { method: "GET", cookie: deviceA }),
 		);
 		const replaced = await mounted.auth.handler(
@@ -624,8 +624,8 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 
 		expect(linked.status).toBe(302);
 		expect(sessionCookieOf(linked)).not.toBe(deviceB);
-		expect(await countRows(mounted, "session")).toBe(2);
-		expect(await stillSignedIn.json()).not.toBeNull();
+		expect(await countRows(mounted, "session")).toBe(1);
+		expect(await otherDevice.json()).toBeNull();
 		expect(await replaced.json()).toBeNull();
 	});
 

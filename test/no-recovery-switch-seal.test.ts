@@ -101,7 +101,8 @@ function withSession(token: string): Record<string, string> {
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly sessionToken: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	sessionToken: string;
 }
 
 async function signUp(): Promise<Account> {
@@ -117,16 +118,7 @@ async function signUp(): Promise<Account> {
 	return { email, userId: body.user.id, sessionToken };
 }
 
-async function signInWithPassword(email: string): Promise<string> {
-	const answer = await mounted.handler(postTo("/sign-in/password", { email, password: PASSWORD }));
-	const token = cookieIn(answer, DEFAULT_COOKIE_NAMES.session);
-	if (answer.status !== 200 || token === null) {
-		throw new Error(`the sign-in answered ${answer.status} without a session`);
-	}
-	return token;
-}
-
-async function enrolTotp(account: Account): Promise<void> {
+async function enrolTotp(account: Account): Promise<string> {
 	const started = await mounted.handler(
 		postTo("/factor/totp/enroll/start", {}, withSession(account.sessionToken)),
 	);
@@ -135,8 +127,30 @@ async function enrolTotp(account: Account): Promise<void> {
 	const finished = await mounted.handler(
 		postTo("/factor/totp/enroll/finish", { code }, withSession(account.sessionToken)),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
+	return secretBase32;
+}
+
+/** a second session of an account with TOTP, which a change of its factors would end (S-FIX-9) */
+async function signInWithTotp(email: string, secretBase32: string): Promise<string> {
+	const first = await mounted.handler(postTo("/sign-in/password", { email, password: PASSWORD }));
+	const pending = cookieIn(first, DEFAULT_COOKIE_NAMES.pending) ?? "";
+	const code = totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now()));
+	const verified = await mounted.handler(
+		postTo(
+			"/factor/totp/verify",
+			{ code },
+			{ Cookie: `${DEFAULT_COOKIE_NAMES.pending}=${pending}` },
+		),
+	);
+	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
+	const token = cookieIn(verified, DEFAULT_COOKIE_NAMES.session);
+	if (verified.status !== 200 || token === null) {
+		throw new Error(`the second factor answered ${verified.status} without a session`);
+	}
+	return token;
 }
 
 async function registerPasskey(account: Account): Promise<void> {
@@ -161,6 +175,7 @@ async function registerPasskey(account: Account): Promise<void> {
 		),
 	);
 	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 }
 
 async function generateRecoveryCodes(account: Account): Promise<readonly string[]> {
@@ -168,6 +183,7 @@ async function generateRecoveryCodes(account: Account): Promise<readonly string[
 		postTo("/factor/recovery/generate", {}, withSession(account.sessionToken)),
 	);
 	expect(answer.status).toBe(200);
+	account.sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";
 	return ((await answer.json()) as { codes: readonly string[] }).codes;
 }
 
@@ -219,10 +235,10 @@ async function sealVerdictOf(userId: string): Promise<string> {
 describe("turning recovery off and on (S-INTEG-11)", () => {
 	it("deletes the codes, keeps both sessions, retires the mailed links and logs the account id only", async () => {
 		const account = await signUp();
-		const second = await signInWithPassword(account.email);
-		await enrolTotp(account);
+		const secret = await enrolTotp(account);
 		await registerPasskey(account);
 		await generateRecoveryCodes(account);
+		const second = await signInWithTotp(account.email, secret);
 		const resetToken = await mailedToken(
 			"/password/request-reset",
 			account.email,

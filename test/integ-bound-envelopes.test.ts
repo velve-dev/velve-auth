@@ -17,7 +17,7 @@ import {
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createOAuthIdentityRepository } from "../src/core/oauth/identity-repository.js";
 import { createVelveAuth } from "../src/index.js";
-import { ANY_ADDITION, configFor, requestTo } from "./auth-fixtures.js";
+import { ANY_ADDITION, ANY_CHANGE, configFor, requestTo } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { rebindAfterOneRead, verifiedEnvelopeReadOf } from "./envelope-read-fixtures.js";
@@ -131,7 +131,7 @@ async function enrolTotp(account: Account, keys: KeyProvider = beforeRotation): 
 		accountName: account.email,
 	});
 	const secret = secretBytesOfBase32(enrolment.secretBase32);
-	await totp.enroll.finish({ guard: ANY_ADDITION, actor, code: currentCodeOf(secret, -1) });
+	await totp.enroll.finish({ change: ANY_CHANGE, actor, code: currentCodeOf(secret, -1) });
 	account.totpSecret = secret;
 }
 

@@ -180,7 +180,8 @@ function withPending(token: string): Record<string, string> {
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly sessionToken: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	sessionToken: string;
 }
 
 async function signUp(): Promise<Account> {
@@ -216,7 +217,8 @@ async function enrolTotp(account: Account): Promise<string> {
 			withSession(account.sessionToken),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 	nextStep();
 	return secretBase32;
 }
@@ -226,6 +228,7 @@ async function generateRecoveryCodes(account: Account): Promise<readonly string[
 		postTo("/factor/recovery/generate", {}, withSession(account.sessionToken)),
 	);
 	expect(answer.status).toBe(200);
+	account.sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";
 	return ((await answer.json()) as { codes: readonly string[] }).codes;
 }
 
@@ -424,12 +427,10 @@ describe("a check is spent once (S-FIX-8)", () => {
 		const account = await signUp();
 		const secret = await enrolTotp(account);
 		const pendingToken = await redeemHeldBack(account.email);
+		//a change that keeps the epoch, as a change of factors now ends the pending reset too (S-FIX-9)
 		interception.act = async () => {
-			await auth.factor.recovery.generate({
-				ipAddress: "192.0.2.1",
-				sessionToken: account.sessionToken,
-				origin: TEST_ORIGIN,
-			});
+			await auth.user.disable({ userId: account.userId, reason: "a race in the review" });
+			await auth.user.enable({ userId: account.userId });
 		};
 		const code = codeAt(secret);
 
@@ -476,10 +477,11 @@ describe("no stale password is written", () => {
 
 		const refused = await verifyTotp(pendingToken, codeAt(secret));
 
-		expect(removed.status).toBe(204);
+		expect(removed.status).toBe(200);
 		expect(refused.status).not.toBe(200);
 		expect(cookieIn(refused, DEFAULT_COOKIE_NAMES.session)).toBeNull();
-		expect(await sessionResolves(account.sessionToken)).toBe(true);
+		//the removal replaced the session it was made in (S-FIX-9)
+		expect(await sessionResolves(cookieIn(removed, DEFAULT_COOKIE_NAMES.session) ?? "")).toBe(true);
 		expect(await signInStatus(account.email, PASSWORD)).toBe("200 signed_in");
 	});
 });

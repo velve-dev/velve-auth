@@ -14,7 +14,7 @@ import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { setAuthenticatorAllowlist } from "../src/core/security-state/authenticator-allowlist.js";
 import { checkSecurityState, readSecurityState } from "../src/core/security-state/read.js";
 import type { SecurityStateRuntime } from "../src/core/security-state/runtime.js";
-import { ANY_ADDITION, testKeyProvider } from "./auth-fixtures.js";
+import { ANY_CHANGE, testKeyProvider } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
@@ -129,7 +129,7 @@ async function register(
 	const started = await on.service.register.start({ actor, userName: "someone" });
 	const response = rewrite(await authenticator.attest({ challenge: started.challengeToken }));
 	return on.service.register.finish({
-		guard: ANY_ADDITION,
+		change: ANY_CHANGE,
 		actor,
 		challengeToken: started.challengeToken,
 		response,
@@ -441,7 +441,9 @@ describe("a list set beside a removal or a registration on a pooled driver (S-IN
 			await register(pooled, actor, await authenticatorWith(OTHER, { kind: "none" }));
 			const [limited, removed] = await Promise.all([
 				outcomeOf(limit(pooled, actor, [ALLOWED])),
-				outcomeOf(pooled.service.remove({ actor, credentialId: inside.credential.id })),
+				outcomeOf(
+					pooled.service.remove({ change: ANY_CHANGE, actor, credentialId: inside.credential.id }),
+				),
 			]);
 			const both = limited === "resolved" && removed === "resolved";
 			expect(both, `round ${round}: ${limited} / ${removed}`).toBe(false);

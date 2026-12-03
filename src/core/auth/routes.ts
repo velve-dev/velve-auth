@@ -1,14 +1,14 @@
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
 import { lockAccountRow } from "../db/lock.js";
-import type { AdditionGuard } from "../factor/addition.js";
+import type { AdditionGuard, FactorChange } from "../factor/change.js";
 import type { SecondFactorCompletion } from "../factor/pending/complete.js";
 import { type PendingAuthenticationService, toPendingToken } from "../factor/pending/index.js";
-import type { PendingAuthentication, Session } from "../http/caller.js";
+import type { AuthenticationFactor, PendingAuthentication, Session } from "../http/caller.js";
 import type { Clock } from "../http/environment.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RateLimitRule } from "../http/rate-limit.js";
-import { defineRoute } from "../http/route.js";
+import { defineRoute, type RequestContext } from "../http/route.js";
 import { object, string } from "../http/validators.js";
 import type { IdentityConfiguration, UsernameRules } from "../identity/configuration.js";
 import { comparisonFormOf } from "../identity/fold.js";
@@ -21,12 +21,28 @@ import type { KdfSemaphore } from "../password/semaphore.js";
 import type { RevokeReason } from "../plugin/config.js";
 import type { PluginRuntime } from "../plugin/registry.js";
 import { announceEachRevocation } from "../plugin/revocation.js";
-import { sealedComponentsOf } from "../security-state/read.js";
-import { type SecurityStateRuntime, sealChange } from "../security-state/runtime.js";
+import { createSessionUnderHooks } from "../plugin/sign-in.js";
+import {
+	readSecurityState,
+	type SecurityStateRead,
+	sealedComponentsOf,
+} from "../security-state/read.js";
+import {
+	type SecurityStateRuntime,
+	sealChange,
+	secondFactorsOf,
+} from "../security-state/runtime.js";
 import { sessionRowsOn } from "../session/rows.js";
-import type { SessionResolution, SessionService } from "../session/service.js";
+import type {
+	IssuedSession,
+	SessionIssuePath,
+	SessionResolution,
+	SessionService,
+} from "../session/service.js";
+import type { SessionToken } from "../session/token.js";
 import type { TokenBindingRefusalReport } from "../token/binding.js";
 import type { OneTimeTokens } from "../token/one-time-token.js";
+import { randomUuid } from "../token/random.js";
 import type {
 	EmailConfig,
 	RateLimitConfig,
@@ -121,15 +137,28 @@ function refuseUnlessTheAddressIsConfirmed(services: RouteServices, confirmed: b
 	}
 }
 
-//a start writes no way in, so it refuses early from the account row and its write checks again (E-3951)
-export async function refuseAStartBeforeTheAddressIsConfirmed(
-	services: RouteServices,
-	actor: Actor,
-): Promise<void> {
-	const user = await services.users.findUserById(actor);
-	if (user !== null) {
-		refuseUnlessTheAddressIsConfirmed(services, user.emailVerifiedAt !== null);
+const SECOND_FACTORS: ReadonlySet<AuthenticationFactor> = new Set(["totp", "webauthn", "recovery"]);
+
+//a session that proved no second factor changes no way into an account that asks for one (S-FIX-10)
+function refuseASessionBelowTheAccount(session: Session, read: SecurityStateRead): void {
+	const proved = session.factors.some((factor) => SECOND_FACTORS.has(factor));
+	if (!proved && secondFactorsOf(read).length > 0) {
+		throw new VelveError("freshness_required");
 	}
+}
+
+//a start writes no way in, so it refuses early from the account's state and its write checks again (E-3951)
+export async function refuseAStartTheSessionMayNotMake(
+	services: RouteServices,
+	session: Session | null,
+): Promise<Actor> {
+	const resolved = requireSession(services, session);
+	const read = await readSecurityState(services.driver, services.schema, resolved.userId);
+	if (read !== null) {
+		refuseUnlessTheAddressIsConfirmed(services, read.emailVerified);
+		refuseASessionBelowTheAccount(resolved.session, read);
+	}
+	return actorOfResolvedSession(resolved);
 }
 
 //a call whose session a concurrent revocation ended is refused as that first, read under the account lock (E-2701)
@@ -160,10 +189,116 @@ export async function refuseUnlessTheCallingSessionStandsUnderTheLock(
 
 //an addition is decided under the account lock, after a first confirmation that ended its session (E-3951)
 export function additionGuardOf(services: RouteServices, session: Session | null): AdditionGuard {
-	requireSession(services, session);
+	const resolved = requireSession(services, session);
 	return async (transaction, read) => {
 		refuseUnlessTheAddressIsConfirmed(services, read.emailVerified);
+		refuseASessionBelowTheAccount(resolved.session, read);
 		await refuseUnlessTheCallingSessionStands(services, transaction, session);
+	};
+}
+
+/** the session a change of the account's ways in issued in place of the caller's */
+export interface ReplacedSession {
+	readonly sessionToken: SessionToken;
+	readonly session: Session;
+	/** how many other sessions of the account the change ended */
+	readonly revokedOtherSessionsCount: number;
+}
+
+/** what a route asks of a change of the account's ways in */
+interface AskedChange {
+	/** whether the change adds a way in, which needs a confirmed address (E-3951) */
+	readonly adds: boolean;
+	/** the factor the change proves or hands to the caller, which the replacement carries besides the caller's (E-3954) */
+	readonly proves?: AuthenticationFactor;
+	readonly completes: SessionIssuePath;
+	readonly reason: RevokeReason;
+}
+
+/** announces and deletes every session of the account in a transaction that holds its lock (E-2705) */
+export async function endEverySessionOf(
+	services: RouteServices,
+	transaction: Driver,
+	ended: { readonly actor: Actor; readonly reason: RevokeReason },
+): Promise<number> {
+	const sessionRows = sessionRowsOn(services.sessions, transaction);
+	if (services.pluginRuntime.listensTo("beforeSessionRevoke")) {
+		await announceEachRevocation(
+			services.pluginRuntime,
+			{
+				userId: ended.actor,
+				sessionIds: await sessionRows.listEverySessionIdOwnedBy({ actor: ended.actor }),
+				reason: ended.reason,
+			},
+			transaction,
+		);
+	}
+	return (await sessionRows.deleteEverySessionOwnedByReturningIds({ actor: ended.actor })).length;
+}
+
+//a change of a way in ends every session and replaces the caller's in its own sealing transaction (S-FIX-9)
+export async function changeReplacingTheSession<T>(
+	services: RouteServices,
+	context: RequestContext,
+	asked: AskedChange,
+	change: (factorChange: FactorChange) => Promise<T>,
+): Promise<{ readonly written: T; readonly replaced: ReplacedSession }> {
+	const resolved = requireSession(services, context.session);
+	const actor = actorOfResolvedSession(resolved);
+	const factors = [
+		...new Set([
+			...resolved.session.factors,
+			...(asked.proves === undefined ? [] : [asked.proves]),
+		]),
+	];
+	const outcome: { ended?: number; issued?: IssuedSession } = {};
+	const factorChange: FactorChange = {
+		guard: async (transaction, read) => {
+			if (asked.adds) {
+				refuseUnlessTheAddressIsConfirmed(services, read.emailVerified);
+			}
+			refuseASessionBelowTheAccount(resolved.session, read);
+			//a call whose session a concurrent change ended is refused as that first (E-2701)
+			await refuseUnlessTheCallingSessionStands(services, transaction, context.session);
+		},
+		replacementSessionId: randomUuid(),
+		endEverySession: async (transaction) => {
+			outcome.ended = await endEverySessionOf(services, transaction, {
+				actor,
+				reason: asked.reason,
+			});
+		},
+		replaceTheCaller: async (transaction, sealed) => {
+			outcome.issued = await services.sessions.boundTo(transaction).issue({
+				completes: asked.completes,
+				authorisedBy: sealed,
+				userId: resolved.userId,
+				factors,
+				observed: { ipAddress: context.ipAddress, userAgent: context.userAgent },
+				sessionId: factorChange.replacementSessionId,
+			});
+		},
+	};
+	//the account is known from the session so the veto runs before the transaction opens (E-2796)
+	const changed = await createSessionUnderHooks(
+		services.pluginRuntime.hooks,
+		{ userId: resolved.userId, factors },
+		async () => {
+			const written = await change(factorChange);
+			if (outcome.issued === undefined || outcome.ended === undefined) {
+				throw new VelveError("internal_error");
+			}
+			return { written, session: outcome.issued.session, token: outcome.issued.token };
+		},
+	);
+	context.cookies.setSession(changed.token);
+	return {
+		written: changed.written,
+		replaced: {
+			sessionToken: changed.token,
+			session: changed.session,
+			revokedOtherSessionsCount: (outcome.ended ?? 1) - 1,
+		},
 	};
 }
 

@@ -120,7 +120,8 @@ function withPending(token: string): Record<string, string> {
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly sessionToken: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	sessionToken: string;
 }
 
 async function signUp(): Promise<Account> {
@@ -148,7 +149,8 @@ async function enrolTotp(account: Account): Promise<string> {
 			withSession(account.sessionToken),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	return secretBase32;
 }
@@ -162,6 +164,7 @@ async function generateRecoveryCodes(account: Account): Promise<readonly string[
 		postTo("/factor/recovery/generate", {}, withSession(account.sessionToken)),
 	);
 	expect(answer.status).toBe(200);
+	account.sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";
 	return ((await answer.json()) as { codes: readonly string[] }).codes;
 }
 

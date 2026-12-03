@@ -101,6 +101,8 @@ describe("a recovery with a waiting period (S-INTEG-12, S-LINK-9)", () => {
 
 		await waitSeconds(2.2);
 		bench.sent.length = 0;
+		//the factor changes above announced the sessions they ended (S-FIX-9)
+		bench.revoked.length = 0;
 		const sessionsBefore = await countOf(bench, "session", account.userId);
 		const signedIn = await signInWithPasskey(bench, authenticator);
 		const signedInBody = (await signedIn.json()) as {

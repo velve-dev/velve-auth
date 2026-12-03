@@ -186,7 +186,7 @@ async function enrolTotp(sessionToken: string): Promise<string> {
 			cookies({ session: sessionToken }),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	fired.length = 0;
 	return secretBase32;

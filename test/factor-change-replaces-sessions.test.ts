@@ -167,7 +167,7 @@ async function passkeySession(authenticator: VirtualAuthenticator): Promise<stri
 	return sessionOf(finished);
 }
 
-describe("a change of the account's ways in replaces the caller's session and ends the others", () => {
+describe("a change of the account's ways in replaces the caller's session and ends the others (S-FIX-9)", () => {
 	it("enrolling TOTP ends a password-only session and answers with a new session for the caller", async () => {
 		const account = await confirmedAccount();
 		const before = await passwordSession(account.email);
@@ -182,7 +182,7 @@ describe("a change of the account's ways in replaces the caller's session and en
 
 	it("removing TOTP ends every other session, the one signed in with it included", async () => {
 		const account = await confirmedAccount();
-		const { secret } = await enrolTotp(account.session);
+		const { secret, session: enrolling } = await enrolTotp(account.session);
 		const other = await totpSession(account.email, secret);
 		const remover = await totpSession(account.email, secret);
 
@@ -192,12 +192,9 @@ describe("a change of the account's ways in replaces the caller's session and en
 
 		expect(removed.status, await removed.clone().text()).toBe(200);
 		const replacement = sessionOf(removed);
-		const body = (await removed.json()) as {
-			sessionToken: string;
-			revokedOtherSessionsCount: number;
-		};
-		expect(body.sessionToken).toBe(replacement);
-		expect(body.revokedOtherSessionsCount).toBe(1);
+		const body = (await removed.json()) as { revokedOtherSessionsCount: number };
+		expect(body.revokedOtherSessionsCount).toBe(2);
+		expect(await isSignedIn(enrolling)).toBe(false);
 		expect(await isSignedIn(other)).toBe(false);
 		expect(await isSignedIn(remover)).toBe(false);
 		expect(await isSignedIn(replacement)).toBe(true);
@@ -231,9 +228,9 @@ describe("a change of the account's ways in replaces the caller's session and en
 		);
 
 		expect(generated.status).toBe(200);
-		const body = (await generated.json()) as { codes: readonly string[]; sessionToken: string };
+		const body = (await generated.json()) as { codes: readonly string[] };
 		expect(body.codes.length).toBeGreaterThan(0);
-		expect(body.sessionToken).toBe(sessionOf(generated));
+		expect(await isSignedIn(sessionOf(generated))).toBe(true);
 		expect(await isSignedIn(other)).toBe(false);
 		expect(await isSignedIn(account.session)).toBe(false);
 	});
@@ -258,7 +255,7 @@ describe("a change of the account's ways in replaces the caller's session and en
 	});
 });
 
-describe("a session that proved no second factor changes nothing on an account that has one", () => {
+describe("a session that proved no second factor changes nothing on an account that has one (S-FIX-10)", () => {
 	it("leaves a password-only session from before TOTP no way to replace the recovery codes", async () => {
 		const account = await confirmedAccount();
 		const passwordOnly = await passwordSession(account.email);

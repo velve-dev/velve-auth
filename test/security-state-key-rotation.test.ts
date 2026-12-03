@@ -119,7 +119,8 @@ describe("T-KEY-5 with the maintenance step (S-KEY-5)", () => {
 			origin: TEST_ORIGIN,
 			sessionToken: first.sessionToken,
 		});
-		await processA.factor.totp.enroll.finish({
+		//the enrolment replaces the session it was finished in (S-FIX-9)
+		const enrolled = await processA.factor.totp.enroll.finish({
 			ipAddress: "192.0.2.1",
 			code: codeNow(secretBase32),
 			origin: TEST_ORIGIN,
@@ -144,7 +145,7 @@ describe("T-KEY-5 with the maintenance step (S-KEY-5)", () => {
 		const resolvedAfterStepOne = await restartedA.session.resolve({
 			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
-			sessionToken: first.sessionToken,
+			sessionToken: enrolled.sessionToken,
 		});
 		const secretOpensAfterStepOne = await signInWithTotp(
 			restartedA,
@@ -179,7 +180,7 @@ describe("T-KEY-5 with the maintenance step (S-KEY-5)", () => {
 		const resolvedAfterStepTwo = await afterRotation.session.resolve({
 			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
-			sessionToken: first.sessionToken,
+			sessionToken: enrolled.sessionToken,
 		});
 		const signInAfterStepTwo = await signInWithTotp(
 			afterRotation,

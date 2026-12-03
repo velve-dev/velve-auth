@@ -75,9 +75,14 @@ async function victimWithTotp(): Promise<{ email: string; session: string; secre
 	const finished = await mounted.handler(
 		postTo("/factor/totp/enroll/finish", { code: codeNow(secretBase32) }, withSession(session)),
 	);
-	expect(finished.status).toBe(204);
+	expect(finished.status).toBe(200);
 	clock.advanceBy(60_000);
-	return { email, session, secret: secretBase32 };
+	//the enrolment replaced the session it was finished in (S-FIX-9)
+	return {
+		email,
+		session: cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "",
+		secret: secretBase32,
+	};
 }
 
 async function pendingWithOldPassword(email: string): Promise<string> {

@@ -32,6 +32,14 @@ up outside the database and keep every version stored rows still use.
   creates a new session row and deletes the old one in the same transaction.
 - A password change or reset ends every other session of the account, and the
   first confirmation of an address ends every session of the account.
+- Every change of the ways in made from a session ends every other session of
+  the account and gives the caller a fresh one: enrolling or removing TOTP,
+  registering or removing a passkey, generating recovery codes, and linking or
+  unlinking a provider.
+- On an account with TOTP, a passkey or recovery codes, such a change, a
+  password change and the start of an enrolment need a session that proved one
+  of them. A session that holds only the password answers
+  `freshness_required`.
 - Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
 
 ## Origins and redirects

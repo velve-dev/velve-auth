@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { VelvePlugin } from "../src/core/plugin/config.js";
 import { registerPluginErrorCodes, VelveError } from "../src/index.js";
@@ -7,7 +6,6 @@ import { createTestClock, type TestClock } from "../src/testing/index.js";
 import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
-import { secretBytesOfBase32 } from "./totp-fixtures.js";
 
 /**
  * A refusal at `beforeSessionCreate` on a reset or a password change must leave the old password
@@ -25,7 +23,6 @@ interface Fired {
 
 const PASSWORD = "correct-horse-battery-staple";
 const REPLACEMENT = "a different password entirely";
-const ONE_TOTP_STEP_IN_MILLISECONDS = 30_000;
 const REFUSED = { httpStatus: 403, message: "Refused by the session spy." } as const;
 
 let mounted: MountedAuth;
@@ -76,7 +73,8 @@ beforeEach(() => {
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly sessionToken: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	sessionToken: string;
 }
 
 let accounts = 0;
@@ -128,23 +126,13 @@ async function resetTokenFor(email: string): Promise<string> {
 	return message.token;
 }
 
+/** a code of an account whose only second factor is its codes, so a reset with it signs in (S-FIX-11) */
 async function recoveryCodeFor(account: Account): Promise<string> {
-	const started = await mounted.handler(
-		postTo("/factor/totp/enroll/start", {}, withSession(account.sessionToken)),
-	);
-	const { secretBase32 } = (await started.json()) as { secretBase32: string };
-	const finished = await mounted.handler(
-		postTo(
-			"/factor/totp/enroll/finish",
-			{ code: totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now())) },
-			withSession(account.sessionToken),
-		),
-	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
-	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	const generated = await mounted.handler(
 		postTo("/factor/recovery/generate", {}, withSession(account.sessionToken)),
 	);
+	expect(generated.status).toBe(200);
+	account.sessionToken = sessionCookieOf(generated);
 	const { codes } = (await generated.json()) as { codes: readonly string[] };
 	return codes[0] ?? "";
 }

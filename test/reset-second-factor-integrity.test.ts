@@ -11,7 +11,7 @@ import { toWebHandler } from "../src/core/http/web-handler.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { rebindTokenRowsUnderCurrentKey } from "../src/core/token/rebind.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
-import { configFor, confirmAddressUnder, createLogSink, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, createLogSink } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
@@ -124,7 +124,8 @@ function withPending(token: string): Record<string, string> {
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly sessionToken: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	sessionToken: string;
 }
 
 async function signUp(): Promise<Account> {
@@ -145,6 +146,7 @@ async function generateRecoveryCodes(account: Account): Promise<readonly string[
 		postTo("/factor/recovery/generate", {}, withSession(account.sessionToken)),
 	);
 	expect(answer.status).toBe(200);
+	account.sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";
 	return ((await answer.json()) as { codes: readonly string[] }).codes;
 }
 
@@ -162,7 +164,8 @@ async function enrolTotp(account: Account): Promise<string> {
 			withSession(account.sessionToken),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 	return secretBase32;
 }
 
@@ -273,11 +276,10 @@ describe("a change of the account between the reset and its completion", () => {
 		const account = await signUp();
 		const secret = await enrolTotp(account);
 		const pendingToken = await redeemHeldBack(account.email);
+		//a change that keeps the epoch, as a change of factors now ends the pending reset too (S-FIX-9)
 		interception.act = async () => {
-			await auth.factor.recovery.generate({
-				sessionToken: account.sessionToken,
-				origin: TEST_ORIGIN,
-			});
+			await auth.user.disable({ userId: account.userId, reason: "a race in the review" });
+			await auth.user.enable({ userId: account.userId });
 		};
 
 		const refused = await handler(

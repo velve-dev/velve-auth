@@ -3,7 +3,7 @@ import { inOneTransaction } from "../src/core/auth/account-envelopes.js";
 import type { Driver } from "../src/core/db/driver.js";
 import { createTotpService, timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { encryptWithPurposeKey } from "../src/core/keys/envelope.js";
-import { ANY_ADDITION } from "./auth-fixtures.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { rebindAfterOneRead } from "./envelope-read-fixtures.js";
@@ -74,7 +74,7 @@ describe("the seal row is read in the statement that reads the envelope (S-INTEG
 		});
 		const secret = secretBytesOfBase32(enrolment.secretBase32);
 		await enrolling.enroll.finish({
-			guard: ANY_ADDITION,
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secret, timeStepAt(new Date()) - 1),
 		});
@@ -96,7 +96,11 @@ describe("the seal row is read in the statement that reads the envelope (S-INTEG
 		});
 
 		await expect(
-			migrating.remove({ actor, code: totpCodeForStep(secret, timeStepAt(new Date())) }),
+			migrating.remove({
+				change: ANY_CHANGE,
+				actor,
+				code: totpCodeForStep(secret, timeStepAt(new Date())),
+			}),
 		).resolves.toBeUndefined();
 		expect(readsSeen.count).toBe(1);
 	});

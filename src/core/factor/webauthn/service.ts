@@ -34,7 +34,7 @@ import {
 } from "../../security-state/runtime.js";
 import { componentsAfter } from "../../security-state/sealing.js";
 import type { TokenBindingRefusalReport } from "../../token/binding.js";
-import type { AdditionGuard } from "../addition.js";
+import type { FactorChange } from "../change.js";
 import type { PendingResolution } from "../pending/index.js";
 import { attestationObjectToVerify, attestedAaguidOf } from "./attestation.js";
 import {
@@ -118,7 +118,7 @@ export interface WebAuthnService {
 			challengeToken: string;
 			response: RegistrationResponseJSON;
 			label: string;
-			guard: AdditionGuard;
+			change: FactorChange;
 		}): Promise<{ credential: WebAuthnCredential }>;
 	};
 	/** the second factor after a password, acting on the intermediate state and not a session */
@@ -158,7 +158,13 @@ export interface WebAuthnService {
 		credentialId: string;
 		label: string;
 	}): Promise<{ credential: WebAuthnCredential }>;
-	remove(input: { actor: Actor; credentialId: string }): Promise<void>;
+	remove(input: { actor: Actor; credentialId: string; change: FactorChange }): Promise<void>;
+}
+
+/** the held back passkey of a due recovery, as the verified read under the account lock holds it */
+interface HeldPasskey {
+	readonly credentialId: Uint8Array<ArrayBuffer>;
+	readonly publicKey: Uint8Array<ArrayBuffer>;
 }
 
 export interface WebAuthnServiceOptions {
@@ -552,7 +558,7 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 				return { publicKeyOptions, challengeToken };
 			},
 
-			async finish({ actor, challengeToken, response, label, guard }) {
+			async finish({ actor, challengeToken, response, label, change }) {
 				await consumeChallengeOrReject({ challengeToken, purpose: "register", userId: actor });
 				const registered = await verifiedRegistration({
 					challengeToken,
@@ -561,12 +567,12 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 				});
 				//a registration counts the passkeys of the read under the lock and reseals with the new one (S-INTEG-10)
 				const sealed = await sealChange(options.securityState, actor, {
-					epoch: "keep",
+					epoch: "raise",
 					write: async (tx, read) => {
-						await guard(tx, read);
+						await change.guard(tx, read);
 						assertBelowCredentialLimit(read, "passkey", options.securityState.limits);
 						refuseAnAuthenticatorOutsideTheList(read, registered);
-						return createWebAuthnCredentialRepository({ driver: tx, schema })
+						const inserted = await createWebAuthnCredentialRepository({ driver: tx, schema })
 							.insertCredential({ actor, ...registered, label })
 							.catch((cause: unknown) => {
 								if (cause instanceof DuplicateWebAuthnCredentialError) {
@@ -574,6 +580,8 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 								}
 								throw cause;
 							});
+						await change.endEverySession(tx);
+						return inserted;
 					},
 					after: (read) => {
 						const components = sealedComponentsOf(read);
@@ -589,6 +597,7 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 							],
 						};
 					},
+					afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 				});
 				return { credential: sealed.written };
 			},
@@ -704,23 +713,30 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 			return { credential };
 		},
 
-		async remove({ actor, credentialId }) {
+		async remove({ actor, credentialId, change }) {
 			//deletion goes through the one path that counts what is left first (E-460)
 			await sealChange(options.securityState, actor, {
-				epoch: "keep",
-				write: (tx, read) => {
+				epoch: "raise",
+				write: async (tx, read) => {
+					await change.guard(tx, read);
+					//another account's passkey and an invented one are no passkey of this account (E-3955)
+					if (!read.passkeys.some((passkey) => passkey.id === credentialId)) {
+						throw new VelveError("factor_not_enrolled");
+					}
 					refuseRemovingTheLastUsablePasskey(read, credentialId);
-					return removeSignInMethod({
+					await removeSignInMethod({
 						driver: tx,
 						schema,
 						actor,
 						removing: { method: "webauthn_credential", credentialId },
 					});
+					await change.endEverySession(tx);
 				},
 				after: (read) =>
 					componentsAfter(read, {
 						passkeys: read.passkeys.filter((passkey) => passkey.id !== credentialId),
 					}),
+				afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 			});
 		},
 	};

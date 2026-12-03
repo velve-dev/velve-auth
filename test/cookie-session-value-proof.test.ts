@@ -115,7 +115,11 @@ const SESSION_ISSUING_ROUTES: readonly SessionIssuingRoute[] = [
 		"POST /factor/totp/verify",
 		async () => {
 			const address = nextAddress();
-			const secretBase32 = await enrolTotp(mounted.handler, clock, await signedUpSession(address));
+			const { secretBase32 } = await enrolTotp(
+				mounted.handler,
+				clock,
+				await signedUpSession(address),
+			);
 			const pending = await mounted.handler(
 				postTo("/sign-in/password", { email: address, password: PROOF_PASSWORD }),
 			);

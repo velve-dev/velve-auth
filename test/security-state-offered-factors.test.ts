@@ -96,7 +96,7 @@ describe("the second factors a sign-in offers come from its verified read (S-INT
 		const finished = await handler(
 			postTo("/factor/totp/enroll/finish", { code }, withSession(session)),
 		);
-		expect(finished.status).toBe(204);
+		expect(finished.status).toBe(200);
 
 		const [saved] = await connection.query<Record<string, unknown>>(
 			`SELECT * FROM ${schema}.totp_credential WHERE user_id = $1`,

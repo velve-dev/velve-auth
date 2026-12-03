@@ -11,7 +11,7 @@ import type { KeyProvider } from "../src/core/keys/provider.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { setAuthenticatorAllowlist } from "../src/core/security-state/authenticator-allowlist.js";
 import type { SecurityStateRuntime } from "../src/core/security-state/runtime.js";
-import { ANY_ADDITION, testKeyProvider } from "./auth-fixtures.js";
+import { ANY_CHANGE, testKeyProvider } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -130,7 +130,7 @@ async function register(on: Bench, actor: Actor, authenticator: VirtualAuthentic
 	const started = await on.service.register.start({ actor, userName: "someone" });
 	const response = await authenticator.attest({ challenge: started.challengeToken });
 	return on.service.register.finish({
-		guard: ANY_ADDITION,
+		change: ANY_CHANGE,
 		actor,
 		challengeToken: started.challengeToken,
 		response,
@@ -385,10 +385,14 @@ describe("the last usable sign-in method (L-13)", () => {
 			await authenticatorWith(OTHER, await packed(OTHER)),
 		);
 		await limit(bench, actor, [ALLOWED]);
-		const refused = bench.service.remove({ actor, credentialId: inside.credential.id });
+		const refused = bench.service.remove({
+			change: ANY_CHANGE,
+			actor,
+			credentialId: inside.credential.id,
+		});
 		await expect(refused).rejects.toBeInstanceOf(VelveError);
 		await expect(refused).rejects.toMatchObject({ code: "last_sign_in_method" });
-		await bench.service.remove({ actor, credentialId: outside.credential.id });
+		await bench.service.remove({ change: ANY_CHANGE, actor, credentialId: outside.credential.id });
 		expect(await rowsOf(bench, actor)).toBe(1);
 	});
 });

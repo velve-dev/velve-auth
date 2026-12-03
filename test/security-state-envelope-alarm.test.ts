@@ -56,7 +56,7 @@ async function signUpWithTotp(email: string): Promise<{ userId: string; secret: 
 	const { secretBase32 } = (await started.json()) as { secretBase32: string };
 	const code = totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now()));
 	const finished = await mounted.handler(postTo("/factor/totp/enroll/finish", { code }, cookie));
-	expect(finished.status).toBe(204);
+	expect(finished.status).toBe(200);
 	return { userId, secret: secretBase32 };
 }
 

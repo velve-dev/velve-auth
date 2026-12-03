@@ -11,6 +11,7 @@ export type RevokeReason =
 	| "sign_out"
 	| "revoked_by_user"
 	| "password_changed"
+	| "factors_changed"
 	| "password_reset"
 	| "identity_linked"
 	| "email_verified"

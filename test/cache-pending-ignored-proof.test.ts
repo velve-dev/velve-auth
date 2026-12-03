@@ -43,7 +43,7 @@ async function signUpWithTotp(account: { email: string; username: string }): Pro
 	);
 	const sessionToken = issuedCookieValue(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
 	await confirmAddressOf(mounted, account.email);
-	return { sessionToken, secretBase32: await enrolTotp(mounted.handler, clock, sessionToken) };
+	return enrolTotp(mounted.handler, clock, sessionToken);
 }
 
 /** A real intermediate state: the password was right and the account owes a second factor. */

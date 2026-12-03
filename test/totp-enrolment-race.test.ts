@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTotpService, timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createTestClock } from "../src/testing/index.js";
-import { ANY_ADDITION } from "./auth-fixtures.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { HeldDriver } from "./lock-order-fixtures.js";
@@ -88,7 +88,7 @@ describe("a start or a finish arriving while a finish holds the account", () => 
 		const storedBeforeTheFinish = await storedCredentialOf(userId);
 
 		const reachedTheConfirmation = held.holdBefore(THE_CONFIRMATION);
-		const outcome = finisher.enroll.finish({ guard: ANY_ADDITION, actor, code: provedCode }).then(
+		const outcome = finisher.enroll.finish({ change: ANY_CHANGE, actor, code: provedCode }).then(
 			() => "confirmed",
 			(failure: unknown) => failure,
 		);
@@ -128,14 +128,14 @@ describe("a start or a finish arriving while a finish holds the account", () => 
 
 		const reachedTheConfirmation = held.holdBefore(THE_CONFIRMATION);
 		const outcome = finisher.enroll
-			.finish({ guard: ANY_ADDITION, actor, code: totpCodeForStep(secretBytes, step) })
+			.finish({ change: ANY_CHANGE, actor, code: totpCodeForStep(secretBytes, step) })
 			.then(
 				() => "confirmed",
 				(failure: unknown) => failure,
 			);
 		await reachedTheConfirmation;
 		const second = other.enroll
-			.finish({ guard: ANY_ADDITION, actor, code: totpCodeForStep(secretBytes, step - 1) })
+			.finish({ change: ANY_CHANGE, actor, code: totpCodeForStep(secretBytes, step - 1) })
 			.then(
 				() => "confirmed",
 				(failure: unknown) => failure,

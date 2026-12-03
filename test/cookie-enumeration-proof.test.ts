@@ -98,9 +98,12 @@ async function walkEveryCookieWritingFlow(): Promise<readonly number[]> {
 	const signedUp = await handler(postTo("/sign-up", { email: address, password: PROOF_PASSWORD }));
 	await confirmAddressOf(queryMount, address);
 	const session = issuedCookieValue(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
-	const secretBase32 = await enrolTotp(handler, clock, session);
-	await handler(postTo("/session/refresh", {}, { Cookie: sessionCookieHeader(session) }));
-	await handler(postTo("/sign-out", {}, { Cookie: sessionCookieHeader(session) }));
+	const enrolled = await enrolTotp(handler, clock, session);
+	const { secretBase32 } = enrolled;
+	await handler(
+		postTo("/session/refresh", {}, { Cookie: sessionCookieHeader(enrolled.sessionToken) }),
+	);
+	await handler(postTo("/sign-out", {}, { Cookie: sessionCookieHeader(enrolled.sessionToken) }));
 
 	const cancelled = await passwordSignIn(address);
 	await handler(postTo("/pending/cancel", {}, { Cookie: pendingCookieHeader(cancelled) }));

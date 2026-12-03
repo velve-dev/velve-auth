@@ -325,7 +325,7 @@ describe("a change of what signs the account in between a sign-in's check and it
 					withSession(account.session),
 				),
 			);
-			expect(finished.status).toBe(204);
+			expect(finished.status).toBe(200);
 		});
 		expect(held).toBe(VOIDED);
 	}, 60_000);
@@ -342,7 +342,7 @@ describe("a change of what signs the account in between a sign-in's check and it
 			const unlinked = await handler(
 				postTo("/identity/unlink", { identityId: identity?.id }, withSession(account.session)),
 			);
-			expect(unlinked.status).toBe(204);
+			expect(unlinked.status).toBe(200);
 		});
 		expect(held).toBe(VOIDED);
 	}, 60_000);

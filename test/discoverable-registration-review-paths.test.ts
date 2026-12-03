@@ -1,9 +1,11 @@
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { VelveError } from "../src/core/http/error-map.js";
 import { TEST_ORIGIN } from "./auth-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
+	cookieIn,
 	countOf,
 	errorCodeOf,
 	finishRecovery,
@@ -361,7 +363,7 @@ interface RecoveryUnderway {
 
 async function recoveryUnderway(bench: RecoveryBench): Promise<RecoveryUnderway> {
 	const account = await signUp(bench);
-	await registerDiscoverablePasskey(bench, account.sessionToken);
+	account.sessionToken = await registerDiscoverablePasskey(bench, account.sessionToken);
 	const codes = await generateCodes(bench, account);
 	const token = await mailedRecoveryLink(bench, account.email);
 	const started = await startedRecovery(bench, token, codes[0] ?? "");
@@ -374,10 +376,11 @@ async function recoveryUnderway(bench: RecoveryBench): Promise<RecoveryUnderway>
 	};
 }
 
+/** answers the session that replaced the registering one (S-FIX-9) */
 async function registerDiscoverablePasskey(
 	bench: RecoveryBench,
 	sessionToken: string,
-): Promise<void> {
+): Promise<string> {
 	const authenticator = await newAuthenticator();
 	const started = await registrationStarted(bench, sessionToken);
 	const finished = await registrationFinished(
@@ -387,6 +390,7 @@ async function registerDiscoverablePasskey(
 		discoverable(await authenticator.attest({ challenge: started.challengeToken })),
 	);
 	expect(finished.status).toBe(200);
+	return cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 }
 
 const RECOVERY_REPORTS = ODD_REPORTS.filter(([label]) =>
@@ -410,6 +414,8 @@ describe("the registration that ends a recovery with the switch on (S-DEFAULT-8,
 			const passkeysBefore = await countOf(on, "webauthn_credential", underway.userId);
 			const sessionsBefore = await countOf(on, "session", underway.userId);
 			const codesBefore = await countOf(on, "recovery_code", underway.userId);
+			//the factor changes that set the account up announced the sessions they ended (S-FIX-9)
+			const revokedBefore = on.revoked.length;
 			const authenticator = await newAuthenticator();
 			const attested = await authenticator.attest({ challenge: underway.challengeToken });
 
@@ -429,7 +435,9 @@ describe("the registration that ends a recovery with the switch on (S-DEFAULT-8,
 			expect(await countOf(on, "recovery_code", underway.userId)).toBe(codesBefore);
 			expect(await sealOf(on, underway.userId)).toStrictEqual(sealBefore);
 			expect(on.started.filter((event) => event.userId === underway.userId)).toStrictEqual([]);
-			expect(on.revoked.filter((event) => event.userId === underway.userId)).toStrictEqual([]);
+			expect(
+				on.revoked.slice(revokedBefore).filter((event) => event.userId === underway.userId),
+			).toStrictEqual([]);
 		},
 	);
 
