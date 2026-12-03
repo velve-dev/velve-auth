@@ -6,13 +6,7 @@ import {
 	type IssuedSession,
 	type SessionService,
 } from "../src/core/session/service.js";
-import {
-	actorOfTestUser,
-	createUser,
-	dropSchema,
-	type MigratedSchema,
-	openMigratedSchema,
-} from "./db-fixtures.js";
+import { createUser, dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { aFreshEpochOtherThan } from "./session-fixtures.js";
 import { testKeyRing } from "./totp-fixtures.js";
@@ -84,26 +78,6 @@ const PATHS: readonly [string, Path][] = [
 				factors: ["password"],
 				observed: NO_REQUEST,
 			}),
-	],
-	[
-		"reissueSessionOfUser",
-		async (userId) => {
-			const first = await sessions.issue({
-				authorisedBy: CHECKED,
-				userId,
-				factors: ["password"],
-				observed: NO_REQUEST,
-			});
-			return () =>
-				sessions.reissueSessionOfUser({
-					authorisedBy: CHECKED,
-					completes: "oauth_link",
-					actor: actorOfTestUser(userId),
-					previousSessionId: first.session.id,
-					factors: ["password"],
-					observed: NO_REQUEST,
-				});
-		},
 	],
 ];
 

@@ -54,24 +54,6 @@ const AUTHENTICATION_FACTORS: readonly AuthenticationFactor[] = [
 	"oauth",
 ];
 
-export class PreviousSessionMissingError extends Error {
-	readonly code = "previous_session_missing";
-
-	constructor() {
-		super("the session this re-issue replaces was already gone");
-		this.name = "PreviousSessionMissingError";
-	}
-}
-
-export class SessionOwnerMismatchError extends Error {
-	readonly code = "session_owner_mismatch";
-
-	constructor() {
-		super("a session is replaced only by a session of the same user");
-		this.name = "SessionOwnerMismatchError";
-	}
-}
-
 class NothingRevoked extends Error {
 	constructor() {
 		super("the revocation found no row to remove");
@@ -190,12 +172,6 @@ export interface SessionRepository {
 		readonly previous: StoredTokenMac;
 		readonly next: StoredTokenMac;
 	}): Promise<boolean>;
-	//every live session but the excluded ones follows the generation a change under the lock moves (E-3520)
-	rebindToGeneration(input: {
-		readonly actor: Actor;
-		readonly step: GenerationStep;
-		readonly excluding: readonly string[];
-	}): Promise<void>;
 	//a later idle deadline is written only with a MAC over it and over the row it checked first (E-3520)
 	extendIdleDeadline(input: {
 		readonly sessionId: string;
@@ -234,12 +210,6 @@ export interface SessionRepository {
 	//the predicate is the presented secret so its row goes whoever owns it (E-2120)
 	replacePresentedSession(input: {
 		readonly presentedTokenHash: Uint8Array | null;
-		readonly insert: SessionInsert;
-	}): Promise<Session>;
-	//only a live row of an enabled account can authorise its own replacement (E-971)
-	replaceSessionOwnedBy(input: {
-		readonly actor: Actor;
-		readonly previousSessionId: string;
 		readonly insert: SessionInsert;
 	}): Promise<Session>;
 }
@@ -476,16 +446,6 @@ function deleteOwnedStatement(table: string): string {
 	return `DELETE FROM ${table} WHERE id = $1 AND user_id = $2 RETURNING id`;
 }
 
-//a replacement removes only a row that still authorises something (E-976)
-function deleteLiveOwnedStatement(table: string, users: string): string {
-	return `DELETE FROM ${table} s
-	USING ${users} u
-	WHERE s.id = $1 AND s.user_id = $2 AND u.id = s.user_id
-		AND u.disabled_at IS NULL
-		AND s.idle_expires_at > now() AND s.absolute_expires_at > now()
-	RETURNING s.id`;
-}
-
 function issuingStateStatement(states: string): string {
 	return `SELECT (SELECT session_epoch::text FROM ${states} WHERE user_id = $1) AS session_epoch,
 		(SELECT version::text FROM ${states} WHERE user_id = $1) AS version,
@@ -674,7 +634,6 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 	const deleteByTokenHashSql = deleteByTokenHashStatement(table);
 	const findOwnerSql = findOwnerStatement(table, states, sealing);
 	const deleteOwnedSql = deleteOwnedStatement(table);
-	const deleteLiveOwnedSql = deleteLiveOwnedStatement(table, users);
 	const deleteEveryOwnedSql = deleteEveryOwnedStatement(table, states, sealing);
 	const deleteEveryOtherOwnedSql = deleteEveryOtherOwnedStatement(table, states, sealing);
 	const keptRowSql = keptRowStatement(table, states, sealing);
@@ -1040,9 +999,6 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 			return rows.length === 1;
 		},
 
-		rebindToGeneration: ({ actor, step, excluding }) =>
-			rebindToGeneration(options.driver, actor, step, excluding),
-
 		async listEverySessionIdOwnedBy({ actor }) {
 			return (await libraryRowsOf(actor, listEveryIdOwnedSql, "change")).map((row) => row.id);
 		},
@@ -1166,25 +1122,6 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 					await deleteSessionByTokenHash(tx, presentedTokenHash);
 				}
 				return insertUnderAccountLock(tx, insert);
-			});
-		},
-
-		//the named row and the new row are one transaction (S-FIX-1)
-		async replaceSessionOwnedBy({ actor, previousSessionId, insert }) {
-			if (insert.userId !== actor) {
-				throw new SessionOwnerMismatchError();
-			}
-			return revocationSeal(actor, async (tx, step) => {
-				const removed = await deletedIds(tx, deleteLiveOwnedSql, [previousSessionId, actor]);
-				//the count is checked here as only here can the insert still be undone (E-961)
-				if (removed.length === 0) {
-					throw new PreviousSessionMissingError();
-				}
-				const session = await insertUnderAccountLock(tx, insert, step !== null);
-				if (step !== null) {
-					await rebindToGeneration(tx, actor, step, removed);
-				}
-				return session;
 			});
 		},
 	};

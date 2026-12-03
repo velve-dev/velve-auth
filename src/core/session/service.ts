@@ -142,16 +142,6 @@ export interface SessionService {
 		readonly factors: readonly AuthenticationFactor[];
 		readonly observed: ObservedRequest;
 	}): Promise<IssuedSession>;
-	/** replaces the one named session and leaves every other session of the account alone */
-	reissueSessionOfUser(input: {
-		readonly completes: SessionIssuePath;
-		/** what the check that authorised the issue read of the seal row */
-		readonly authorisedBy: IssueAuthorisation;
-		readonly actor: Actor;
-		readonly previousSessionId: string;
-		readonly factors: readonly AuthenticationFactor[];
-		readonly observed: ObservedRequest;
-	}): Promise<IssuedSession>;
 	resolve(token: string): Promise<SessionResolution | null>;
 	refresh(token: string): Promise<SessionResolution | null>;
 	signOut(input: { readonly token: string }): Promise<void>;
@@ -379,30 +369,6 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 					),
 					...(sessionId === undefined ? {} : { sessionId }),
 				},
-			});
-			return { token: issued.token, session };
-		},
-
-		async reissueSessionOfUser({
-			completes,
-			authorisedBy,
-			actor,
-			previousSessionId,
-			factors,
-			observed,
-		}) {
-			const issued = createSessionToken();
-			const session = await sessions.replaceSessionOwnedBy({
-				actor,
-				previousSessionId,
-				insert: insertFor(
-					actor,
-					factors,
-					observed,
-					issued.tokenHash,
-					MISSED_ISSUE_BY_PATH[completes],
-					authorisedBy,
-				),
 			});
 			return { token: issued.token, session };
 		},

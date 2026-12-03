@@ -2,8 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Actor } from "../src/core/db/actor.js";
 import {
 	createSessionRepository,
-	PreviousSessionMissingError,
-	SessionOwnerMismatchError,
 	type SessionRepository,
 } from "../src/core/db/repositories/session.js";
 import { createSessionToken } from "../src/core/session/token.js";
@@ -293,51 +291,6 @@ describe("removing sessions (S-OWNER-2, S-OWNER-4)", () => {
 
 		expect(removed).toBe(2);
 		expect(await countRows()).toBe(1);
-	});
-});
-
-describe("replacing a session the actor names (S-FIX-1, E-23)", () => {
-	it("inserts the new row and removes the named one in one transaction", async () => {
-		const old = await sessions.insertSession(sessionInsertFor(ownerId));
-		const next = createSessionToken();
-
-		const replacement = await sessions.replaceSessionOwnedBy({
-			actor: owner,
-			previousSessionId: old.id,
-			insert: sessionInsertFor(ownerId, {
-				tokenHash: next.tokenHash,
-				factors: ["password", "totp"],
-			}),
-		});
-
-		expect(replacement.id).not.toBe(old.id);
-		expect(replacement.factors).toEqual(["password", "totp"]);
-		expect((await foundAndDecoded(next.tokenHash))?.session.id).toBe(replacement.id);
-	});
-
-	it("issues nothing when the session it was to replace is already gone (E-239)", async () => {
-		const before = await countRows();
-
-		await expect(
-			sessions.replaceSessionOwnedBy({
-				actor: owner,
-				previousSessionId: "00000000-0000-4000-8000-0000000000aa",
-				insert: sessionInsertFor(ownerId),
-			}),
-		).rejects.toBeInstanceOf(PreviousSessionMissingError);
-		expect(await countRows()).toBe(before);
-	});
-
-	it("refuses to hand a user's session to another user", async () => {
-		const old = await sessions.insertSession(sessionInsertFor(ownerId));
-
-		await expect(
-			sessions.replaceSessionOwnedBy({
-				actor: owner,
-				previousSessionId: old.id,
-				insert: sessionInsertFor(strangerId),
-			}),
-		).rejects.toBeInstanceOf(SessionOwnerMismatchError);
 	});
 });
 
