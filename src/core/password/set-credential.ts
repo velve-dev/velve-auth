@@ -66,7 +66,14 @@ export async function replacePasswordOfSession(
 	const { replaced } = await changeReplacingTheSession(
 		services,
 		context,
-		{ adds: false, proves: "password", completes: input.completes, reason: "password_changed" },
+		{
+			adds: false,
+			proves: "password",
+			//only a change that checked the current password restarts the freshness window
+			verifiesAHeldCredential: input.checkedPhc !== null,
+			completes: input.completes,
+			reason: "password_changed",
+		},
 		(change) =>
 			sealChange(
 				services.securityState,

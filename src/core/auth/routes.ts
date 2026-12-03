@@ -1,6 +1,7 @@
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
 import { lockAccountRow } from "../db/lock.js";
+import type { InheritedLifetime } from "../db/repositories/session.js";
 import type { AdditionGuard, FactorChange } from "../factor/change.js";
 import type { SecondFactorCompletion } from "../factor/pending/complete.js";
 import { type PendingAuthenticationService, toPendingToken } from "../factor/pending/index.js";
@@ -211,8 +212,21 @@ interface AskedChange {
 	readonly adds: boolean;
 	/** the factor the change proves or hands to the caller, which the replacement carries besides the caller's (E-3954) */
 	readonly proves?: AuthenticationFactor;
+	/** whether the change verified a credential the account held before it, which restarts the freshness window (E-3959) */
+	readonly verifiesAHeldCredential: boolean;
 	readonly completes: SessionIssuePath;
 	readonly reason: RevokeReason;
+}
+
+//a replacement outlives no deadline of the caller's session and is as fresh as the sign-in behind it (E-3959)
+export function lifetimeKeptFrom(
+	replaced: Session,
+	verifiesAHeldCredential: boolean,
+): InheritedLifetime {
+	return {
+		signedInAt: verifiesAHeldCredential ? null : replaced.createdAt,
+		absoluteExpiresAt: replaced.absoluteExpiresAt,
+	};
 }
 
 /** announces and deletes every session of the account in a transaction that holds its lock (E-2705) */
@@ -276,6 +290,7 @@ export async function changeReplacingTheSession<T>(
 				factors,
 				observed: { ipAddress: context.ipAddress, userAgent: context.userAgent },
 				sessionId: factorChange.replacementSessionId,
+				inherits: lifetimeKeptFrom(resolved.session, asked.verifiesAHeldCredential),
 			});
 		},
 	};

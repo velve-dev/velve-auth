@@ -2,6 +2,7 @@ import { type Actor, actorOfResolvedSession, type ResolvedSession } from "../db/
 import type { Driver } from "../db/driver.js";
 import {
 	createSessionRepository,
+	type InheritedLifetime,
 	type IssueAuthorisation,
 	type MissedIssue,
 	type RevocationSeal,
@@ -129,6 +130,8 @@ export interface SessionService {
 		readonly observed: ObservedRequest;
 		/** the row id drawn before the issue, for a change that seals a credential naming the new session */
 		readonly sessionId?: string;
+		/** what a replacement keeps of the session it replaces */
+		readonly inherits?: InheritedLifetime;
 	}): Promise<IssuedSession>;
 	/** issues a session and removes the one the browser presented, whoever owns it, in one transaction */
 	issueReplacingPresented(input: {
@@ -329,7 +332,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 			return createSessionService({ ...unsealed, driver });
 		},
 
-		async issue({ completes = "sign_up", authorisedBy, userId, factors, observed, sessionId }) {
+		async issue({
+			completes = "sign_up",
+			authorisedBy,
+			userId,
+			factors,
+			observed,
+			sessionId,
+			inherits,
+		}) {
 			const issued = createSessionToken();
 			const session = await sessions.insertSession({
 				...insertFor(
@@ -341,6 +352,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 					authorisedBy,
 				),
 				...(sessionId === undefined ? {} : { sessionId }),
+				...(inherits === undefined ? {} : { inherits }),
 			});
 			return { token: issued.token, session };
 		},

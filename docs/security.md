@@ -33,9 +33,13 @@ up outside the database and keep every version stored rows still use.
 - A password change or reset ends every other session of the account, and the
   first confirmation of an address ends every session of the account.
 - Every change of the ways in made from a session ends every other session of
-  the account and gives the caller a fresh one: enrolling or removing TOTP,
+  the account and gives the caller a new one: enrolling or removing TOTP,
   registering or removing a passkey, generating recovery codes, and linking or
   unlinking a provider.
+- The new session never outlives the caller's absolute deadline. It counts
+  freshness from the caller's sign-in, unless the change checked a credential
+  the account already held: the current password, a TOTP code at removal, or
+  the provider sign-in of a link.
 - On an account with TOTP, a passkey or recovery codes, such a change, a
   password change and the start of an enrolment need a session that proved one
   of them. A session that holds only the password answers

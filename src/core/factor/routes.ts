@@ -305,7 +305,13 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 			const { replaced } = await changeReplacingTheSession(
 				services,
 				context,
-				{ adds: true, proves: "totp", completes: "factor_change", reason: "factors_changed" },
+				{
+					adds: true,
+					proves: "totp",
+					verifiesAHeldCredential: false,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
 				(change) => totp.enroll.finish({ actor, code: input.code, change }),
 			);
 			return replaced;
@@ -355,7 +361,14 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 			const { replaced } = await changeReplacingTheSession(
 				services,
 				context,
-				{ adds: false, proves: "totp", completes: "factor_change", reason: "factors_changed" },
+				{
+					adds: false,
+					proves: "totp",
+					//the code checked is one of the totp the account held before the removal
+					verifiesAHeldCredential: true,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
 				(change) => totp.remove({ actor, code: input.code, change }),
 			);
 			return replaced;
@@ -382,7 +395,13 @@ function recoveryRoutes(services: RouteServices, recovery: RecoveryCodeService) 
 			const { written, replaced } = await changeReplacingTheSession(
 				services,
 				context,
-				{ adds: true, proves: "recovery", completes: "factor_change", reason: "factors_changed" },
+				{
+					adds: true,
+					proves: "recovery",
+					verifiesAHeldCredential: false,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
 				(change) => recovery.generate({ actor, change }),
 			);
 			return { codes: written.codes, ...replaced };
@@ -475,7 +494,13 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 			const { written, replaced } = await changeReplacingTheSession(
 				services,
 				context,
-				{ adds: true, proves: "webauthn", completes: "factor_change", reason: "factors_changed" },
+				{
+					adds: true,
+					proves: "webauthn",
+					verifiesAHeldCredential: false,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
 				(change) =>
 					webauthn.register.finish({
 						actor,
@@ -597,7 +622,12 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 			const { replaced } = await changeReplacingTheSession(
 				services,
 				context,
-				{ adds: false, completes: "factor_change", reason: "factors_changed" },
+				{
+					adds: false,
+					verifiesAHeldCredential: false,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
 				(change) => webauthn.remove({ actor, credentialId: input.credentialId, change }),
 			);
 			return replaced;

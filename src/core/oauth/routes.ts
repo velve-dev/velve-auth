@@ -226,7 +226,12 @@ export function oauthRoutes(services: RouteServices) {
 			const { replaced } = await changeReplacingTheSession(
 				services,
 				context,
-				{ adds: false, completes: "factor_change", reason: "factors_changed" },
+				{
+					adds: false,
+					verifiesAHeldCredential: false,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
 				(change) => oauth.unlinkIdentity({ actor, identityId: input.identityId, change }),
 			);
 			return replaced;

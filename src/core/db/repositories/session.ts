@@ -87,8 +87,18 @@ export interface SessionInsert {
 	readonly absoluteTimeoutMs: number;
 	/** the row id drawn before the issue, where a credential sealed in the same change names it */
 	readonly sessionId?: string;
+	/** what a replacement keeps of the session it replaces */
+	readonly inherits?: InheritedLifetime;
 	/** takes the token MAC over the session epoch and creation time the inserting transaction reads */
 	bindUnder(issue: SessionIssue): Promise<StoredTokenMac>;
+}
+
+/** the part of a replaced session's lifetime its replacement keeps (E-3959) */
+export interface InheritedLifetime {
+	/** the sign-in the freshness window keeps counting from, or null where the change restarts it */
+	readonly signedInAt: Date | null;
+	/** the deadline the replacement never outlives */
+	readonly absoluteExpiresAt: Date;
 }
 
 export interface SessionWithOwner {
@@ -332,9 +342,16 @@ function toSession(row: SessionRowShape, isCurrent: boolean): Session {
 	};
 }
 
+//a replacement keeps the sign-in it counts freshness from and outlives no deadline of the session it replaces (E-3959)
+const ABSOLUTE_DEADLINE = (absolute: string, cap: string) =>
+	`LEAST(${PLUS_SECONDS(absolute)}, ${cap}::timestamptz)`;
+const IDLE_DEADLINE = (idle: string, absolute: string, cap: string) =>
+	`LEAST(${PLUS_SECONDS(idle)}, ${ABSOLUTE_DEADLINE(absolute, cap)})`;
+const CREATION_TIME = (signedInAt: string) => `COALESCE(${signedInAt}::timestamptz, now())`;
+
 //the creation time is the transaction's own so it equals the one the mac was taken over (S-INTEG-9)
-const INSERTED_VALUES = `$1, $2, ${PLUS_SECONDS("$3")},
-		${PLUS_SECONDS("$4")}, $5::text[], $6::inet, $7, $8, $9, now(),
+const INSERTED_VALUES = `$1, $2, ${IDLE_DEADLINE("$3", "$4", "$12")},
+		${ABSOLUTE_DEADLINE("$4", "$12")}, $5::text[], $6::inet, $7, $8, $9, ${CREATION_TIME("$11")},
 		$10::uuid`;
 
 //the id is drawn before the insert as the mac binds it (S-INTEG-9)
@@ -350,8 +367,8 @@ export function microsOf(timestamp: string): string {
 function sealedInsertStatement(table: string, states: string): string {
 	return `INSERT INTO ${table} ${INSERTED_COLUMNS}
 	SELECT ${INSERTED_VALUES}
-	FROM ${states} WHERE user_id = $1 AND session_epoch = $11::bigint
-		AND components_version = $12::bigint
+	FROM ${states} WHERE user_id = $1 AND session_epoch = $13::bigint
+		AND components_version = $14::bigint
 	RETURNING ${SELECTED_COLUMNS}`;
 }
 
@@ -450,9 +467,9 @@ function issuingStateStatement(states: string): string {
 	return `SELECT (SELECT session_epoch::text FROM ${states} WHERE user_id = $1) AS session_epoch,
 		(SELECT version::text FROM ${states} WHERE user_id = $1) AS version,
 		(SELECT session_generation::text FROM ${states} WHERE user_id = $1) AS session_generation,
-		${microsOf(PLUS_SECONDS("$2"))} AS idle_expires_at_us,
-		${microsOf(PLUS_SECONDS("$3"))} AS absolute_expires_at_us,
-		${microsOf("now()")} AS created_at_us`;
+		${microsOf(IDLE_DEADLINE("$2", "$3", "$5"))} AS idle_expires_at_us,
+		${microsOf(ABSOLUTE_DEADLINE("$3", "$5"))} AS absolute_expires_at_us,
+		${microsOf(CREATION_TIME("$4"))} AS created_at_us`;
 }
 
 const DECIMAL_DIGITS = /^-?(0|[1-9][0-9]*)$/;
@@ -583,6 +600,14 @@ function insertParameters(insert: SessionInsert): unknown[] {
 		toFactorArray(insert.factors),
 		insert.ipAddress,
 		insert.userAgent,
+	];
+}
+
+//an instant is bound as its iso text so every driver hands postgresql the same value
+function inheritedParameters(insert: SessionInsert): [string | null, string | null] {
+	return [
+		insert.inherits?.signedInAt?.toISOString() ?? null,
+		insert.inherits?.absoluteExpiresAt.toISOString() ?? null,
 	];
 }
 
@@ -720,6 +745,7 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 			insert.userId,
 			secondsOf(insert.idleTimeoutMs),
 			secondsOf(insert.absoluteTimeoutMs),
+			...inheritedParameters(insert),
 		]);
 		if (row === undefined) {
 			throw new TypeError("the read of the issuing state returned no row");
@@ -778,6 +804,7 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 			mac.tokenMac,
 			mac.tokenMacKeyVersion,
 			issue.sessionId,
+			...inheritedParameters(insert),
 		];
 		const [row] = condition.sealed
 			? await driver.query<SessionRowShape>(sealedInsertSql, [

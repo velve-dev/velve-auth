@@ -4,7 +4,7 @@ import type {
 	OAuthRedirect,
 	SignInResult,
 } from "../auth/results.js";
-import { endEverySessionOf, type RouteServices } from "../auth/routes.js";
+import { endEverySessionOf, lifetimeKeptFrom, type RouteServices } from "../auth/routes.js";
 import { createUserRepository, type User } from "../auth/user.js";
 import { type Actor, actorOfConsumedOAuthFlow, type ConsumedOAuthFlow } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
@@ -587,7 +587,7 @@ export function createOAuthService(input: {
 		readonly factors: readonly AuthenticationFactor[];
 	}): Promise<IdentityLinkWritten> {
 		const actor = actorOfConsumedOAuthFlow(input.linked.account);
-		const outcome: { issued?: IssuedSession } = {};
+		const outcome: { linking?: Session; issued?: IssuedSession } = {};
 		//a link inserts the identity under the lock and reseals before the session is issued under it (S-INTEG-3)
 		const sealed = await sealChange(services.securityState, actor, {
 			epoch: "raise",
@@ -596,7 +596,7 @@ export function createOAuthService(input: {
 					throw new ConcealedError("user_disabled_on_oauth_flow");
 				}
 				assertBelowCredentialLimit(read, "identity", services.securityState.limits);
-				await linkingSessionOf(transaction, actor, input.linked);
+				outcome.linking = await linkingSessionOf(transaction, actor, input.linked);
 				//a link only ever inserts and the unique pair refuses every existing identity (E-979)
 				const identity = refuseIfAlreadyLinked(
 					await createOAuthIdentityRepository({ driver: transaction, schema, keys }).insertIdentity(
@@ -611,12 +611,17 @@ export function createOAuthService(input: {
 			},
 			after: (read) => sealedIdentityAfter(read, input.facts.provider, input.facts.subject),
 			afterSeal: async (transaction, next) => {
+				if (outcome.linking === undefined) {
+					throw new ConcealedError("link_session_gone");
+				}
 				outcome.issued = await services.sessions.boundTo(transaction).issue({
 					completes: "oauth_link",
 					authorisedBy: next,
 					userId: actor,
 					factors: input.factors,
 					observed: input.observed,
+					//the provider sign-in the callback just verified restarts the freshness window
+					inherits: lifetimeKeptFrom(outcome.linking, true),
 				});
 			},
 		});

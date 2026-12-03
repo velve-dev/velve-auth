@@ -192,6 +192,12 @@ answers `address_not_confirmed` (409) until then. Once the account has a second
 factor, the session must have proved one, or the change answers
 `freshness_required` (403).
 
+The session a change hands back is no fresher than the one that made it and
+expires no later. Enrolling, generating codes, removing a passkey and unlinking
+keep counting from the original sign-in; only a change that checked a
+credential the account already held (`password.change`, `totp.remove`, a
+link) starts the 15 minutes again.
+
 Every finished change (`totp.enroll.finish`, `totp.remove`, `recovery.generate`,
 `webauthn.register.finish`, `webauthn.remove`, `identity.unlink`) ends every
 other session and answers 200 with `session` and `revokedOtherSessionsCount`; the
