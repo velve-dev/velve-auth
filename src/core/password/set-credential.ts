@@ -69,7 +69,7 @@ export async function replacePasswordOfSession(
 		{
 			adds: false,
 			proves: "password",
-			//only a change that checked the current password restarts the freshness window
+			//only a change that checked the current password restarts the freshness window (E-3959)
 			verifiesAHeldCredential: input.checkedPhc !== null,
 			completes: input.completes,
 			reason: "password_changed",
