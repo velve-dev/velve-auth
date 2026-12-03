@@ -1,0 +1,173 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
+import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
+import { createTestClock, type TestClock } from "../src/testing/index.js";
+import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { dropSchema } from "./db-fixtures.js";
+import { postTo } from "./flows-fixtures.js";
+import { secretBytesOfBase32 } from "./totp-fixtures.js";
+
+/**
+ * A reset with a recovery code asks for what sign-in asks for. An account with a password and
+ * TOTP signs in with the password and one of TOTP or a recovery code, so a code alone must not
+ * replace the password and sign in: the reset is held back for TOTP or a passkey, as the mailed
+ * reset is. Where the codes are the account's only second factor the reset goes through at once.
+ */
+
+const PASSWORD = "the owner's long password";
+const NEW_PASSWORD = "the password chosen at the reset";
+const ONE_TOTP_STEP = 30_000;
+
+let mounted: MountedAuth;
+let clock: TestClock;
+let accounts = 0;
+
+beforeAll(async () => {
+	clock = createTestClock();
+	mounted = await mountAuth("recoverycodereset2fa", {
+		clock,
+		recoveryCodes: { count: 10, groupSize: 5 },
+		rateLimit: {
+			perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
+			perAccount: { capacity: 100_000, refillPerSecond: 100_000 },
+		},
+	});
+}, 120_000);
+
+afterAll(async () => {
+	await dropSchema(mounted.connection, mounted.schema);
+	await mounted.connection.close();
+});
+
+function cookieIn(answer: Response, name: string): string | null {
+	for (const header of answer.headers.getSetCookie()) {
+		const pair = header.split(";")[0] ?? "";
+		const separator = pair.indexOf("=");
+		if (pair.slice(0, separator) === name) {
+			const value = pair.slice(separator + 1);
+			return value === "" ? null : value;
+		}
+	}
+	return null;
+}
+
+const withSession = (token: string) => ({ Cookie: `${DEFAULT_COOKIE_NAMES.session}=${token}` });
+const withPending = (token: string) => ({ Cookie: `${DEFAULT_COOKIE_NAMES.pending}=${token}` });
+const codeNow = (secret: string) =>
+	totpCodeForStep(secretBytesOfBase32(secret), timeStepAt(clock.now()));
+
+async function account(withTotp: boolean): Promise<{
+	email: string;
+	secret: string | null;
+	codes: readonly string[];
+}> {
+	accounts += 1;
+	const email = `codereset${accounts}@example.com`;
+	const signedUp = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
+	let session = cookieIn(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
+	let secret: string | null = null;
+	if (withTotp) {
+		const started = await mounted.handler(
+			postTo("/factor/totp/enroll/start", {}, withSession(session)),
+		);
+		({ secretBase32: secret } = (await started.json()) as { secretBase32: string });
+		const finished = await mounted.handler(
+			postTo("/factor/totp/enroll/finish", { code: codeNow(secret) }, withSession(session)),
+		);
+		session = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? session;
+		clock.advanceBy(2 * ONE_TOTP_STEP);
+	}
+	const generated = await mounted.handler(
+		postTo("/factor/recovery/generate", {}, withSession(session)),
+	);
+	expect(generated.status).toBe(200);
+	const { codes } = (await generated.json()) as { codes: readonly string[] };
+	return { email, secret, codes };
+}
+
+function resetWith(email: string, recoveryCode: string | undefined): Promise<Response> {
+	return mounted.handler(
+		postTo("/password/redeem-reset-with-recovery-code", {
+			email,
+			recoveryCode,
+			newPassword: NEW_PASSWORD,
+		}),
+	);
+}
+
+async function signsInWith(email: string, password: string): Promise<boolean> {
+	const answer = await mounted.handler(postTo("/sign-in/password", { email, password }));
+	return answer.status === 200;
+}
+
+describe("the reset with a recovery code on an account with TOTP", () => {
+	it("issues no session and writes no password for a recovery code alone", async () => {
+		const owner = await account(true);
+
+		const stolen = await resetWith(owner.email, owner.codes[0]);
+		const body = (await stolen.json()) as { status: string };
+
+		expect(stolen.status).toBe(200);
+		expect(body.status).toBe("second_factor_required");
+		expect(cookieIn(stolen, DEFAULT_COOKIE_NAMES.session)).toBeNull();
+		expect(await signsInWith(owner.email, NEW_PASSWORD)).toBe(false);
+		expect(await signsInWith(owner.email, PASSWORD)).toBe(true);
+	});
+
+	it("writes the new password and signs in once TOTP completes the held back reset", async () => {
+		const owner = await account(true);
+		const held = await resetWith(owner.email, owner.codes[0]);
+		const pending = cookieIn(held, DEFAULT_COOKIE_NAMES.pending);
+		if (pending === null || owner.secret === null) {
+			throw new Error("the reset was not held back");
+		}
+
+		const completed = await mounted.handler(
+			postTo("/factor/totp/verify", { code: codeNow(owner.secret) }, withPending(pending)),
+		);
+		const body = (await completed.json()) as { status: string; session: { factors: string[] } };
+
+		expect(completed.status).toBe(200);
+		expect(body.status).toBe("signed_in");
+		expect(body.session.factors).toEqual(expect.arrayContaining(["password", "totp"]));
+		expect(cookieIn(completed, DEFAULT_COOKIE_NAMES.session)).not.toBeNull();
+		expect(await signsInWith(owner.email, NEW_PASSWORD)).toBe(true);
+		expect(await signsInWith(owner.email, PASSWORD)).toBe(false);
+	});
+
+	it("does not take a second recovery code as the factor that completes it", async () => {
+		const owner = await account(true);
+		const held = await resetWith(owner.email, owner.codes[0]);
+		const pending = cookieIn(held, DEFAULT_COOKIE_NAMES.pending);
+		if (pending === null) {
+			throw new Error("the reset was not held back");
+		}
+		const { pending: offered } = (await held.clone().json()) as {
+			pending: { availableFactors: string[] };
+		};
+
+		const second = await mounted.handler(
+			postTo("/factor/recovery/verify", { code: owner.codes[1] }, withPending(pending)),
+		);
+
+		expect(offered.availableFactors).toStrictEqual(["totp"]);
+		expect(second.status).toBe(401);
+		expect(cookieIn(second, DEFAULT_COOKIE_NAMES.session)).toBeNull();
+		expect(await signsInWith(owner.email, NEW_PASSWORD)).toBe(false);
+	});
+});
+
+describe("the reset with a recovery code on an account whose only second factor is its codes", () => {
+	it("still writes the new password and signs in at once", async () => {
+		const owner = await account(false);
+
+		const reset = await resetWith(owner.email, owner.codes[0]);
+		const body = (await reset.json()) as { status: string; session: { factors: string[] } };
+
+		expect(reset.status).toBe(200);
+		expect(body.status).toBe("password_reset");
+		expect(body.session.factors).toStrictEqual(["password"]);
+		expect(cookieIn(reset, DEFAULT_COOKIE_NAMES.session)).not.toBeNull();
+	});
+});
