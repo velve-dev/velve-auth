@@ -175,8 +175,11 @@ export interface WebAuthnServiceOptions {
 	readonly webauthn: WebAuthnConfig;
 	/** the seal a registration reseals and every assertion checks first */
 	readonly securityState: SecurityStateRuntime;
-	/** activates a recovery whose waiting period has ended and whose new passkey a sign-in presents */
-	readonly activateDuePasskeyRecovery?: (credentialId: Uint8Array<ArrayBuffer>) => Promise<void>;
+	/** activates a recovery whose waiting period has ended and whose new passkey a sign-in presents, once the assertion verified against it */
+	readonly activateDuePasskeyRecovery?: (
+		credentialId: Uint8Array<ArrayBuffer>,
+		proves: (held: HeldPasskey) => Promise<void>,
+	) => Promise<void>;
 }
 
 //the passkey an assertion is verified against must be one of the passkeys the seal covers (S-INTEG-4)
@@ -315,14 +318,22 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 	}
 
 	//a passkey still held by a recovery whose waiting period ended becomes usable at its first sign-in (E-3768)
-	async function findOrActivateCredential(
-		credentialId: Uint8Array<ArrayBuffer>,
-	): Promise<StoredWebAuthnCredential | null> {
+	async function findOrActivateCredential(assertion: {
+		readonly credentialId: Uint8Array<ArrayBuffer>;
+		readonly challengeToken: string;
+		readonly response: AuthenticationResponseJSON;
+	}): Promise<StoredWebAuthnCredential | null> {
+		const { credentialId } = assertion;
 		const stored = await credentials.findCredentialByCredentialId({ credentialId });
 		if (stored !== null || options.activateDuePasskeyRecovery === undefined) {
 			return stored;
 		}
-		await options.activateDuePasskeyRecovery(credentialId);
+		await options.activateDuePasskeyRecovery(credentialId, async (held) => {
+			if (!equalsInConstantTime(held.credentialId, credentialId)) {
+				throw new ConcealedError("credential_unknown");
+			}
+			await verifiedSignature({ ...assertion, publicKey: held.publicKey });
+		});
 		return credentials.findCredentialByCredentialId({ credentialId });
 	}
 
@@ -483,11 +494,12 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 		return { ...verified, authorisedBy: check.authorisedBy };
 	}
 
-	async function verifyAssertion(input: {
-		challengeToken: string;
-		response: AuthenticationResponseJSON;
-		stored: StoredWebAuthnCredential;
-	}): Promise<Omit<VerifiedWebAuthnAssertion, "authorisedBy">> {
+	async function verifiedSignature(input: {
+		readonly challengeToken: string;
+		readonly response: AuthenticationResponseJSON;
+		readonly credentialId: Uint8Array<ArrayBuffer>;
+		readonly publicKey: Uint8Array<ArrayBuffer>;
+	}) {
 		assertOriginIsExpected(input.response.response.clientDataJSON, settings.origins);
 		assertRelyingPartyIsExpected(
 			input.response.response.authenticatorData,
@@ -503,8 +515,8 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 				expectedRPID: settings.relyingPartyId,
 				requireUserVerification: true,
 				credential: {
-					id: encodeBase64Url(input.stored.credentialId),
-					publicKey: input.stored.publicKey,
+					id: encodeBase64Url(input.credentialId),
+					publicKey: input.publicKey,
 					//the verifier is told no counter so a regression becomes a field (E-458)
 					counter: 0,
 				},
@@ -513,9 +525,20 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 		if (!verification.verified) {
 			throw new ConcealedError("signature_invalid");
 		}
+		return verification.authenticationInfo;
+	}
 
-		const { newCounter, credentialBackedUp, credentialDeviceType } =
-			verification.authenticationInfo;
+	async function verifyAssertion(input: {
+		challengeToken: string;
+		response: AuthenticationResponseJSON;
+		stored: StoredWebAuthnCredential;
+	}): Promise<Omit<VerifiedWebAuthnAssertion, "authorisedBy">> {
+		const { newCounter, credentialBackedUp, credentialDeviceType } = await verifiedSignature({
+			challengeToken: input.challengeToken,
+			response: input.response,
+			credentialId: input.stored.credentialId,
+			publicKey: input.stored.publicKey,
+		});
 		const recorded = await credentials.recordAssertion({
 			verified: input.stored,
 			signCount: newCounter,
@@ -684,8 +707,11 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 					purpose: "authenticate",
 					userId: null,
 				});
-				const credentialId = credentialIdBytes(response.id);
-				const stored = await findOrActivateCredential(credentialId);
+				const stored = await findOrActivateCredential({
+					credentialId: credentialIdBytes(response.id),
+					challengeToken,
+					response,
+				});
 				if (stored === null) {
 					throw new ConcealedError("credential_unknown");
 				}

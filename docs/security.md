@@ -134,6 +134,8 @@ A reset with a recovery code stands in for one second factor. On an account that
 also has TOTP or a passkey, it spends the code, writes nothing else and answers
 `second_factor_required`; only TOTP or a passkey completes it, never a second
 code. Where the codes are the only second factor, the reset goes through at once.
+A due passkey recovery takes over the account only after the passkey's assertion
+verified.
 
 ## The sealed security state
 

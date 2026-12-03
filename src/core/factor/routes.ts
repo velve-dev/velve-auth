@@ -753,8 +753,8 @@ export function factorRoutes(services: RouteServices): readonly AnyRoute[] {
 		...(activation === null
 			? {}
 			: {
-					activateDuePasskeyRecovery: (credentialId: Uint8Array<ArrayBuffer>) =>
-						activateDueRecoveryOfCredential(activation, credentialId),
+					activateDuePasskeyRecovery: (credentialId, proves) =>
+						activateDueRecoveryOfCredential(activation, credentialId, proves),
 				}),
 	});
 	return [
