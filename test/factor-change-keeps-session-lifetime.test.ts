@@ -67,6 +67,39 @@ async function confirmedAccount(): Promise<string> {
 	return sessionOf(answer);
 }
 
+/** a session signed in with a password the account held before, as the sign-up session wrote its own */
+async function passwordHeldBeforeTheSignIn(): Promise<string> {
+	accounts += 1;
+	const email = `lifetime${accounts}@example.com`;
+	const signedUp = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	expect(signedUp.status).toBe(200);
+	await confirmAddressOf(mounted, email);
+	await waitSeconds(0.1);
+	return sessionOf(
+		await mounted.handler(postTo("/sign-in/password", { email, password: PASSWORD })),
+	);
+}
+
+/** enrols a TOTP secret of the session's own and removes it again with a later code of that secret */
+async function enrolAndRemoveItsOwnTotp(session: string): Promise<string> {
+	const started = await mounted.handler(
+		postTo("/factor/totp/enroll/start", {}, withSession(session)),
+	);
+	const { secretBase32 } = (await started.json()) as { secretBase32: string };
+	const codeAt = (stepsAhead: number) =>
+		totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(new Date()) + stepsAhead);
+	const enrolled = await mounted.handler(
+		postTo("/factor/totp/enroll/finish", { code: codeAt(0) }, withSession(session)),
+	);
+	expect(enrolled.status, await enrolled.clone().text()).toBe(200);
+	//the next step is inside the tolerance and not yet used
+	const removed = await mounted.handler(
+		postTo("/factor/totp/remove", { code: codeAt(1) }, withSession(sessionOf(enrolled))),
+	);
+	expect(removed.status, await removed.clone().text()).toBe(200);
+	return sessionOf(removed);
+}
+
 async function errorCodeOf(answer: Response): Promise<string | undefined> {
 	const body = (await answer.clone().json()) as { error?: { code?: string } } | null;
 	return body?.error?.code;
@@ -159,9 +192,9 @@ describe("a change that verified no credential the account held keeps the caller
 	}, 30_000);
 });
 
-describe("a change that verified the current password restarts only the freshness window (E-3959)", () => {
+describe("a change that verified a password from before the sign-in restarts only the freshness window (E-3959)", () => {
 	it("lets the replacing session make a change after the old sign-in went stale", async () => {
-		const signedIn = await confirmedAccount();
+		const signedIn = await passwordHeldBeforeTheSignIn();
 		await waitSeconds(2);
 		const changed = await mounted.handler(
 			postTo(
@@ -179,7 +212,7 @@ describe("a change that verified the current password restarts only the freshnes
 	}, 30_000);
 
 	it("still ends the replacing session at the absolute deadline counted from the sign-in", async () => {
-		const signedIn = await confirmedAccount();
+		const signedIn = await passwordHeldBeforeTheSignIn();
 		await waitSeconds(2);
 		const changed = await mounted.handler(
 			postTo(
@@ -192,5 +225,52 @@ describe("a change that verified the current password restarts only the freshnes
 		await waitSeconds(4.5);
 
 		expect(await isSignedIn(sessionOf(changed))).toBe(false);
+	}, 30_000);
+});
+
+describe("a credential the session wrote itself restarts no freshness window (E-3959)", () => {
+	it("keeps counting from the sign-in after removing a TOTP secret the session enrolled", async () => {
+		const signedIn = await confirmedAccount();
+		await waitSeconds(1.5);
+		const removed = await enrolAndRemoveItsOwnTotp(signedIn);
+		//over three seconds after the sign-in and two after the change
+		await waitSeconds(2);
+
+		const generated = await generateCodes(removed);
+
+		expect([generated.status, await errorCodeOf(generated)]).toStrictEqual([
+			403,
+			"freshness_required",
+		]);
+	}, 30_000);
+
+	it("keeps counting from the sign-in after changing a password the session set itself", async () => {
+		accounts += 1;
+		const email = `lifetime${accounts}@example.com`;
+		const signedUp = await mounted.handler(postTo("/sign-up/passwordless", { email }));
+		expect(signedUp.status, await signedUp.clone().text()).toBe(200);
+		await confirmAddressOf(mounted, email);
+		const set = await mounted.handler(
+			postTo("/password/set", { newPassword: PASSWORD }, withSession(sessionOf(signedUp))),
+		);
+		expect(set.status, await set.clone().text()).toBe(200);
+		await waitSeconds(1.5);
+		const changed = await mounted.handler(
+			postTo(
+				"/password/change",
+				{ currentPassword: PASSWORD, newPassword: "a second long password" },
+				withSession(sessionOf(set)),
+			),
+		);
+		expect(changed.status, await changed.clone().text()).toBe(200);
+		//over three seconds after the sign-in and two after the change
+		await waitSeconds(2);
+
+		const generated = await generateCodes(sessionOf(changed));
+
+		expect([generated.status, await errorCodeOf(generated)]).toStrictEqual([
+			403,
+			"freshness_required",
+		]);
 	}, 30_000);
 });
