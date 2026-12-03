@@ -140,16 +140,19 @@ async function recoveryCodeFor(account: Account): Promise<string> {
 	return codes[0] ?? "";
 }
 
-async function expectTheSessionPointsAroundTheOneSession(account: Account): Promise<void> {
+async function expectTheSessionPointsAroundTheOneSession(
+	account: Account,
+	factors: readonly string[] = ["password"],
+): Promise<void> {
 	const [sessionId] = await sessionIdsOf(account.userId);
 	expect(fired).toStrictEqual([
 		{
 			point: "beforeSessionCreate",
-			event: { userId: account.userId, factors: ["password"] },
+			event: { userId: account.userId, factors },
 		},
 		{
 			point: "afterSessionCreate",
-			event: { userId: account.userId, factors: ["password"], sessionId },
+			event: { userId: account.userId, factors, sessionId },
 		},
 	]);
 }
@@ -182,7 +185,8 @@ describe("every session a password operation issues runs the session points (3.1
 		);
 
 		expect(answer.status, await answer.clone().text()).toBe(200);
-		await expectTheSessionPointsAroundTheOneSession(account);
+		//the code counts as the second factor the new session proved (E-3960)
+		await expectTheSessionPointsAroundTheOneSession(account, ["password", "recovery"]);
 	});
 
 	it("runs beforeSessionCreate and afterSessionCreate on the re-issue of password.change", async () => {
