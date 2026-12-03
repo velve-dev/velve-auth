@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
@@ -274,19 +275,15 @@ describe("a session that proved no second factor changes nothing on an account t
 
 	it("refuses a session holding only the password with freshness_required", async () => {
 		const account = await confirmedAccount();
-		const generated = await mounted.handler(
-			postTo("/factor/recovery/generate", {}, withSession(account.session)),
+		//a passkey written beside the library, so the sign-up session proved nothing the account now has
+		await mounted.connection.query(
+			`INSERT INTO ${mounted.schema}.webauthn_credential
+			 (user_id, credential_id, public_key, backup_eligible, backup_state, user_verified_at_registration, label)
+			 VALUES ($1, $2, $3, false, false, true, 'a key')`,
+			[account.userId, randomBytes(32), randomBytes(32)],
 		);
-		const { codes } = (await generated.json()) as { codes: readonly string[] };
-		//a reset with a code on an account whose only second factor is its codes signs in with the password
-		const reset = await mounted.handler(
-			postTo("/password/redeem-reset-with-recovery-code", {
-				email: account.email,
-				recoveryCode: codes[0],
-				newPassword: "a new and long password",
-			}),
-		);
-		const passwordOnly = sessionOf(reset);
+		await mounted.reseal(account.userId);
+		const passwordOnly = account.session;
 
 		const regenerated = await mounted.handler(
 			postTo("/factor/recovery/generate", {}, withSession(passwordOnly)),
