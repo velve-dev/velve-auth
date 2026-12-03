@@ -273,7 +273,41 @@ describe("a session that proved no second factor changes nothing on an account t
 		expect(generated.status).toBe(401);
 	});
 
-	it("refuses a session holding only the password with freshness_required", async () => {
+	it("refuses the session of a recovery-code reset with freshness_required", async () => {
+		const account = await confirmedAccount();
+		const generated = await mounted.handler(
+			postTo("/factor/recovery/generate", {}, withSession(account.session)),
+		);
+		const { codes } = (await generated.json()) as { codes: readonly string[] };
+		//a reset with a code on an account whose only second factor is its codes signs in with the password
+		const reset = await mounted.handler(
+			postTo("/password/redeem-reset-with-recovery-code", {
+				email: account.email,
+				recoveryCode: codes[0],
+				newPassword: "a new and long password",
+			}),
+		);
+		const passwordOnly = sessionOf(reset);
+
+		const regenerated = await mounted.handler(
+			postTo("/factor/recovery/generate", {}, withSession(passwordOnly)),
+		);
+		const enrolment = await mounted.handler(
+			postTo("/factor/totp/enroll/start", {}, withSession(passwordOnly)),
+		);
+
+		expect([regenerated.status, await errorCodeOf(regenerated)]).toStrictEqual([
+			403,
+			"freshness_required",
+		]);
+		expect([enrolment.status, await errorCodeOf(enrolment)]).toStrictEqual([
+			403,
+			"freshness_required",
+		]);
+		expect(await isSignedIn(passwordOnly)).toBe(true);
+	});
+
+	it("refuses a password-only session on an account that gained a passkey with freshness_required", async () => {
 		const account = await confirmedAccount();
 		//a passkey written beside the library, so the sign-up session proved nothing the account now has
 		await mounted.connection.query(

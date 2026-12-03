@@ -13,7 +13,8 @@ import { createVirtualAuthenticator, type VirtualAuthenticator } from "./webauth
  * TOTP signs in with the password and one of TOTP or a recovery code, so a code alone must not
  * replace the password and sign in: the reset is held back for TOTP or a passkey, as the mailed
  * reset is. Where the codes are the account's only second factor the reset goes through at once,
- * and its session counts the code as the second factor it proved.
+ * and its session holds only the password: the code is all it checked, so whoever learned one code
+ * must not be able to replace the codes or add a factor and shut the owner out.
  */
 
 const PASSWORD = "the owner's long password";
@@ -134,6 +135,11 @@ function resetWith(email: string, recoveryCode: string | undefined): Promise<Res
 	);
 }
 
+async function errorCodeOf(answer: Response): Promise<string | undefined> {
+	const body = (await answer.clone().json()) as { error?: { code?: string } } | null;
+	return body?.error?.code;
+}
+
 async function signsInWith(email: string, password: string): Promise<boolean> {
 	const answer = await mounted.handler(postTo("/sign-in/password", { email, password }));
 	return answer.status === 200;
@@ -245,20 +251,40 @@ describe("the reset with a recovery code on an account whose only second factor 
 		expect(cookieIn(reset, DEFAULT_COOKIE_NAMES.session)).not.toBeNull();
 	});
 
-	it("counts the code as the second factor the new session proved, as the held back reset does (E-3960)", async () => {
+	it("gives a session that cannot replace the codes, so the owner's other codes still work (E-3960)", async () => {
 		const owner = await account(false);
 		const reset = await resetWith(owner.email, owner.codes[0]);
 		const { session } = (await reset.json()) as { session: { factors: string[] } };
 
-		const generated = await mounted.handler(
+		const regenerated = await mounted.handler(
 			postTo(
 				"/factor/recovery/generate",
 				{},
 				withSession(cookieIn(reset, DEFAULT_COOKIE_NAMES.session) ?? ""),
 			),
 		);
+		const takenBack = await resetWith(owner.email, owner.codes[1]);
 
-		expect([...session.factors].sort()).toStrictEqual(["password", "recovery"]);
-		expect(generated.status, await generated.clone().text()).toBe(200);
+		expect(session.factors).toStrictEqual(["password"]);
+		expect([regenerated.status, await errorCodeOf(regenerated)]).toStrictEqual([
+			403,
+			"freshness_required",
+		]);
+		expect(takenBack.status).toBe(200);
+	});
+
+	it("gives a session that cannot enrol TOTP on the account (E-3960)", async () => {
+		const owner = await account(false);
+		const reset = await resetWith(owner.email, owner.codes[0]);
+
+		const started = await mounted.handler(
+			postTo(
+				"/factor/totp/enroll/start",
+				{},
+				withSession(cookieIn(reset, DEFAULT_COOKIE_NAMES.session) ?? ""),
+			),
+		);
+
+		expect([started.status, await errorCodeOf(started)]).toStrictEqual([403, "freshness_required"]);
 	});
 });
