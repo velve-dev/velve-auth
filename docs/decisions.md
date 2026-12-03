@@ -879,7 +879,7 @@ that states the rule.
 - **E-3954** — The session that replaces the caller's after a change of its ways in holds the caller's factors and the factor the change proved.
 - **E-3955** — A removal that names no passkey or identity of the account answers `factor_not_enrolled` and ends no session.
 - **E-3956** — A pending row never offers a factor it already completed.
-- **E-3957** — A due passkey recovery is activated only after the assertion verified against the held passkey under the account lock.
+- **E-3957** — At a passkey sign-in, a due passkey recovery is activated only after the assertion verified against the held passkey under the account lock, while a cancel after the waiting period activates it without one as S-INTEG-12 decides.
 - **E-3958** — A sign-up deletes the session row the browser presented for a free and a taken address alike.
 - **E-3959** — The session that replaces the caller's after a change never outlives the caller's absolute deadline and keeps its sign-in time, unless the change checked a credential the account held before it.
 - **E-3960** — A reset with a recovery code that goes through at once issues a session holding the password and the code, as its held back completion does.
