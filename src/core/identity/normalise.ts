@@ -19,6 +19,9 @@ const MAXIMUM_EMAIL_BYTES = 254;
 
 const INVISIBLE_OR_SEPARATING = /[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}]/u;
 
+//a mailer reads these as the syntax of an address list, so one address never holds them (E-3961)
+const ADDRESS_LIST_SYNTAX = /[(),:;<>[\\\]"]/;
+
 function accept<Value>(value: Value): Normalisation<Value, never> {
 	return { accepted: true, value };
 }
@@ -33,7 +36,8 @@ function isStructurallyAnAddress(candidate: string): boolean {
 		separator > 0 &&
 		separator === candidate.lastIndexOf("@") &&
 		separator < candidate.length - 1 &&
-		!INVISIBLE_OR_SEPARATING.test(candidate)
+		!INVISIBLE_OR_SEPARATING.test(candidate) &&
+		!ADDRESS_LIST_SYNTAX.test(candidate)
 	);
 }
 

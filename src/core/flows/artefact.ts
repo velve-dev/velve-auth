@@ -1,7 +1,8 @@
 import type { EmailConfig, EmailMessage } from "../auth/config.js";
 import type { Driver } from "../db/driver.js";
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
-import { ConcealedError } from "../http/error-map.js";
+import { ConcealedError, VelveError } from "../http/error-map.js";
+import { normaliseEmail } from "../identity/normalise.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
 import type { KeyProvider } from "../keys/provider.js";
 import { FIRST_GENERATIONS } from "../security-state/encoding.js";
@@ -136,12 +137,30 @@ export interface ArtefactMailer extends ArtefactStore {
 	readonly email: EmailConfig;
 }
 
+/** the one address a mailed request names, normalised, or invalid_input for anything else */
+export function mailableAddressOf(text: string): string {
+	const normalised = normaliseEmail(text);
+	if (!normalised.accepted) {
+		throw new VelveError("invalid_input");
+	}
+	return normalised.value;
+}
+
+//a mailer reads a line break as a header and a comma as a recipient, so only one normalised address is handed over (E-3961)
+function refuseARecipientThatIsNotOneAddress(to: string): void {
+	const normalised = normaliseEmail(to);
+	if (!normalised.accepted || normalised.value !== to) {
+		throw new Error("A mail recipient must be one normalised address");
+	}
+}
+
 //a token whose message never arrived must be spent after the transaction has committed (E-630)
 export async function sendOrUndo(
 	mailer: ArtefactMailer,
 	minted: MintedArtefact | null,
 	message: EmailMessage,
 ): Promise<void> {
+	refuseARecipientThatIsNotOneAddress(message.to);
 	try {
 		await mailer.email.send(message);
 	} catch (failure) {

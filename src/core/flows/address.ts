@@ -3,12 +3,11 @@ import { refuseUnlessTheCallingSessionStandsUnderTheLock } from "../auth/routes.
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
-import { normaliseEmail } from "../identity/normalise.js";
 import { tellAfterSessionCreate } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
 import type { IssuedSession } from "../session/service.js";
 import { ONE_TIME_TOKEN_PURPOSES } from "../token/purpose.js";
-import { mintArtefact, redeemOrRefuse, sendOrUndo } from "./artefact.js";
+import { mailableAddressOf, mintArtefact, redeemOrRefuse, sendOrUndo } from "./artefact.js";
 import { confirmAddress } from "./confirmation.js";
 import {
 	accountOrDisabledOfRedemption,
@@ -142,11 +141,7 @@ export async function requestChange(
 	userId: string,
 	input: { readonly newEmail: string },
 ): Promise<void> {
-	const normalised = normaliseEmail(input.newEmail);
-	if (!normalised.accepted) {
-		throw new VelveError("invalid_input");
-	}
-	const address = normalised.value;
+	const address = mailableAddressOf(input.newEmail);
 	await context.enforceAccountRateLimit(address);
 
 	const user = await readAccountOfSession(environment, userId);

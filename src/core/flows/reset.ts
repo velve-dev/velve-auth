@@ -24,7 +24,6 @@ import type { AuthenticationFactor } from "../http/caller.js";
 import { ConcealedError, type ConcealedReason } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
 import { comparisonFormOf } from "../identity/fold.js";
-import { normaliseEmail } from "../identity/normalise.js";
 import { findUserByIdentifier } from "../identity/resolution.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
 import { decryptBound } from "../keys/envelope-binding.js";
@@ -51,6 +50,7 @@ import { sessionRowsOn } from "../session/rows.js";
 import type { SessionIssuePath } from "../session/service.js";
 import { randomUuid } from "../token/random.js";
 import {
+	mailableAddressOf,
 	mintArtefact,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
@@ -84,8 +84,7 @@ export async function requestReset(
 	context: RequestContext,
 	input: { readonly email: string },
 ): Promise<void> {
-	const normalised = normaliseEmail(input.email);
-	const address = normalised.accepted ? normalised.value : "";
+	const address = mailableAddressOf(input.email);
 	await context.enforceAccountRateLimit(address);
 
 	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
@@ -107,7 +106,7 @@ export async function requestReset(
 		mailerOf(environment, email),
 		minted,
 		owner === null
-			? { kind: "request_for_unknown_address", to: input.email, requested: "password_reset" }
+			? { kind: "request_for_unknown_address", to: address, requested: "password_reset" }
 			: {
 					kind: "password_reset",
 					to: address,

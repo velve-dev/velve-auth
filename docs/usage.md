@@ -177,6 +177,10 @@ The other redeem calls are `client.email.redeemVerification`,
 account ([security](security.md#unconfirmed-addresses)); redeemed in a session
 of that account, the two `email` calls answer with a fresh one.
 
+`to` is always one normalised address. A request that names text which does not
+normalise to one address, such as a list, a line break or one of
+`( ) < > [ ] : ; \ , "`, answers `invalid_input` and sends nothing.
+
 Each address takes a limited number of mails from one network (5, then one
 every 5 minutes, by default) and four times that from all networks together.
 A request over the limit sends nothing and answers as if it had. That includes
