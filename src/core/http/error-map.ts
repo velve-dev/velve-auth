@@ -462,10 +462,49 @@ export function asAFailedRecoveryStep(cause: unknown): unknown {
 		: cause;
 }
 
+/** what the log learns of an unhandled error: its class and its own code, never its message */
+interface UnhandledDiagnostic {
+	readonly errorClass: string;
+	readonly errorCode?: string;
+	/** the same for each error an AggregateError gathers */
+	readonly errors?: readonly UnhandledDiagnostic[];
+}
+
 interface VisibleFailure {
 	readonly error: VelveError;
 	readonly loggedReason: string;
-	readonly diagnostic?: string;
+	readonly diagnostic?: UnhandledDiagnostic;
+}
+
+//a message or a stack can quote the caller, so only a name that reads as a class or a code is logged (E-3966)
+const PLAIN_NAME = /^[A-Za-z0-9_.]{1,64}$/;
+
+function errorClassOf(cause: unknown): string {
+	if (typeof cause !== "object" || cause === null) {
+		return typeof cause;
+	}
+	const className: unknown = cause.constructor?.name;
+	return typeof className === "string" && PLAIN_NAME.test(className) ? className : "unnamed";
+}
+
+function errorCodeOf(cause: unknown): string | null {
+	if (typeof cause !== "object" || cause === null || !("code" in cause)) {
+		return null;
+	}
+	return typeof cause.code === "string" && PLAIN_NAME.test(cause.code) ? cause.code : null;
+}
+
+function namesOf(cause: unknown): UnhandledDiagnostic {
+	const errorClass = errorClassOf(cause);
+	const errorCode = errorCodeOf(cause);
+	return errorCode === null ? { errorClass } : { errorClass, errorCode };
+}
+
+function diagnosticOf(cause: unknown): UnhandledDiagnostic {
+	if (!(cause instanceof AggregateError)) {
+		return namesOf(cause);
+	}
+	return { ...namesOf(cause), errors: cause.errors.map(namesOf) };
 }
 
 export function toVisibleFailure(cause: unknown): VisibleFailure {
@@ -481,7 +520,7 @@ export function toVisibleFailure(cause: unknown): VisibleFailure {
 	return {
 		error: new VelveError("internal_error"),
 		loggedReason: "unhandled_exception",
-		diagnostic: cause instanceof Error ? cause.message : String(cause),
+		diagnostic: diagnosticOf(cause),
 	};
 }
 

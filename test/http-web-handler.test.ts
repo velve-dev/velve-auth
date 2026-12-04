@@ -678,7 +678,7 @@ describe("web handler", () => {
 		expect(response.headers.get("Cache-Control")).toBe("no-store");
 	});
 
-	it("says nothing about an unexpected failure", async () => {
+	it("says nothing about an unexpected failure, and logs only its class", async () => {
 		const { environment, logs } = createHarness({ routes: [failingRoute] });
 		const response = await toWebHandler(
 			{ http: environment },
@@ -691,7 +691,7 @@ describe("web handler", () => {
 		expect(logs[0]?.fields).toEqual({
 			route: "test.broken",
 			reason: "unhandled_exception",
-			cause: "the connection to 10.0.0.4 was refused",
+			errorClass: "Error",
 		});
 	});
 });

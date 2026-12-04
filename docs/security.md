@@ -107,7 +107,9 @@ request body.
 - Sign-up with a taken address answers like a new sign-up and emails the owner
   a sign-in link instead. Reset and change requests answer the same for unknown
   addresses.
-- The real reason of a refusal goes only to your `log`.
+- The real reason of a refusal goes only to your `log`. An unexpected error is
+  logged by its class and its own code, never by its message or stack, which
+  can quote what the caller sent.
 
 ## Unconfirmed addresses
 

@@ -255,7 +255,7 @@ async function tellOfTheCommittedChange(
 		await environment.services.pluginRuntime.hooks.afterEmailChange({ userId: change.userId });
 	} catch (refusal) {
 		//a refusing hook must not hide that the notice was not sent (E-3717)
-		throw unsent === null ? refusal : bothFailures(unsent.failure, refusal);
+		throw unsent === null ? refusal : new UnsentNoticeAndFailedHook(unsent.failure, refusal);
 	}
 	//a notice that could not be sent fails the answer and leaves the committed change standing (E-3713)
 	if (unsent !== null) {
@@ -263,19 +263,12 @@ async function tellOfTheCommittedChange(
 	}
 }
 
-//a refusal with a code is logged by its code as its message is the generic one the caller sees (E-3718)
-function messageOf(failure: unknown): string {
-	if (failure instanceof VelveError) {
-		return failure.code;
+/** the address-change notice was not sent and afterEmailChange failed too, logged by the class and code of each (E-3718) */
+class UnsentNoticeAndFailedHook extends AggregateError {
+	constructor(unsent: unknown, refusal: unknown) {
+		super([unsent, refusal], "the address change notice was not sent and afterEmailChange failed");
+		this.name = "UnsentNoticeAndFailedHook";
 	}
-	return failure instanceof Error ? failure.message : String(failure);
-}
-
-function bothFailures(unsent: unknown, refusal: unknown): AggregateError {
-	return new AggregateError(
-		[unsent, refusal],
-		`the address change notice was not sent: ${messageOf(unsent)}; afterEmailChange failed: ${messageOf(refusal)}`,
-	);
 }
 
 //whoever holds the old mailbox learns neither the new address nor a link (E-3711)
