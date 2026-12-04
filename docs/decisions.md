@@ -889,4 +889,4 @@ that states the rule.
 - **E-3964** — Every string a route reads is refused with `invalid_input` when it holds a NUL byte or a lone surrogate, and a passkey label holds one to 64 characters, none of them a control character.
 - **E-3965** — A JSON body that names one field twice in the same object, at any depth and however escaped, is refused with `invalid_input`.
 - **E-3966** — An unhandled error is logged as `unhandled_exception` with its `name` and its own `code`, each only when it reads as a plain name, and never with its message or stack.
-- **E-3967** — Every route that finishes a WebAuthn ceremony reads its `response` with the registration or authentication validator, so a malformed one answers `invalid_input` before the challenge is spent.
+- **E-3967** — Every route that finishes a WebAuthn ceremony reads its `response` with the registration or authentication validator, so a malformed one answers `invalid_input` before the challenge is spent; `clientExtensionResults` passes through as sent, since only `credProps` is read and it is judged where it is read.

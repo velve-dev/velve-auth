@@ -1,4 +1,5 @@
 import type {
+	AuthenticationExtensionsClientOutputs,
 	AuthenticationResponseJSON,
 	AuthenticatorAssertionResponseJSON,
 	AuthenticatorAttestationResponseJSON,
@@ -14,7 +15,6 @@ import {
 	oneOf,
 	optional,
 	string,
-	unknownRecord,
 } from "../../http/validators.js";
 import { codePointCount } from "../../identity/fold.js";
 
@@ -85,12 +85,19 @@ const assertionResponseShape = {
 	userHandle: optional(string()),
 } satisfies DeclaresEveryFieldOf<AuthenticatorAssertionResponseJSON>;
 
+//extension output is unsigned and passes through as sent, since credProps is judged where it is read (E-3812)
+const reportedAsSent: Validator<unknown> = { parse: (raw) => raw };
+
+function extensionResultsAsSent(results: unknown): AuthenticationExtensionsClientOutputs {
+	return results as AuthenticationExtensionsClientOutputs;
+}
+
 const registrationShape = {
 	id: string(),
 	rawId: string(),
 	response: openObject(attestationResponseShape),
 	authenticatorAttachment: optional(string()),
-	clientExtensionResults: unknownRecord(),
+	clientExtensionResults: reportedAsSent,
 	type: oneOf("public-key"),
 } satisfies DeclaresEveryFieldOf<RegistrationResponseJSON>;
 
@@ -99,7 +106,7 @@ const authenticationShape = {
 	rawId: string(),
 	response: openObject(assertionResponseShape),
 	authenticatorAttachment: optional(string()),
-	clientExtensionResults: unknownRecord(),
+	clientExtensionResults: reportedAsSent,
 	type: oneOf("public-key"),
 } satisfies DeclaresEveryFieldOf<AuthenticationResponseJSON>;
 
@@ -116,7 +123,7 @@ export function registrationResponse(): Validator<RegistrationResponseJSON> {
 			return withoutInheritance({
 				id: parsed.id,
 				rawId: parsed.rawId,
-				clientExtensionResults: parsed.clientExtensionResults,
+				clientExtensionResults: extensionResultsAsSent(parsed.clientExtensionResults),
 				type: parsed.type,
 				response: withoutInheritance(known === undefined ? rest : { ...rest, transports: known }),
 			});
@@ -131,7 +138,7 @@ export function authenticationResponse(): Validator<AuthenticationResponseJSON> 
 			return withoutInheritance({
 				id: parsed.id,
 				rawId: parsed.rawId,
-				clientExtensionResults: parsed.clientExtensionResults,
+				clientExtensionResults: extensionResultsAsSent(parsed.clientExtensionResults),
 				type: parsed.type,
 				response: withoutInheritance(parsed.response),
 			});

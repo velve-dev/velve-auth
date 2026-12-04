@@ -139,6 +139,15 @@ async function codeOf(answer: Response): Promise<string | undefined> {
 	return body.error?.code;
 }
 
+//a malformed response is refused as invalid_input before the challenge is read
+const A_WELL_FORMED_REGISTRATION = {
+	id: "AAAA",
+	rawId: "AAAA",
+	type: "public-key",
+	clientExtensionResults: {},
+	response: { clientDataJSON: "AAAA", attestationObject: "AAAA" },
+};
+
 async function everyAdditionAnswers(mount: MountedAuth, cookie: string): Promise<unknown[]> {
 	const additions = [
 		await post(mount, "/factor/totp/enroll/start", {}, cookie),
@@ -148,7 +157,7 @@ async function everyAdditionAnswers(mount: MountedAuth, cookie: string): Promise
 		await post(
 			mount,
 			"/factor/webauthn/register/finish",
-			{ challengeToken: "none", response: {}, label: "a key" },
+			{ challengeToken: "none", response: A_WELL_FORMED_REGISTRATION, label: "a key" },
 			cookie,
 		),
 		await post(mount, "/identity/link/start", { provider: "stubby" }, cookie),
