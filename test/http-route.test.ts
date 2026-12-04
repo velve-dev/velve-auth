@@ -40,7 +40,7 @@ describe("defineRoute", () => {
 		expect(route.name).toBe("test.declared");
 		expect(route.method).toBe("POST");
 		expect(route.path).toBe("/test/declared");
-		expect(route.errors).toEqual(["invalid_input"]);
+		expect(route.errors).toEqual(["invalid_input", "request_too_large", "internal_error"]);
 		expectTypeOf(route).toExtend<
 			Route<
 				"test.declared",

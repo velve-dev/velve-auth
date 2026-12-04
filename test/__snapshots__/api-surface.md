@@ -155,7 +155,7 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
   email: string;
 } & {}, void, "invalid_input" | "origin_not_allowed" | "proof_of_work_required" | "rate_limited">, Route<"signIn.magicLink.redeem", "/sign-in/magic-link/redeem", {
   token: string;
-} & {}, SignInResult, "invalid_input" | "invalid_token" | "origin_not_allowed" | "rate_limited">, Route<"email.requestVerification", "/email/request-verification", {} & {}, void, "account_disabled" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"email.redeemVerification", "/email/redeem-verification", {
+} & {}, SignInResult, "invalid_input" | "invalid_token" | "origin_not_allowed" | "rate_limited">, Route<"email.requestVerification", "/email/request-verification", {} & {}, void, "account_disabled" | "address_not_mailable" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"email.redeemVerification", "/email/redeem-verification", {
   token: string;
 } & {}, ChangedUser, "invalid_input" | "invalid_token" | "origin_not_allowed" | "rate_limited">, Route<"email.requestChange", "/email/request-change", {
   newEmail: string;
@@ -449,12 +449,12 @@ export {
 ## client/surface.d.mts
 
 import { VelveErrorCode } from "../core/http/error-map.mjs";
-import { AnyRoute, Nest, Route, UnionToIntersection } from "../core/http/route.mjs";
+import { AnyRoute, HandlerErrorCode, Nest, Route, UnionToIntersection } from "../core/http/route.mjs";
 import { VelveResult } from "./result.mjs";
 
 //#region src/client/surface.d.ts
 /** a server method as the browser calls it, with no envelope and a result instead of a throw */
-type ClientMethodOf<Declared> = Declared extends Route<string, string, infer Input, infer Output, infer Code> ? [Code] extends [VelveErrorCode] ? (input: Input) => Promise<VelveResult<Output, Code>> : never : never;
+type ClientMethodOf<Declared> = Declared extends Route<string, string, infer Input, infer Output, infer Code> ? [Code] extends [VelveErrorCode] ? (input: Input) => Promise<VelveResult<Output, Code | HandlerErrorCode>> : never : never;
 type ClientSurface<Routes extends readonly AnyRoute[]> = UnionToIntersection<{ [Index in keyof Routes]: Nest<Routes[Index]["name"], ClientMethodOf<Routes[Index]>> }[number]>;
 //#endregion
 export {
@@ -1815,7 +1815,7 @@ export {
 ## core/http/error-map.d.mts
 
 //#region src/core/http/error-map.d.ts
-type VelveErrorCode = "account_disabled" | "address_not_confirmed" | "authenticator_not_allowed" | "factor_already_enrolled" | "factor_not_enrolled" | "freshness_required" | "identity_already_linked" | "identity_limit_reached" | "identity_link_required" | "internal_error" | "invalid_credentials" | "invalid_factor_code" | "invalid_input" | "invalid_pending_authentication" | "invalid_recovery_code" | "invalid_token" | "ip_address_required" | "last_sign_in_method" | "oauth_flow_invalid" | "oauth_provider_error" | "origin_not_allowed" | "passkey_limit_reached" | "passkey_recovery_failed" | "password_unacceptable" | "proof_of_work_required" | "provider_not_configured" | "rate_limited" | "recovery_disabled" | "request_too_large" | "session_required" | "too_many_factor_attempts" | "username_invalid" | "username_taken" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected";
+type VelveErrorCode = "account_disabled" | "address_not_confirmed" | "address_not_mailable" | "authenticator_not_allowed" | "factor_already_enrolled" | "factor_not_enrolled" | "freshness_required" | "identity_already_linked" | "identity_limit_reached" | "identity_link_required" | "internal_error" | "invalid_credentials" | "invalid_factor_code" | "invalid_input" | "invalid_pending_authentication" | "invalid_recovery_code" | "invalid_token" | "ip_address_required" | "last_sign_in_method" | "oauth_flow_invalid" | "oauth_provider_error" | "origin_not_allowed" | "passkey_limit_reached" | "passkey_recovery_failed" | "password_unacceptable" | "proof_of_work_required" | "provider_not_configured" | "rate_limited" | "recovery_disabled" | "request_too_large" | "session_required" | "too_many_factor_attempts" | "username_invalid" | "username_taken" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected";
 /** an error code a plugin contributes, which begins with that plugin's id */
 type PluginErrorCode = `${string}.${string}`;
 type AnyErrorCode = VelveErrorCode | PluginErrorCode;
@@ -2004,9 +2004,11 @@ interface RunnableRoute<Output$1> extends RouteMetadata {
   readonly [routeOutput]?: Output$1;
 }
 type AnyRoute = RunnableRoute<unknown>;
+/** the codes the handler answers on any route whatever its own logic, which every route declares */
+type HandlerErrorCode = "internal_error" | "invalid_input" | "request_too_large";
 /** a built route, which carries no handler, so no caller holding it can reach past the checks */
 interface Route<Name extends string, Path extends string, Input$1, Output$1, Code extends AnyErrorCode> extends RouteMetadata, RunnableRoute<Output$1> {
-  readonly errors: readonly Code[];
+  readonly errors: readonly (Code | HandlerErrorCode)[];
   readonly input: ObjectValidator<Input$1>;
   readonly name: Name;
   readonly path: Path;
@@ -2029,6 +2031,7 @@ type ServerSurface<Routes extends readonly AnyRoute[]> = UnionToIntersection<{ [
 export {
 	AnyRoute,
 	CallerRequirement,
+	HandlerErrorCode,
 	HttpMethod,
 	Nest,
 	OriginRequirement,
