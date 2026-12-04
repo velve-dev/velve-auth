@@ -36,12 +36,12 @@ function isStructurallyAnAddress(candidate: string): boolean {
 		separator > 0 &&
 		separator === candidate.lastIndexOf("@") &&
 		separator < candidate.length - 1 &&
-		!INVISIBLE_OR_SEPARATING.test(candidate) &&
-		!ADDRESS_LIST_SYNTAX.test(candidate)
+		!INVISIBLE_OR_SEPARATING.test(candidate)
 	);
 }
 
-export function normaliseEmail(candidate: string): Normalisation<string, EmailRejection> {
+//2.x stored addresses holding list syntax, so a lookup still finds them by the 2.x rules (E-3961)
+export function normaliseEmailForLookup(candidate: string): Normalisation<string, EmailRejection> {
 	const normalised = caseFolded(candidate.trim().normalize("NFKC"));
 	if (!isStructurallyAnAddress(normalised)) {
 		return reject("malformed");
@@ -50,6 +50,14 @@ export function normaliseEmail(candidate: string): Normalisation<string, EmailRe
 		return reject("too_long");
 	}
 	return accept(normalised);
+}
+
+export function normaliseEmail(candidate: string): Normalisation<string, EmailRejection> {
+	const normalised = normaliseEmailForLookup(candidate);
+	if (normalised.accepted && ADDRESS_LIST_SYNTAX.test(normalised.value)) {
+		return reject("malformed");
+	}
+	return normalised;
 }
 
 export function normaliseUsername(
