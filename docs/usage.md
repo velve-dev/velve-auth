@@ -226,7 +226,9 @@ await client.factor.webauthn.register.finish({
 });
 ```
 
-A passkey label holds one to 64 characters and no control character. Any
+A `response` that is not the shape `toJSON()` gives answers `invalid_input`,
+and its challenge stays usable. A passkey label holds one to 64 characters and
+no control character. Any
 string a route reads answers `invalid_input` if it holds a NUL byte or a lone
 surrogate.
 

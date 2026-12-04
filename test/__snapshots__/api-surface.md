@@ -122,6 +122,7 @@ import { ChangedUser, RedeemResetResult, SetPasswordResult } from "../core/flows
 import { OAuthRouteTable } from "../core/oauth/routes.mjs";
 import { ProofOfWorkChallenge } from "../core/pow/challenge.mjs";
 import { FinishPasskeyRecoveryResult, PendingPasskeyRecovery } from "../core/recovery/flow.mjs";
+import { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 
 //#region src/client/routes.d.ts
 /** every route the library declares, whatever one instance's mode or configuration serves */
@@ -190,12 +191,12 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
 }, "account_disabled" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.register.start", "/factor/webauthn/register/start", {} & {}, WebAuthnRegistrationChallenge, "account_disabled" | "address_not_confirmed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.register.finish", "/factor/webauthn/register/finish", {
   challengeToken: string;
   label: string;
-  response: Record<string, unknown>;
+  response: RegistrationResponseJSON;
 } & {}, {
   credential: WebAuthnCredential;
 } & ReplacedSession, "account_disabled" | "address_not_confirmed" | "authenticator_not_allowed" | "freshness_required" | "invalid_input" | "origin_not_allowed" | "rate_limited" | "session_required" | "webauthn_challenge_invalid" | "webauthn_credential_not_discoverable" | "webauthn_credential_rejected">, Route<"factor.webauthn.authenticate.start", "/factor/webauthn/authenticate/start", {} & {}, WebAuthnAuthenticationChallenge, "factor_not_enrolled" | "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited">, Route<"factor.webauthn.authenticate.finish", "/factor/webauthn/authenticate/finish", {
   challengeToken: string;
-  response: Record<string, unknown>;
+  response: AuthenticationResponseJSON;
 } & {}, SignInResult, "invalid_input" | "invalid_pending_authentication" | "origin_not_allowed" | "rate_limited" | "too_many_factor_attempts" | "webauthn_challenge_invalid" | "webauthn_credential_rejected">, Route<"factor.webauthn.list", "/factor/webauthn/list", {} & {}, WebAuthnCredential[], "account_disabled" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"factor.webauthn.rename", "/factor/webauthn/rename", {
   credentialId: string;
   label: string;
@@ -205,7 +206,7 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
   credentialId: string;
 } & {}, ReplacedSession, "account_disabled" | "factor_not_enrolled" | "freshness_required" | "invalid_input" | "last_sign_in_method" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"signIn.passkey.start", "/sign-in/passkey/start", {} & {}, WebAuthnAuthenticationChallenge, "invalid_input" | "origin_not_allowed" | "rate_limited">, Route<"signIn.passkey.finish", "/sign-in/passkey/finish", {
   challengeToken: string;
-  response: Record<string, unknown>;
+  response: AuthenticationResponseJSON;
 } & {}, SignInResult, "invalid_input" | "origin_not_allowed" | "proof_of_work_required" | "rate_limited" | "webauthn_challenge_invalid" | "webauthn_credential_rejected">, Route<"passkeyRecovery.request", "/passkey-recovery/request", {
   email: string;
 } & {}, void, "invalid_input" | "origin_not_allowed" | "proof_of_work_required" | "rate_limited">, Route<"passkeyRecovery.start", "/passkey-recovery/start", {
@@ -214,7 +215,7 @@ type VelveRouteTable = readonly [Route<"signOut", "/sign-out", {} & {}, void, "i
 } & {}, WebAuthnRegistrationChallenge, "invalid_input" | "origin_not_allowed" | "passkey_recovery_failed" | "rate_limited">, Route<"passkeyRecovery.finish", "/passkey-recovery/finish", {
   challengeToken: string;
   label: string;
-  response: Record<string, unknown>;
+  response: RegistrationResponseJSON;
 } & {}, FinishPasskeyRecoveryResult, "invalid_input" | "origin_not_allowed" | "passkey_recovery_failed" | "rate_limited">, Route<"passkeyRecovery.pending", "/passkey-recovery", {} & {}, PendingPasskeyRecovery | null, "account_disabled" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"passkeyRecovery.cancel", "/passkey-recovery/cancel", {} & {}, void, "account_disabled" | "origin_not_allowed" | "rate_limited" | "session_required">, Route<"proofOfWork.challenge", "/proof-of-work/challenge", {
   route: ProofOfWorkRoute;
 } & {}, ProofOfWorkChallenge, "invalid_input" | "origin_not_allowed" | "rate_limited">];
@@ -1417,6 +1418,7 @@ import { TotpEnrollment } from "./totp/secret.mjs";
 import { WebAuthnCredential } from "./webauthn/credential-repository.mjs";
 import { WebAuthnAuthenticationChallenge, WebAuthnRegistrationChallenge } from "./webauthn/service.mjs";
 import "../recovery/routes.mjs";
+import "@simplewebauthn/server";
 
 //#region src/core/factor/routes.d.ts
 /** what the authenticator hands back, checked for shape and judged by the verifier */
@@ -1557,7 +1559,7 @@ export {
 
 ## core/factor/webauthn/service.d.mts
 
-import { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
+import { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 
 //#region src/core/factor/webauthn/service.d.ts
 
@@ -2630,7 +2632,7 @@ export {
 
 import "../factor/webauthn/service.mjs";
 import "./activation.mjs";
-import "@simplewebauthn/server";
+import { RegistrationResponseJSON } from "@simplewebauthn/server";
 
 //#region src/core/recovery/flow.d.ts
 
@@ -2662,6 +2664,7 @@ import { ServerCallFields } from "../http/route.mjs";
 import { WebAuthnRegistrationChallenge } from "../factor/webauthn/service.mjs";
 import "./activation.mjs";
 import { FinishPasskeyRecoveryResult, PendingPasskeyRecovery } from "./flow.mjs";
+import "@simplewebauthn/server";
 
 //#region src/core/recovery/routes.d.ts
 /** the recovery to a new passkey: the address, the mailed link with one recovery code, the new passkey, and the notice */
