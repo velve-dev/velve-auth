@@ -43,7 +43,8 @@ up outside the database and keep every version stored rows still use.
   of them. A session that holds only the password answers
   `freshness_required`.
 - A sign-up deletes the session row the browser presented, whoever owns it.
-- Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
+- Every response carries `Cache-Control: no-store`, `Vary: Cookie` and
+  `X-Content-Type-Options: nosniff`.
 
 ## Request input
 

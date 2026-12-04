@@ -108,6 +108,7 @@ describe("origin check — S-CSRF-2, S-CSRF-3, S-REDIR-5", () => {
 				"cache-control: no-store",
 				"content-type: application/json",
 				"vary: Cookie",
+				"x-content-type-options: nosniff",
 				'{"error":{"code":"origin_not_allowed","message":"The request origin is not allowed."}}',
 			].join("\n"),
 		]);
