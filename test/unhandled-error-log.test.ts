@@ -51,6 +51,7 @@ describe("the log line of an unhandled error", () => {
 			route: "test.throwing",
 			reason: "unhandled_exception",
 			errorClass: "TypeError",
+			stackFrames: expect.any(Array),
 		});
 		expect(JSON.stringify(logs)).not.toContain("caller-chosen");
 	});
@@ -62,6 +63,7 @@ describe("the log line of an unhandled error", () => {
 			reason: "unhandled_exception",
 			errorClass: "DriverError",
 			errorCode: "22P05",
+			stackFrames: expect.any(Array),
 		});
 		expect(JSON.stringify(logs)).not.toContain("caller-chosen");
 	});
@@ -77,6 +79,21 @@ describe("the log line of an unhandled error", () => {
 			route: "test.throwing",
 			reason: "unhandled_exception",
 			errorClass: "unnamed",
+			stackFrames: expect.any(Array),
 		});
+	});
+
+	it("keeps the stack's frames and none of the message's lines, even ones dressed as frames", async () => {
+		const logs = await logAfterThrowing(
+			(value) => new Error(`refused ${value}\n    at forged (caller-chosen.js:1:1)`),
+		);
+		const frames = logs[0]?.fields?.stackFrames as readonly string[];
+		expect(frames.length).toBeGreaterThan(0);
+		for (const frame of frames) {
+			expect(frame).toMatch(/^at /);
+		}
+		expect(frames.join("\n")).toContain("unhandled-error-log.test.ts");
+		expect(JSON.stringify(logs)).not.toContain("caller-chosen");
+		expect(JSON.stringify(logs)).not.toContain("forged");
 	});
 });
