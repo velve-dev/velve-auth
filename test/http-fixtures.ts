@@ -1,11 +1,23 @@
 import type { HttpEnvironment, LogLevel } from "../src/core/http/environment.js";
-import type { ConcealedError } from "../src/core/http/error-map.js";
+import { type ConcealedError, VelveError } from "../src/core/http/error-map.js";
 import type { RateLimitRequest } from "../src/core/http/rate-limit.js";
 import { type AnyRoute, defineRoute } from "../src/core/http/route.js";
-import { object, optional, string } from "../src/core/http/validators.js";
+import { isRecord, object, optional, string } from "../src/core/http/validators.js";
 import type { FrozenContext } from "../src/core/plugin/config.js";
 
 export const ALLOWED_ORIGIN = "https://app.example.com";
+
+/** a test field that takes any JSON object unread and refuses everything else */
+export function anyObject(): { parse(raw: unknown): Record<string, unknown> } {
+	return {
+		parse: (raw) => {
+			if (!isRecord(raw)) {
+				throw new VelveError("invalid_input");
+			}
+			return raw;
+		},
+	};
+}
 
 const NOW = new Date("2026-01-01T12:00:00.000Z");
 

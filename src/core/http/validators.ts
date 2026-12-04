@@ -87,18 +87,6 @@ export function arrayOf<T>(inner: Validator<T>): Validator<T[]> {
 	};
 }
 
-//the library reads no WebAuthn extension output, so only the shape is checked
-export function unknownRecord(): Validator<Record<string, unknown>> {
-	return {
-		parse: (raw) => {
-			if (!isRecord(raw)) {
-				throw new VelveError("invalid_input");
-			}
-			return raw;
-		},
-	};
-}
-
 export function optional<T>(inner: Validator<T>): Validator<T | undefined> {
 	return {
 		parse: (raw) => (raw === undefined ? undefined : inner.parse(raw)),

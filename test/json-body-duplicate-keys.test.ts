@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { defineRoute } from "../src/core/http/route.js";
-import { object, unknownRecord } from "../src/core/http/validators.js";
+import { object } from "../src/core/http/validators.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
-import { ALLOWED_ORIGIN, createHarness } from "./http-fixtures.js";
+import { ALLOWED_ORIGIN, anyObject, createHarness } from "./http-fixtures.js";
 
 /**
  * The handler refuses a query or form name that arrives twice rather than choosing one of its
@@ -19,7 +19,7 @@ const twoRecordsRoute = defineRoute({
 	name: "test.records",
 	method: "POST",
 	path: "/test/records",
-	input: object({ outer: unknownRecord(), inner: unknownRecord() }),
+	input: object({ outer: anyObject(), inner: anyObject() }),
 	errors: ["invalid_input"] as const,
 	caller: "anonymous",
 	freshness: "not_required",
