@@ -148,14 +148,21 @@ export function authenticationResponse(): Validator<AuthenticationResponseJSON> 
 
 //authenticators keep at least 64 characters of a name, and a label is stored and listed back (E-3964)
 const MAXIMUM_LABEL_CHARACTERS = 64;
-const CONTROL_CHARACTER = /\p{Cc}/u;
+//a label is shown in a list, so nothing in it reorders, hides or breaks the text around it (E-3964)
+const INVISIBLE_OR_BREAKING = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 
 function isAcceptableLabel(label: string): boolean {
 	const characters = codePointCount(label);
-	return characters > 0 && characters <= MAXIMUM_LABEL_CHARACTERS && !CONTROL_CHARACTER.test(label);
+	return (
+		characters <= MAXIMUM_LABEL_CHARACTERS &&
+		!INVISIBLE_OR_BREAKING.test(label) &&
+		VISIBLE.test(label)
+	);
 }
 
-/** a passkey's name: one to 64 characters, none of them a control character */
+/** a passkey's name: one to 64 characters, at least one of them visible and none a control, format or line-breaking one */
 export function passkeyLabel(): Validator<string> {
 	const text = string();
 	return {

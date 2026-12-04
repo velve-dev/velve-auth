@@ -239,10 +239,10 @@ await client.factor.webauthn.register.finish({
 ```
 
 A `response` that is not the shape `toJSON()` gives answers `invalid_input`,
-and its challenge stays usable. A passkey label holds one to 64 characters and
-no control character. Any
-string a route reads answers `invalid_input` if it holds a NUL byte or a lone
-surrogate.
+and its challenge stays usable. A passkey label holds one to 64 characters, at
+least one of them visible, and no control, format (such as a right-to-left
+override or a zero-width joiner) or line-breaking character. Any string a route
+reads answers `invalid_input` if it holds a NUL byte or a lone surrogate.
 
 A passkey sign-in uses `client.signIn.passkey.start({})` and `finish`. During a
 pending sign-in, `client.factor.recovery.verify({ code })` replaces the TOTP
