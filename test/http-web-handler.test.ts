@@ -692,6 +692,8 @@ describe("web handler", () => {
 			route: "test.broken",
 			reason: "unhandled_exception",
 			errorClass: "Error",
+			stackFrames: expect.any(Array),
 		});
+		expect(JSON.stringify(logs)).not.toContain("10.0.0.4");
 	});
 });

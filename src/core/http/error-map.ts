@@ -469,6 +469,8 @@ export function asAFailedRecoveryStep(cause: unknown): unknown {
 interface UnhandledDiagnostic {
 	readonly errorClass: string;
 	readonly errorCode?: string;
+	/** the `at` lines of the stack, without the header that holds the message */
+	readonly stackFrames?: readonly string[];
 	/** the same for each error an AggregateError gathers */
 	readonly errors?: readonly UnhandledDiagnostic[];
 }
@@ -481,6 +483,8 @@ interface VisibleFailure {
 
 //a message or a stack can quote the caller, so only a name that reads as a class or a code is logged (E-3966)
 const PLAIN_NAME = /^[A-Za-z0-9_.]{1,64}$/;
+
+const FRAME = /^\s+at \S/;
 
 function errorClassOf(cause: unknown): string {
 	if (!(cause instanceof Error)) {
@@ -502,11 +506,29 @@ function namesOf(cause: unknown): UnhandledDiagnostic {
 	return errorCode === null ? { errorClass } : { errorClass, errorCode };
 }
 
-function diagnosticOf(cause: unknown): UnhandledDiagnostic {
-	if (!(cause instanceof AggregateError)) {
-		return namesOf(cause);
+//the frames are kept only past a header that is the name and the message itself, so no line of the message is read as a frame (E-3966)
+function stackFramesOf(cause: Error): readonly string[] | null {
+	const stack = typeof cause.stack === "string" ? cause.stack : "";
+	const message = String(cause.message);
+	const header = message === "" ? String(cause.name) : `${String(cause.name)}: ${message}`;
+	if (!stack.startsWith(`${header}\n`)) {
+		return null;
 	}
-	return { ...namesOf(cause), errors: cause.errors.map(namesOf) };
+	const frames = stack
+		.slice(header.length)
+		.split("\n")
+		.filter((line) => FRAME.test(line))
+		.map((line) => line.trim());
+	return frames.length === 0 ? null : frames;
+}
+
+function diagnosticOf(cause: unknown): UnhandledDiagnostic {
+	const names =
+		cause instanceof AggregateError
+			? { ...namesOf(cause), errors: cause.errors.map(namesOf) }
+			: namesOf(cause);
+	const stackFrames = cause instanceof Error ? stackFramesOf(cause) : null;
+	return stackFrames === null ? names : { ...names, stackFrames };
 }
 
 export function toVisibleFailure(cause: unknown): VisibleFailure {

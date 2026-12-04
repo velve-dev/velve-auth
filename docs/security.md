@@ -114,8 +114,8 @@ request body.
   a sign-in link instead. Reset and change requests answer the same for unknown
   addresses.
 - The real reason of a refusal goes only to your `log`. An unexpected error is
-  logged by its class and its own code, never by its message or stack, which
-  can quote what the caller sent.
+  logged by its class, its own code and the `at` lines of its stack, never by
+  its message, which can quote what the caller sent.
 
 ## Unconfirmed addresses
 

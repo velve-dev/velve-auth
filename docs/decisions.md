@@ -888,7 +888,7 @@ that states the rule.
 - **E-3963** — An OAuth `redirectPath` longer than 2048 characters is refused with `invalid_input` before the flow row is written.
 - **E-3964** — Every string a route reads is refused with `invalid_input` when it holds a NUL byte or a lone surrogate, and a passkey label holds one to 64 characters, none of them a control character.
 - **E-3965** — A JSON body that names one field twice in the same object, at any depth and however escaped, is refused with `invalid_input`.
-- **E-3966** — An unhandled error is logged as `unhandled_exception` with its `name` and its own `code`, each only when it reads as a plain name, and never with its message or stack.
+- **E-3966** — An unhandled error is logged as `unhandled_exception` with its `name` and its own `code`, each only when it reads as a plain name, and with its stack's `at` frames only past a header that is exactly its name and message, never with the message itself.
 - **E-3967** — Every route that finishes a WebAuthn ceremony reads its `response` with the registration or authentication validator, so a malformed one answers `invalid_input` before the challenge is spent; `clientExtensionResults` passes through as sent, since only `credProps` is read and it is judged where it is read.
 - **E-3968** — A mail to a recipient that is not one normalised address is never sent and its minted link is spent; a confirmation resend answers `address_not_mailable` and a notice is skipped and logged as `notice_not_sent` with `UnmailableRecipient` and its code.
 - **E-3969** — Every route declares `invalid_input`, `request_too_large` and `internal_error`, which the route builder adds to its own codes, since the handler answers them on any route.
