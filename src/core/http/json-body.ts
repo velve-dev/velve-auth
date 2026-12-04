@@ -25,31 +25,41 @@ function isSecondUseOfAName(open: readonly OpenValue[], literal: string): boolea
 	return false;
 }
 
+interface Walk {
+	readonly open: OpenValue[];
+	nameExpected: boolean;
+}
+
+function stepOverStructure(walk: Walk, character: string): void {
+	if (character === "{") {
+		walk.open.push(new Set());
+		walk.nameExpected = true;
+	} else if (character === "[") {
+		walk.open.push("array");
+		walk.nameExpected = false;
+	} else if (character === "}" || character === "]") {
+		walk.open.pop();
+		walk.nameExpected = false;
+	} else if (character === ",") {
+		walk.nameExpected = walk.open.at(-1) instanceof Set;
+	}
+}
+
 //the text is valid json here, so a quote outside a string always opens one
 function namesAFieldTwice(text: string): boolean {
-	const open: OpenValue[] = [];
-	let nameExpected = false;
+	const walk: Walk = { open: [], nameExpected: false };
 	for (let index = 0; index < text.length; index += 1) {
-		const character = text[index];
-		if (character === '"') {
-			const end = endOfString(text, index);
-			if (nameExpected && isSecondUseOfAName(open, text.slice(index, end + 1))) {
-				return true;
-			}
-			nameExpected = false;
-			index = end;
-		} else if (character === "{") {
-			open.push(new Set());
-			nameExpected = true;
-		} else if (character === "[") {
-			open.push("array");
-			nameExpected = false;
-		} else if (character === "}" || character === "]") {
-			open.pop();
-			nameExpected = false;
-		} else if (character === ",") {
-			nameExpected = open.at(-1) instanceof Set;
+		const character = text[index] ?? "";
+		if (character !== '"') {
+			stepOverStructure(walk, character);
+			continue;
 		}
+		const end = endOfString(text, index);
+		if (walk.nameExpected && isSecondUseOfAName(walk.open, text.slice(index, end + 1))) {
+			return true;
+		}
+		walk.nameExpected = false;
+		index = end;
 	}
 	return false;
 }
