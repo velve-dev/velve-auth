@@ -77,6 +77,23 @@ describe("a request body", () => {
 		expect(body.delivered()).toBeLessThanOrEqual(2 * CHUNK_BYTES);
 	});
 
+	it("whose declared length passes the limit is cancelled rather than left open", async () => {
+		let cancelled = false;
+		const stream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				controller.enqueue(new Uint8Array(CHUNK_BYTES));
+			},
+			cancel() {
+				cancelled = true;
+			},
+		});
+		const answer = await mounted.handler(
+			passwordSignIn(stream, { "Content-Length": String(OFFERED_BYTES) }),
+		);
+		expect(answer.status).toBe(413);
+		expect(cancelled).toBe(true);
+	});
+
 	it("just under the limit is read and answered on its merits", async () => {
 		const body = countingBody(LIMIT_BYTES - 2 * CHUNK_BYTES);
 		const answer = await mounted.handler(passwordSignIn(body.stream));
