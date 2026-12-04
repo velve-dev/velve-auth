@@ -54,8 +54,8 @@ up outside the database and keep every version stored rows still use.
 - The only `GET` route that changes state is the OAuth callback
   `GET /sign-in/oauth/callback/:provider`. It consumes the flow and issues a
   session, and the one-time `state` protects it.
-- A redirect target is a path on your own site. A full URL, `//host` or a scheme
-  is refused.
+- A redirect target is a path on your own site of at most 2048 characters. A
+  full URL, `//host` or a scheme is refused.
 
 ## The actor principle
 

@@ -252,7 +252,7 @@ oauth: {
 `client.signIn.oauth.start({ provider: "google", redirectPath: "/home" })`
 returns `authorizationUrl`; send the browser there. The provider calls back to
 `callbackBaseUrl/google`, and the handler signs the user in and redirects to
-`redirectPath`, which must be a path on your site.
+`redirectPath`, which must be a path on your site of at most 2048 characters.
 
 A generic OIDC provider (one with a `jwksUri`) needs `issuer`, the value from its
 discovery document; without it the start fails with `oauth_provider_issuer_missing`.
