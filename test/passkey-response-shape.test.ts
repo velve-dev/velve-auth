@@ -92,3 +92,73 @@ describe("a malformed passkey response", () => {
 		});
 	}
 });
+
+const A_WELL_FORMED_ASSERTION = {
+	id: "AAAA",
+	rawId: "AAAA",
+	type: "public-key",
+	clientExtensionResults: {},
+	response: { clientDataJSON: "AAAA", authenticatorData: "AAAA", signature: "AAAA" },
+};
+
+const A_WELL_FORMED_REGISTRATION = {
+	id: "AAAA",
+	rawId: "AAAA",
+	type: "public-key",
+	clientExtensionResults: {},
+	response: { clientDataJSON: "AAAA", attestationObject: "AAAA" },
+};
+
+async function codeOf(answer: Response): Promise<string> {
+	return ((await answer.json()) as { error: { code: string } }).error.code;
+}
+
+describe("the finishing route of a passkey recovery", () => {
+	it("refuses a well-formed response for an invented challenge as a failed step", async () => {
+		const answer = await mount.handler(
+			jsonPost("/passkey-recovery/finish", {
+				challengeToken: "an-invented-challenge",
+				response: A_WELL_FORMED_REGISTRATION,
+				label: "Laptop",
+			}),
+		);
+		expect([answer.status, await codeOf(answer)]).toEqual([400, "passkey_recovery_failed"]);
+	});
+
+	for (const [name, response] of MALFORMED) {
+		it(`refuses a response with ${name} as invalid_input before any step`, async () => {
+			const answer = await mount.handler(
+				jsonPost("/passkey-recovery/finish", {
+					challengeToken: "an-invented-challenge",
+					response,
+					label: "Laptop",
+				}),
+			);
+			expect([answer.status, await codeOf(answer)]).toEqual([400, "invalid_input"]);
+		});
+	}
+});
+
+describe("the passkey finish of a pending second factor", () => {
+	it("refuses a well-formed response without a pending sign-in as such", async () => {
+		const answer = await mount.handler(
+			jsonPost("/factor/webauthn/authenticate/finish", {
+				challengeToken: "an-invented-challenge",
+				response: A_WELL_FORMED_ASSERTION,
+			}),
+		);
+		expect([answer.status, await codeOf(answer)]).toEqual([401, "invalid_pending_authentication"]);
+	});
+
+	for (const [name, response] of MALFORMED) {
+		it(`refuses a response with ${name} as invalid_input before the pending sign-in is read`, async () => {
+			const answer = await mount.handler(
+				jsonPost("/factor/webauthn/authenticate/finish", {
+					challengeToken: "an-invented-challenge",
+					response,
+				}),
+			);
+			expect([answer.status, await codeOf(answer)]).toEqual([400, "invalid_input"]);
+		});
+	}
+});
