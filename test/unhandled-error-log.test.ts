@@ -13,6 +13,7 @@ import { createHarness, requestTo } from "./http-fixtures.js";
 const CALLER_TEXT = "caller-chosen\r\nlevel=error forged line";
 
 class DriverError extends Error {
+	override readonly name = "DriverError";
 	readonly code = "22P05";
 }
 
@@ -65,7 +66,7 @@ describe("the log line of an unhandled error", () => {
 		expect(JSON.stringify(logs)).not.toContain("caller-chosen");
 	});
 
-	it("reads the class from the constructor and drops a code that could carry the caller's text", async () => {
+	it("drops a name or a code that could carry the caller's text", async () => {
 		const logs = await logAfterThrowing((value) => {
 			const error = new Error("refused");
 			error.name = value;
@@ -75,7 +76,7 @@ describe("the log line of an unhandled error", () => {
 		expect(logs[0]?.fields).toEqual({
 			route: "test.throwing",
 			reason: "unhandled_exception",
-			errorClass: "Error",
+			errorClass: "unnamed",
 		});
 	});
 });

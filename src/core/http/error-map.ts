@@ -462,7 +462,7 @@ export function asAFailedRecoveryStep(cause: unknown): unknown {
 		: cause;
 }
 
-/** what the log learns of an unhandled error: its class and its own code, never its message */
+/** what the log learns of an unhandled error: its name and its own code, never its message */
 interface UnhandledDiagnostic {
 	readonly errorClass: string;
 	readonly errorCode?: string;
@@ -480,11 +480,10 @@ interface VisibleFailure {
 const PLAIN_NAME = /^[A-Za-z0-9_.]{1,64}$/;
 
 function errorClassOf(cause: unknown): string {
-	if (typeof cause !== "object" || cause === null) {
+	if (!(cause instanceof Error)) {
 		return typeof cause;
 	}
-	const className: unknown = cause.constructor?.name;
-	return typeof className === "string" && PLAIN_NAME.test(className) ? className : "unnamed";
+	return PLAIN_NAME.test(cause.name) ? cause.name : "unnamed";
 }
 
 function errorCodeOf(cause: unknown): string | null {
