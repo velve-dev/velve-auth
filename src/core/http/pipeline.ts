@@ -329,10 +329,7 @@ export function toLoggedFailure(
 	environment: HttpEnvironment,
 ): VelveError {
 	const failure = toVisibleFailure(cause);
-	const fields =
-		failure.diagnostic === undefined
-			? { route: routeName, reason: failure.loggedReason }
-			: { route: routeName, reason: failure.loggedReason, cause: failure.diagnostic };
+	const fields = { route: routeName, reason: failure.loggedReason, ...failure.diagnostic };
 	write(
 		environment,
 		failure.error.httpStatus >= 500 ? "error" : "warn",

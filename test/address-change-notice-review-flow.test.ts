@@ -320,7 +320,7 @@ describe("the notice and the hook carry nothing and change nothing (S-LINK-8)", 
 			{ kind: "email_change_notice", to: "mutate@example.com", userId },
 		]);
 		expect(heard).toStrictEqual([{ userId }]);
-		expect(JSON.stringify(log.lines.slice(before))).toContain("read only");
+		expect(JSON.stringify(log.lines.slice(before))).toContain('"errorClass":"TypeError"');
 	});
 });
 
@@ -337,8 +337,9 @@ describe("a notice that could not be sent is never lost without a trace (S-LINK-
 		expect(answer.status).toBe(500);
 		expect(await addressOf(userId)).toBe("bothfail-new@example.com");
 		const logged = JSON.stringify(log.lines.slice(before));
-		expect(logged).toContain("the listener is down 9c1e");
-		expect(logged).toContain("the notice mailer is down 7f3a");
+		expect(logged).toContain('"errorClass":"UnsentNoticeAndFailedHook"');
+		expect(logged).not.toContain("the listener is down 9c1e");
+		expect(logged).not.toContain("the notice mailer is down 7f3a");
 	});
 
 	it("both failing answers the same generic 500 as a failed notice alone, naming neither", async () => {
@@ -397,7 +398,8 @@ describe("a notice that could not be sent is never lost without a trace (S-LINK-
 		expect(await addressOf(userId)).toBe("codedboth-new@example.com");
 		const logged = log.lines.slice(before);
 		expect(logged).toHaveLength(1);
-		expect(JSON.stringify(logged)).toContain("mailer down 61c4");
+		expect(JSON.stringify(logged)).toContain('"errorClass":"UnsentNoticeAndFailedHook"');
+		expect(JSON.stringify(logged)).not.toContain("mailer down 61c4");
 		expect(heard).toStrictEqual([{ userId }]);
 	});
 
@@ -411,8 +413,8 @@ describe("a notice that could not be sent is never lost without a trace (S-LINK-
 		await redeemOn(mounted.handler, token);
 
 		const logged = JSON.stringify(log.lines.slice(before));
-		expect(logged).toContain("mailer down 3e95");
-		expect(logged).toContain("review_listener.refused");
+		expect(logged).toContain('"errorCode":"review_listener.refused"');
+		expect(logged).not.toContain("mailer down 3e95");
 	});
 
 	it("the direct server call throws the plain internal error and carries neither failure", async () => {
@@ -438,7 +440,8 @@ describe("a notice that could not be sent is never lost without a trace (S-LINK-
 		expect(visible).not.toContain("hook text");
 		expect(await addressOf(userId)).toBe("direct-new@example.com");
 		const logged = JSON.stringify(log.lines.slice(before));
-		expect(logged).toContain("mailer text direct 0d2f");
-		expect(logged).toContain("hook text direct 5a7b");
+		expect(logged).toContain('"errorClass":"UnsentNoticeAndFailedHook"');
+		expect(logged).not.toContain("mailer text direct 0d2f");
+		expect(logged).not.toContain("hook text direct 5a7b");
 	});
 });

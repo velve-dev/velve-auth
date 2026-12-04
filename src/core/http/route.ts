@@ -104,6 +104,22 @@ export function invocationOf<Output>(route: RunnableRoute<Output>): RouteInvocat
 	return invocation as RouteInvocation<Output>;
 }
 
+/** the codes the handler answers on any route whatever its own logic, which every route declares */
+export type HandlerErrorCode = "invalid_input" | "request_too_large" | "internal_error";
+
+//the handler answers these on every route, so no client is told one cannot happen (E-3969)
+const HANDLER_ERROR_CODES: readonly HandlerErrorCode[] = [
+	"invalid_input",
+	"request_too_large",
+	"internal_error",
+];
+
+function withTheHandlerErrorCodes<Code extends AnyErrorCode>(
+	declared: readonly Code[],
+): readonly (Code | HandlerErrorCode)[] {
+	return [...declared, ...HANDLER_ERROR_CODES.filter((code) => !declared.includes(code as Code))];
+}
+
 /** a built route, which carries no handler, so no caller holding it can reach past the checks */
 export interface Route<
 	Name extends string,
@@ -115,7 +131,7 @@ export interface Route<
 		RunnableRoute<Output> {
 	readonly name: Name;
 	readonly path: Path;
-	readonly errors: readonly Code[];
+	readonly errors: readonly (Code | HandlerErrorCode)[];
 	readonly input: ObjectValidator<Input>;
 }
 
@@ -239,7 +255,7 @@ export function defineRoute<
 		method: declaration.method,
 		path: declaration.path,
 		input: declaration.input,
-		errors: declaration.errors,
+		errors: withTheHandlerErrorCodes(declaration.errors),
 		caller: declaration.caller,
 		freshness: declaration.freshness,
 		originCheck: declaration.originCheck,

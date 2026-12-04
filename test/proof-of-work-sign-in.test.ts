@@ -257,9 +257,18 @@ describe("passkey sign-in after failures from one address (S-RATE-11)", () => {
 		userVerification: "required" as const,
 	};
 
+	//a malformed response is refused as invalid_input before any challenge is read
+	const A_WELL_FORMED_ASSERTION = {
+		id: "AAAA",
+		rawId: "AAAA",
+		type: "public-key",
+		clientExtensionResults: {},
+		response: { clientDataJSON: "AAAA", authenticatorData: "AAAA", signature: "AAAA" },
+	};
+
 	function finish(): Request {
 		return requestTo("/sign-in/passkey/finish", {
-			body: { challengeToken: "no-such-challenge", response: {} },
+			body: { challengeToken: "no-such-challenge", response: A_WELL_FORMED_ASSERTION },
 		});
 	}
 

@@ -94,6 +94,15 @@ describe("the request runs one path whatever the address names (S-ENUM-10)", () 
 	});
 });
 
+//a malformed response is refused as invalid_input before any step, so the invented challenge needs a well-formed one
+const A_WELL_FORMED_REGISTRATION = {
+	id: "AAAA",
+	rawId: "AAAA",
+	type: "public-key",
+	clientExtensionResults: {},
+	response: { clientDataJSON: "AAAA", attestationObject: "AAAA" },
+};
+
 describe("every failing step after the request gives one answer (S-ENUM-10)", () => {
 	it("answers an invented link, a wrong code, a switched-off, a disabled and an already recovering account alike", async () => {
 		const wrongCode = await signUp(bench);
@@ -117,7 +126,7 @@ describe("every failing step after the request gives one answer (S-ENUM-10)", ()
 			await startRecovery(bench, wrongCodeLink, "AAAAA-BBBBB-CCCCC-DDDDD"),
 			await startRecovery(bench, disabledLink, disabledCode ?? ""),
 			await startRecovery(bench, pendingLink, pendingCodes[1] ?? ""),
-			await finishRecovery(bench, "an-invented-challenge", {}),
+			await finishRecovery(bench, "an-invented-challenge", A_WELL_FORMED_REGISTRATION),
 		];
 		const bodies = await Promise.all(answers.map((answer) => answer.text()));
 

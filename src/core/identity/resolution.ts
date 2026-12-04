@@ -1,7 +1,7 @@
 import type { Driver } from "../db/driver.js";
 import { qualifiedTableName } from "../db/identifier.js";
 import type { IdentityConfiguration, UsernameRules } from "./configuration.js";
-import { normaliseEmail, normaliseUsername, type UsernameRejection } from "./normalise.js";
+import { normaliseEmailForLookup, normaliseUsername, type UsernameRejection } from "./normalise.js";
 
 export interface ResolvedUserIdentity {
 	readonly id: string;
@@ -48,7 +48,7 @@ function emailPredicateValue(
 	if (configuration.mode === "username") {
 		return null;
 	}
-	const normalised = normaliseEmail(identifier);
+	const normalised = normaliseEmailForLookup(identifier);
 	return normalised.accepted ? normalised.value : MATCHES_NO_ACCOUNT;
 }
 

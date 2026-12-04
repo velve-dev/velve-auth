@@ -15,19 +15,20 @@ import {
 	type WebAuthnService,
 } from "../factor/webauthn/service.js";
 import {
+	mailableAddressOf,
 	mintArtefact,
 	movesOfSpentToken,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
 	refuseATokenWrittenBack,
 	refuseUnlessTheAddressIsStillTheAccounts,
+	sendNoticeOrSkip,
 	sendOrUndo,
 	subjectOfAddress,
 } from "../flows/artefact.js";
 import { mailerOf } from "../flows/environment.js";
 import { asAFailedRecoveryStep, ConcealedError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
-import { normaliseEmail } from "../identity/normalise.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
 import type { KeyProvider } from "../keys/provider.js";
 import type { SecurityStateRead } from "../security-state/read.js";
@@ -75,8 +76,7 @@ export async function requestPasskeyRecovery(
 	context: RequestContext,
 	input: { readonly email: string },
 ): Promise<void> {
-	const normalised = normaliseEmail(input.email);
-	const address = normalised.accepted ? normalised.value : "";
+	const address = mailableAddressOf(input.email);
 	await context.enforceAccountRateLimit(address);
 
 	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
@@ -98,7 +98,7 @@ export async function requestPasskeyRecovery(
 		mailerOf(environment.flow, environment.email),
 		minted,
 		owner === null
-			? { kind: "request_for_unknown_address", to: input.email, requested: "passkey_recovery" }
+			? { kind: "request_for_unknown_address", to: address, requested: "passkey_recovery" }
 			: {
 					kind: "passkey_recovery",
 					to: address,
@@ -313,12 +313,16 @@ async function tellOfThePendingRecovery(
 	const unsent =
 		address === null
 			? null
-			: await sendOrUndo(mailerOf(environment.flow, environment.email), null, {
-					kind: "passkey_recovery_started",
-					to: address,
-					userId: actor,
-					activatesAt: pending.activatesAt,
-				}).then(
+			: await sendNoticeOrSkip(
+					mailerOf(environment.flow, environment.email),
+					environment.flow.services.log,
+					{
+						kind: "passkey_recovery_started",
+						to: address,
+						userId: actor,
+						activatesAt: pending.activatesAt,
+					},
+				).then(
 					() => null,
 					(failure: unknown) => ({ failure }),
 				);

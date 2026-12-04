@@ -3,12 +3,18 @@ import { refuseUnlessTheCallingSessionStandsUnderTheLock } from "../auth/routes.
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
-import { normaliseEmail } from "../identity/normalise.js";
 import { tellAfterSessionCreate } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
 import type { IssuedSession } from "../session/service.js";
 import { ONE_TIME_TOKEN_PURPOSES } from "../token/purpose.js";
-import { mintArtefact, redeemOrRefuse, sendOrUndo } from "./artefact.js";
+import {
+	mailableAddressOf,
+	mintArtefact,
+	redeemOrRefuse,
+	sendNoticeOrSkip,
+	sendOrUndo,
+	UnmailableRecipient,
+} from "./artefact.js";
 import { confirmAddress } from "./confirmation.js";
 import {
 	accountOrDisabledOfRedemption,
@@ -69,6 +75,9 @@ export async function requestVerification(
 		userId: user.id,
 		token: minted.token,
 		expiresAt: minted.expiresAt,
+	}).catch((failure: unknown) => {
+		//the link to an address 2.x stored with list syntax is spent and the owner told to change it (E-3968)
+		throw failure instanceof UnmailableRecipient ? new VelveError("address_not_mailable") : failure;
 	});
 }
 
@@ -142,11 +151,7 @@ export async function requestChange(
 	userId: string,
 	input: { readonly newEmail: string },
 ): Promise<void> {
-	const normalised = normaliseEmail(input.newEmail);
-	if (!normalised.accepted) {
-		throw new VelveError("invalid_input");
-	}
-	const address = normalised.value;
+	const address = mailableAddressOf(input.newEmail);
 	await context.enforceAccountRateLimit(address);
 
 	const user = await readAccountOfSession(environment, userId);
@@ -260,7 +265,7 @@ async function tellOfTheCommittedChange(
 		await environment.services.pluginRuntime.hooks.afterEmailChange({ userId: change.userId });
 	} catch (refusal) {
 		//a refusing hook must not hide that the notice was not sent (E-3717)
-		throw unsent === null ? refusal : bothFailures(unsent.failure, refusal);
+		throw unsent === null ? refusal : new UnsentNoticeAndFailedHook(unsent.failure, refusal);
 	}
 	//a notice that could not be sent fails the answer and leaves the committed change standing (E-3713)
 	if (unsent !== null) {
@@ -268,19 +273,12 @@ async function tellOfTheCommittedChange(
 	}
 }
 
-//a refusal with a code is logged by its code as its message is the generic one the caller sees (E-3718)
-function messageOf(failure: unknown): string {
-	if (failure instanceof VelveError) {
-		return failure.code;
+/** the address-change notice was not sent and afterEmailChange failed too, logged by the class and code of each (E-3718) */
+class UnsentNoticeAndFailedHook extends AggregateError {
+	constructor(unsent: unknown, refusal: unknown) {
+		super([unsent, refusal], "the address change notice was not sent and afterEmailChange failed");
+		this.name = "UnsentNoticeAndFailedHook";
 	}
-	return failure instanceof Error ? failure.message : String(failure);
-}
-
-function bothFailures(unsent: unknown, refusal: unknown): AggregateError {
-	return new AggregateError(
-		[unsent, refusal],
-		`the address change notice was not sent: ${messageOf(unsent)}; afterEmailChange failed: ${messageOf(refusal)}`,
-	);
 }
 
 //whoever holds the old mailbox learns neither the new address nor a link (E-3711)
@@ -292,7 +290,7 @@ async function noticeThePreviousAddress(
 	if (email === undefined || change.previousEmail === null) {
 		return;
 	}
-	await sendOrUndo(mailerOf(environment, email), null, {
+	await sendNoticeOrSkip(mailerOf(environment, email), environment.services.log, {
 		kind: "email_change_notice",
 		to: change.previousEmail,
 		userId: change.userId,

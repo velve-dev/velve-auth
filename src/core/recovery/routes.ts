@@ -1,13 +1,13 @@
-import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { addressAndAccount, addressOnly, type RouteServices } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
+import { passkeyLabel, registrationResponse } from "../factor/webauthn/payload.js";
 import type { WebAuthnRegistrationChallenge } from "../factor/webauthn/service.js";
 import type { Session } from "../http/caller.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import { guardedByProofOfWork } from "../http/proof-of-work.js";
 import { type AnyRoute, defineRoute, type ServerCallFields } from "../http/route.js";
-import { object, string, unknownRecord } from "../http/validators.js";
+import { object, string } from "../http/validators.js";
 import type { PasskeyRecoveryActivation } from "./activation.js";
 import type { PasskeyRecoveryConfig } from "./config.js";
 import {
@@ -97,7 +97,11 @@ function recoveryRoutesOf(environment: PasskeyRecoveryEnvironment) {
 		name: "passkeyRecovery.finish",
 		method: "POST",
 		path: "/passkey-recovery/finish",
-		input: object({ challengeToken: string(), response: unknownRecord(), label: string() }),
+		input: object({
+			challengeToken: string(),
+			response: registrationResponse(),
+			label: passkeyLabel(),
+		}),
 		errors: FAILING_STEP_ERRORS,
 		caller: "anonymous",
 		freshness: "not_required",
@@ -106,7 +110,7 @@ function recoveryRoutesOf(environment: PasskeyRecoveryEnvironment) {
 		handler: async (input): Promise<FinishPasskeyRecoveryResult> =>
 			finishPasskeyRecovery(environment, {
 				challengeToken: input.challengeToken,
-				response: input.response as unknown as RegistrationResponseJSON,
+				response: input.response,
 				label: input.label,
 			}),
 	});

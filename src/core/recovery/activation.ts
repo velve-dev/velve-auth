@@ -10,7 +10,7 @@ import {
 	attestedAaguidOfRegistered,
 	type RegisteredWebAuthnCredential,
 } from "../factor/webauthn/service.js";
-import { sendOrUndo } from "../flows/artefact.js";
+import { sendNoticeOrSkip } from "../flows/artefact.js";
 import { markTheAddressConfirmed } from "../flows/confirmation.js";
 import { type FlowEnvironment, mailerOf } from "../flows/environment.js";
 import { ConcealedError } from "../http/error-map.js";
@@ -138,11 +138,15 @@ export async function confirmTheRecovery(
 	if (confirmed.address === null) {
 		return;
 	}
-	await sendOrUndo(mailerOf(activation.flow, activation.email), null, {
-		kind: "passkey_recovery_completed",
-		to: confirmed.address,
-		userId: confirmed.userId,
-	});
+	await sendNoticeOrSkip(
+		mailerOf(activation.flow, activation.email),
+		activation.flow.services.log,
+		{
+			kind: "passkey_recovery_completed",
+			to: confirmed.address,
+			userId: confirmed.userId,
+		},
+	);
 }
 
 /** what the activation checks of the held passkey under the account lock before anything is written */

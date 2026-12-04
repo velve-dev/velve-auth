@@ -591,6 +591,7 @@ export function assembleVelveAuth<M extends IdentityMode>(
 		securityState,
 		reportTokenBindingRefusal: securityState.reportTokenBindingRefusal,
 		clock,
+		log: operatorWarnings,
 		oneTimeTokens,
 		kdfSemaphore: createKdfSemaphore({ limit: password.concurrentHashLimit }),
 		origins: config.origins,

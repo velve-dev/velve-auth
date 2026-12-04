@@ -10,13 +10,16 @@ import { VELVE_CLIENT_ROUTES } from "../src/client/routes.js";
 import { createRouteCall } from "../src/client/transport.js";
 import { widestVelveAuth } from "./client-fixtures.js";
 
-/** The five codes `session.revokeAll` declares, written out so a widened one would not compile. */
+/** The five codes `session.revokeAll` declares and the three the handler answers on any route, written out so a widened one would not compile. */
 type SessionRevokeCode =
 	| "session_required"
 	| "freshness_required"
 	| "account_disabled"
 	| "rate_limited"
-	| "origin_not_allowed";
+	| "origin_not_allowed"
+	| "invalid_input"
+	| "request_too_large"
+	| "internal_error";
 
 const BASE_URL = "https://api.example.com/auth";
 

@@ -1,10 +1,10 @@
 import type { EmailConfig } from "../auth/config.js";
 import type { SignInResult } from "../auth/results.js";
 import type { RequestContext } from "../http/route.js";
-import { normaliseEmail } from "../identity/normalise.js";
 import { askBeforeSignIn, createSessionUnderHooks, tellAfterSignIn } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
 import {
+	mailableAddressOf,
 	mintArtefact,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
@@ -32,9 +32,7 @@ export async function requestMagicLink(
 	context: RequestContext,
 	input: { readonly email: string },
 ): Promise<void> {
-	const normalised = normaliseEmail(input.email);
-	//a malformed address must cost the same lookup as one that names nobody (E-46)
-	const address = normalised.accepted ? normalised.value : "";
+	const address = mailableAddressOf(input.email);
 	await context.enforceAccountRateLimit(address);
 
 	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
@@ -55,7 +53,7 @@ export async function requestMagicLink(
 		mailerOf(environment, email),
 		minted,
 		owner === null
-			? { kind: "request_for_unknown_address", to: input.email, requested: "magic_link" }
+			? { kind: "request_for_unknown_address", to: address, requested: "magic_link" }
 			: {
 					kind: "magic_link",
 					to: address,

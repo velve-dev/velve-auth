@@ -1,3 +1,4 @@
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { SignInResult, SignUpResult } from "../core/auth/results.js";
 import type {
 	ReplacedSession,
@@ -207,6 +208,7 @@ export type VelveRouteTable = readonly [
 		| "origin_not_allowed"
 		| "account_disabled"
 		| "session_required"
+		| "address_not_mailable"
 	>,
 	Route<
 		"email.redeemVerification",
@@ -430,7 +432,7 @@ export type VelveRouteTable = readonly [
 		"/factor/webauthn/register/finish",
 		{
 			challengeToken: string;
-			response: Record<string, unknown>;
+			response: RegistrationResponseJSON;
 			label: string;
 		} & {},
 		{
@@ -464,7 +466,7 @@ export type VelveRouteTable = readonly [
 		"/factor/webauthn/authenticate/finish",
 		{
 			challengeToken: string;
-			response: Record<string, unknown>;
+			response: AuthenticationResponseJSON;
 		} & {},
 		SignInResult,
 		| "invalid_input"
@@ -526,7 +528,7 @@ export type VelveRouteTable = readonly [
 		"/sign-in/passkey/finish",
 		{
 			challengeToken: string;
-			response: Record<string, unknown>;
+			response: AuthenticationResponseJSON;
 		} & {},
 		SignInResult,
 		| "invalid_input"
@@ -560,7 +562,7 @@ export type VelveRouteTable = readonly [
 		"/passkey-recovery/finish",
 		{
 			challengeToken: string;
-			response: Record<string, unknown>;
+			response: RegistrationResponseJSON;
 			label: string;
 		} & {},
 		FinishPasskeyRecoveryResult,

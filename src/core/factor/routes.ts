@@ -1,4 +1,3 @@
-import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { SignInResult } from "../auth/results.js";
 import {
 	accountRateLimitKeyOf,
@@ -21,7 +20,7 @@ import {
 	type RequestContext,
 	type ServerCallFields,
 } from "../http/route.js";
-import { object, string, unknownRecord } from "../http/validators.js";
+import { object, string } from "../http/validators.js";
 import {
 	askBeforeSignIn,
 	createSessionUnderHooks,
@@ -51,6 +50,7 @@ import {
 } from "./totp/index.js";
 import type { CheckedSecondFactor } from "./totp/service.js";
 import type { WebAuthnCredential } from "./webauthn/credential-repository.js";
+import { authenticationResponse, passkeyLabel, registrationResponse } from "./webauthn/payload.js";
 import {
 	createWebAuthnService,
 	type WebAuthnAuthenticationChallenge,
@@ -469,7 +469,11 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "factor.webauthn.register.finish",
 		method: "POST",
 		path: "/factor/webauthn/register/finish",
-		input: object({ challengeToken: string(), response: unknownRecord(), label: string() }),
+		input: object({
+			challengeToken: string(),
+			response: registrationResponse(),
+			label: passkeyLabel(),
+		}),
 		errors: [
 			...ADDING_ERRORS,
 			"webauthn_challenge_invalid",
@@ -500,7 +504,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 					webauthn.register.finish({
 						actor,
 						challengeToken: input.challengeToken,
-						response: input.response as unknown as RegistrationResponseJSON,
+						response: input.response,
 						label: input.label,
 						change,
 					}),
@@ -533,7 +537,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "factor.webauthn.authenticate.finish",
 		method: "POST",
 		path: "/factor/webauthn/authenticate/finish",
-		input: object({ challengeToken: string(), response: unknownRecord() }),
+		input: object({ challengeToken: string(), response: authenticationResponse() }),
 		errors: [
 			...PENDING_ERRORS,
 			"webauthn_challenge_invalid",
@@ -555,7 +559,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 					...(await webauthn.authenticate.finish({
 						pending: resolution,
 						challengeToken: input.challengeToken,
-						response: input.response as unknown as AuthenticationResponseJSON,
+						response: input.response,
 					})),
 				}),
 			);
@@ -587,7 +591,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "factor.webauthn.rename",
 		method: "POST",
 		path: "/factor/webauthn/rename",
-		input: object({ credentialId: string(), label: string() }),
+		input: object({ credentialId: string(), label: passkeyLabel() }),
 		errors: SESSION_ERRORS,
 		caller: "session",
 		freshness: "not_required",
@@ -658,7 +662,7 @@ function passkeyRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "signIn.passkey.finish",
 		method: "POST",
 		path: "/sign-in/passkey/finish",
-		input: object({ challengeToken: string(), response: unknownRecord() }),
+		input: object({ challengeToken: string(), response: authenticationResponse() }),
 		errors: [
 			"invalid_input",
 			"webauthn_challenge_invalid",
@@ -678,7 +682,7 @@ function passkeyRoutes(services: RouteServices, webauthn: WebAuthnService) {
 			await askBeforeSignIn(hooks, "passkey", observed);
 			const assertion = await webauthn.passkey.finish({
 				challengeToken: input.challengeToken,
-				response: input.response as unknown as AuthenticationResponseJSON,
+				response: input.response,
 			});
 			const user = await services.users.findUserById(assertion.userId);
 			//a disabled account answers a valid assertion as an invalid one

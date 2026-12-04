@@ -18,6 +18,7 @@ export type VelveErrorCode =
 	| "factor_already_enrolled"
 	| "last_sign_in_method"
 	| "address_not_confirmed"
+	| "address_not_mailable"
 	| "identity_already_linked"
 	| "identity_link_required"
 	| "provider_not_configured"
@@ -33,6 +34,7 @@ export type VelveErrorCode =
 	| "passkey_recovery_failed"
 	| "proof_of_work_required"
 	| "ip_address_required"
+	| "request_too_large"
 	| "internal_error";
 
 const HTTP_STATUS_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, number>> = {
@@ -55,6 +57,7 @@ const HTTP_STATUS_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, number>> = {
 	factor_already_enrolled: 409,
 	last_sign_in_method: 409,
 	address_not_confirmed: 409,
+	address_not_mailable: 409,
 	identity_already_linked: 409,
 	identity_link_required: 409,
 	provider_not_configured: 400,
@@ -70,6 +73,7 @@ const HTTP_STATUS_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, number>> = {
 	passkey_recovery_failed: 400,
 	proof_of_work_required: 400,
 	ip_address_required: 500,
+	request_too_large: 413,
 	internal_error: 500,
 };
 
@@ -93,6 +97,7 @@ const MESSAGE_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, string>> = {
 	factor_already_enrolled: "The factor is already enrolled.",
 	last_sign_in_method: "The last remaining sign-in method cannot be removed.",
 	address_not_confirmed: "Confirm the account's email address first.",
+	address_not_mailable: "The account's email address cannot be mailed; change it first.",
 	identity_already_linked: "This provider identity is already linked to an account.",
 	identity_link_required:
 		"An account already uses this address; sign in to it and link the provider from there.",
@@ -110,6 +115,7 @@ const MESSAGE_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, string>> = {
 	passkey_recovery_failed: "The recovery could not be continued.",
 	proof_of_work_required: "A solved proof of work is required.",
 	ip_address_required: "A server call to this route needs the client's ipAddress.",
+	request_too_large: "The request body is too large.",
 	internal_error: "The request could not be completed.",
 };
 
@@ -459,10 +465,70 @@ export function asAFailedRecoveryStep(cause: unknown): unknown {
 		: cause;
 }
 
+/** what the log learns of an unhandled error: its name and its own code, never its message */
+interface UnhandledDiagnostic {
+	readonly errorClass: string;
+	readonly errorCode?: string;
+	/** the `at` lines of the stack, without the header that holds the message */
+	readonly stackFrames?: readonly string[];
+	/** the same for each error an AggregateError gathers */
+	readonly errors?: readonly UnhandledDiagnostic[];
+}
+
 interface VisibleFailure {
 	readonly error: VelveError;
 	readonly loggedReason: string;
-	readonly diagnostic?: string;
+	readonly diagnostic?: UnhandledDiagnostic;
+}
+
+//a message or a stack can quote the caller, so only a name that reads as a class or a code is logged (E-3966)
+const PLAIN_NAME = /^[A-Za-z0-9_.]{1,64}$/;
+
+const FRAME = /^\s+at \S/;
+
+function errorClassOf(cause: unknown): string {
+	if (!(cause instanceof Error)) {
+		return typeof cause;
+	}
+	return PLAIN_NAME.test(cause.name) ? cause.name : "unnamed";
+}
+
+function errorCodeOf(cause: unknown): string | null {
+	if (typeof cause !== "object" || cause === null || !("code" in cause)) {
+		return null;
+	}
+	return typeof cause.code === "string" && PLAIN_NAME.test(cause.code) ? cause.code : null;
+}
+
+function namesOf(cause: unknown): UnhandledDiagnostic {
+	const errorClass = errorClassOf(cause);
+	const errorCode = errorCodeOf(cause);
+	return errorCode === null ? { errorClass } : { errorClass, errorCode };
+}
+
+//the frames are kept only past a header that is the name and the message itself, so no line of the message is read as a frame (E-3966)
+function stackFramesOf(cause: Error): readonly string[] | null {
+	const stack = typeof cause.stack === "string" ? cause.stack : "";
+	const message = String(cause.message);
+	const header = message === "" ? String(cause.name) : `${String(cause.name)}: ${message}`;
+	if (!stack.startsWith(`${header}\n`)) {
+		return null;
+	}
+	const frames = stack
+		.slice(header.length)
+		.split("\n")
+		.filter((line) => FRAME.test(line))
+		.map((line) => line.trim());
+	return frames.length === 0 ? null : frames;
+}
+
+function diagnosticOf(cause: unknown): UnhandledDiagnostic {
+	const names =
+		cause instanceof AggregateError
+			? { ...namesOf(cause), errors: cause.errors.map(namesOf) }
+			: namesOf(cause);
+	const stackFrames = cause instanceof Error ? stackFramesOf(cause) : null;
+	return stackFrames === null ? names : { ...names, stackFrames };
 }
 
 export function toVisibleFailure(cause: unknown): VisibleFailure {
@@ -478,7 +544,7 @@ export function toVisibleFailure(cause: unknown): VisibleFailure {
 	return {
 		error: new VelveError("internal_error"),
 		loggedReason: "unhandled_exception",
-		diagnostic: cause instanceof Error ? cause.message : String(cause),
+		diagnostic: diagnosticOf(cause),
 	};
 }
 

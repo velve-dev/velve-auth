@@ -17,7 +17,7 @@ import { type OAuthResponseDelivery, oauthStateCookieFor } from "../http/cookies
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RedirectPath } from "../http/redirect.js";
 import { identityColumns } from "../identity/columns.js";
-import { normaliseEmail } from "../identity/normalise.js";
+import { normaliseEmailForLookup } from "../identity/normalise.js";
 import { removeSignInMethod } from "../identity/sign-in-methods.js";
 import {
 	decryptBound,
@@ -329,7 +329,7 @@ export function createOAuthService(input: {
 		users: ReturnType<typeof createUserRepository>,
 		address: string | null,
 	): Promise<void> {
-		const normalised = address === null ? null : normaliseEmail(address);
+		const normalised = address === null ? null : normaliseEmailForLookup(address);
 		if (normalised?.accepted === true && (await users.findUserByEmail(normalised.value)) !== null) {
 			throw new VelveError("identity_link_required");
 		}

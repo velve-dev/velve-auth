@@ -97,6 +97,9 @@ request, and the first one is logged.
 Behind a proxy it returns the proxy's address, and `trustedProxies` then
 decides whether `X-Forwarded-For` is read.
 
+The handler reads at most 64 KiB of a request body and answers a larger one
+with 413 `request_too_large`. No route needs more, so the limit is fixed.
+
 ## Who is signed in
 
 ```ts
@@ -177,6 +180,22 @@ The other redeem calls are `client.email.redeemVerification`,
 account ([security](security.md#unconfirmed-addresses)); redeemed in a session
 of that account, the two `email` calls answer with a fresh one.
 
+`to` is always one normalised address. A request that names text which does not
+normalise to one address, such as a list, a line break or one of
+`( ) < > [ ] : ; \ , "`, answers `invalid_input` and sends nothing.
+
+2.x stored addresses holding those characters. Such an account still signs in
+by its address and can change it, and no new address ever holds one, but
+nothing is mailed to it: a confirmation resend answers `address_not_mailable`
+(409) and spends its link, and a notice to it, such as the one to the old
+address after a change, is skipped and logged as `notice_not_sent` with
+`errorClass: "UnmailableRecipient"`. After the upgrade, this finds those
+accounts so you can ask their owners to change the address:
+
+```sql
+SELECT id, email FROM velve.user WHERE email ~ '[][()<>:;\\,"]'
+```
+
 Each address takes a limited number of mails from one network (5, then one
 every 5 minutes, by default) and four times that from all networks together.
 A request over the limit sends nothing and answers as if it had. That includes
@@ -219,6 +238,12 @@ await client.factor.webauthn.register.finish({
 });
 ```
 
+A `response` that is not the shape `toJSON()` gives answers `invalid_input`,
+and its challenge stays usable. A passkey label holds one to 64 characters, at
+least one of them visible, and no control, format (such as a right-to-left
+override or a zero-width joiner) or line-breaking character. Any string a route
+reads answers `invalid_input` if it holds a NUL byte or a lone surrogate.
+
 A passkey sign-in uses `client.signIn.passkey.start({})` and `finish`. During a
 pending sign-in, `client.factor.recovery.verify({ code })` replaces the TOTP
 code.
@@ -245,7 +270,7 @@ oauth: {
 `client.signIn.oauth.start({ provider: "google", redirectPath: "/home" })`
 returns `authorizationUrl`; send the browser there. The provider calls back to
 `callbackBaseUrl/google`, and the handler signs the user in and redirects to
-`redirectPath`, which must be a path on your site.
+`redirectPath`, which must be a path on your site of at most 2048 characters.
 
 A generic OIDC provider (one with a `jwksUri`) needs `issuer`, the value from its
 discovery document; without it the start fails with `oauth_provider_issuer_missing`.
@@ -326,7 +351,9 @@ caller sees. The body is `{ "error": { "code": "...", "message": "..." } }`;
 `rate_limited` (429) adds `retryAfterSeconds` and a `Retry-After` header. Bad
 input is 400, a failed credential 401, a refused origin or a stale session 403,
 a conflict 409 and an unexpected fault `internal_error` (500). Each route declares the codes it can return, and the
-client narrows `error.code` to them. A plugin code is `<id>.…` with its own
+client narrows `error.code` to them. Every route declares `invalid_input`,
+`request_too_large` and `internal_error`, which the handler answers on any
+route. A plugin code is `<id>.…` with its own
 4xx or 5xx status.
 
 ## Migrating password hashes from another provider

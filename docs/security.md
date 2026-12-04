@@ -43,7 +43,19 @@ up outside the database and keep every version stored rows still use.
   of them. A session that holds only the password answers
   `freshness_required`.
 - A sign-up deletes the session row the browser presented, whoever owns it.
-- Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
+- Every response carries `Cache-Control: no-store`, `Vary: Cookie` and
+  `X-Content-Type-Options: nosniff`.
+
+## Request input
+
+- A name that appears twice in the query, in a form or in one JSON object, at
+  any depth, is refused with `invalid_input` rather than one value chosen.
+- The handler stops reading a body past 64 KiB and answers 413
+  `request_too_large`. A NUL byte or a lone surrogate in any string answers
+  `invalid_input`.
+- A mail goes only to one normalised address. One that 2.x stored with list
+  syntax such as `(` or `,` still signs in, but is never mailed: its link is
+  spent and its notice skipped and logged.
 
 ## Origins and redirects
 
@@ -54,8 +66,8 @@ up outside the database and keep every version stored rows still use.
 - The only `GET` route that changes state is the OAuth callback
   `GET /sign-in/oauth/callback/:provider`. It consumes the flow and issues a
   session, and the one-time `state` protects it.
-- A redirect target is a path on your own site. A full URL, `//host` or a scheme
-  is refused.
+- A redirect target is a path on your own site of at most 2048 characters. A
+  full URL, `//host` or a scheme is refused.
 
 ## The actor principle
 
@@ -101,7 +113,9 @@ request body.
 - Sign-up with a taken address answers like a new sign-up and emails the owner
   a sign-in link instead. Reset and change requests answer the same for unknown
   addresses.
-- The real reason of a refusal goes only to your `log`.
+- The real reason of a refusal goes only to your `log`. An unexpected error is
+  logged by its class, its own code and the `at` lines of its stack, never by
+  its message, which can quote what the caller sent.
 
 ## Unconfirmed addresses
 
