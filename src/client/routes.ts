@@ -208,6 +208,7 @@ export type VelveRouteTable = readonly [
 		| "origin_not_allowed"
 		| "account_disabled"
 		| "session_required"
+		| "address_not_mailable"
 	>,
 	Route<
 		"email.redeemVerification",

@@ -94,8 +94,14 @@ describe("an account a 2.x sign-up stored with a parenthesis in its address", ()
 		expect(rows.map((row) => row.id)).toEqual([userId]);
 		const pattern = /email ~ '([^']*)'/.exec(query ?? "")?.[1] ?? "";
 		const matched = await mounted.connection.query<{ address: string }>(
-			`SELECT address FROM unnest($1::text[]) AS address WHERE address ~ $2 ORDER BY address`,
-			[[...LIST_SYNTAX].map((character) => `a${character}b@example.com`).concat(PLAIN), pattern],
+			`SELECT address FROM unnest(string_to_array($1, E'\n')) AS address WHERE address ~ $2`,
+			[
+				[...LIST_SYNTAX]
+					.map((character) => `a${character}b@example.com`)
+					.concat(PLAIN)
+					.join("\n"),
+				pattern,
+			],
 		);
 		expect(matched.map((row) => row.address).sort()).toEqual(
 			[...LIST_SYNTAX].map((character) => `a${character}b@example.com`).sort(),
@@ -142,7 +148,6 @@ describe("an account a 2.x sign-up stored with a parenthesis in its address", ()
 	it("asks for its confirmation mail again and gets address_not_mailable with the link spent", async () => {
 		const unconfirmed = await signUp("unconfirmed-holder@example.com");
 		await storeAsTwoPointXDid(unconfirmed.id, "second(home)@example.com");
-		const linksBefore = await linksOf(unconfirmed.id, "email_verify");
 		mounted.email.clear();
 
 		const resent = await mounted.handler(
@@ -152,6 +157,7 @@ describe("an account a 2.x sign-up stored with a parenthesis in its address", ()
 		expect(resent.status).toBe(409);
 		expect(await resent.json()).toMatchObject({ error: { code: "address_not_mailable" } });
 		expect(mounted.email.kinds()).toEqual([]);
-		expect(await linksOf(unconfirmed.id, "email_verify")).toBe(linksBefore);
+		//the resend's link replaced the sign-up's and was spent when it could not be sent
+		expect(await linksOf(unconfirmed.id, "email_verify")).toBe(0);
 	});
 });

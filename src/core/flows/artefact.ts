@@ -1,6 +1,7 @@
 import type { EmailConfig, EmailMessage } from "../auth/config.js";
 import type { Driver } from "../db/driver.js";
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
+import type { HttpEnvironment } from "../http/environment.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import { normaliseEmail } from "../identity/normalise.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
@@ -146,11 +147,21 @@ export function mailableAddressOf(text: string): string {
 	return normalised.value;
 }
 
+/** a recipient that is not one normalised address, such as one a 2.x sign-up stored with list syntax */
+export class UnmailableRecipient extends Error {
+	override readonly name = "UnmailableRecipient";
+	readonly code = "recipient_not_one_address";
+
+	constructor() {
+		super("A mail recipient must be one normalised address");
+	}
+}
+
 //a mailer reads a line break as a header and a comma as a recipient, so only one normalised address is handed over (E-3961)
 function refuseARecipientThatIsNotOneAddress(to: string): void {
 	const normalised = normaliseEmail(to);
 	if (!normalised.accepted || normalised.value !== to) {
-		throw new Error("A mail recipient must be one normalised address");
+		throw new UnmailableRecipient();
 	}
 }
 
@@ -160,8 +171,8 @@ export async function sendOrUndo(
 	minted: MintedArtefact | null,
 	message: EmailMessage,
 ): Promise<void> {
-	refuseARecipientThatIsNotOneAddress(message.to);
 	try {
+		refuseARecipientThatIsNotOneAddress(message.to);
 		await mailer.email.send(message);
 	} catch (failure) {
 		if (minted !== null) {
@@ -170,6 +181,27 @@ export async function sendOrUndo(
 				.catch(() => null);
 		}
 		throw failure;
+	}
+}
+
+//a notice to an address 2.x stored with list syntax is skipped and logged by name, never sent (E-3968)
+export async function sendNoticeOrSkip(
+	mailer: ArtefactMailer,
+	log: HttpEnvironment["log"],
+	message: EmailMessage & { readonly userId: string },
+): Promise<void> {
+	try {
+		await sendOrUndo(mailer, null, message);
+	} catch (failure) {
+		if (!(failure instanceof UnmailableRecipient)) {
+			throw failure;
+		}
+		log("warn", "notice_not_sent", {
+			kind: message.kind,
+			userId: message.userId,
+			errorClass: failure.name,
+			errorCode: failure.code,
+		});
 	}
 }
 

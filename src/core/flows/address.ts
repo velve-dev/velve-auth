@@ -7,7 +7,14 @@ import { tellAfterSessionCreate } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
 import type { IssuedSession } from "../session/service.js";
 import { ONE_TIME_TOKEN_PURPOSES } from "../token/purpose.js";
-import { mailableAddressOf, mintArtefact, redeemOrRefuse, sendOrUndo } from "./artefact.js";
+import {
+	mailableAddressOf,
+	mintArtefact,
+	redeemOrRefuse,
+	sendNoticeOrSkip,
+	sendOrUndo,
+	UnmailableRecipient,
+} from "./artefact.js";
 import { confirmAddress } from "./confirmation.js";
 import {
 	accountOrDisabledOfRedemption,
@@ -68,6 +75,9 @@ export async function requestVerification(
 		userId: user.id,
 		token: minted.token,
 		expiresAt: minted.expiresAt,
+	}).catch((failure: unknown) => {
+		//the link to an address 2.x stored with list syntax is spent and the owner told to change it (E-3968)
+		throw failure instanceof UnmailableRecipient ? new VelveError("address_not_mailable") : failure;
 	});
 }
 
@@ -280,7 +290,7 @@ async function noticeThePreviousAddress(
 	if (email === undefined || change.previousEmail === null) {
 		return;
 	}
-	await sendOrUndo(mailerOf(environment, email), null, {
+	await sendNoticeOrSkip(mailerOf(environment, email), environment.services.log, {
 		kind: "email_change_notice",
 		to: change.previousEmail,
 		userId: change.userId,

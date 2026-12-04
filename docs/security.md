@@ -53,6 +53,9 @@ up outside the database and keep every version stored rows still use.
 - The handler stops reading a body past 64 KiB and answers 413
   `request_too_large`. A NUL byte or a lone surrogate in any string answers
   `invalid_input`.
+- A mail goes only to one normalised address. One that 2.x stored with list
+  syntax such as `(` or `,` still signs in, but is never mailed: its link is
+  spent and its notice skipped and logged.
 
 ## Origins and redirects
 

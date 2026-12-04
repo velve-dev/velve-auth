@@ -883,10 +883,11 @@ that states the rule.
 - **E-3958** — A sign-up deletes the session row the browser presented for a free and a taken address alike.
 - **E-3959** — The session that replaces the caller's after a change keeps the caller's sign-in time and absolute deadline, so only a real sign-in restarts freshness.
 - **E-3960** — A reset with a recovery code that goes through at once issues a session holding only the password, because it checked only the code and a session that may change the ways in would let one leaked code shut the owner out.
-- **E-3961** — An address holds none of `( ) < > [ ] : ; \ , "`, a mailed request refuses text that does not normalise to one address with `invalid_input`, and the send callback is only ever handed one normalised address as `to`.
+- **E-3961** — A stored new address holds none of `( ) < > [ ] : ; \ , "`, a lookup by address still normalises by the 2.x rules that let them through, a mailed request refuses text that does not normalise to one address with `invalid_input`, and the send callback is only ever handed one normalised address as `to`.
 - **E-3962** — The HTTP handler reads a request body as a stream and refuses it with 413 `request_too_large` once it, or its `Content-Length`, passes 64 KiB; the limit is fixed, since no route input comes near it.
 - **E-3963** — An OAuth `redirectPath` longer than 2048 characters is refused with `invalid_input` before the flow row is written.
 - **E-3964** — Every string a route reads is refused with `invalid_input` when it holds a NUL byte or a lone surrogate, and a passkey label holds one to 64 characters, none of them a control character.
 - **E-3965** — A JSON body that names one field twice in the same object, at any depth and however escaped, is refused with `invalid_input`.
 - **E-3966** — An unhandled error is logged as `unhandled_exception` with its `name` and its own `code`, each only when it reads as a plain name, and never with its message or stack.
 - **E-3967** — Every route that finishes a WebAuthn ceremony reads its `response` with the registration or authentication validator, so a malformed one answers `invalid_input` before the challenge is spent; `clientExtensionResults` passes through as sent, since only `credProps` is read and it is judged where it is read.
+- **E-3968** — A mail to a recipient that is not one normalised address is never sent and its minted link is spent; a confirmation resend answers `address_not_mailable` and a notice is skipped and logged as `notice_not_sent` with `UnmailableRecipient` and its code.

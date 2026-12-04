@@ -6,7 +6,7 @@ import type { AdditionGuard, FactorChange } from "../factor/change.js";
 import type { SecondFactorCompletion } from "../factor/pending/complete.js";
 import { type PendingAuthenticationService, toPendingToken } from "../factor/pending/index.js";
 import type { AuthenticationFactor, PendingAuthentication, Session } from "../http/caller.js";
-import type { Clock } from "../http/environment.js";
+import type { Clock, HttpEnvironment } from "../http/environment.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RateLimitRule } from "../http/rate-limit.js";
 import { defineRoute, type RequestContext } from "../http/route.js";
@@ -78,6 +78,8 @@ export interface RouteServices {
 	/** where a refused token row is reported, which raises the security-state alarm */
 	readonly reportTokenBindingRefusal: TokenBindingRefusalReport;
 	readonly clock: Clock;
+	/** where a notice that was skipped for its recipient is reported to the operator */
+	readonly log: HttpEnvironment["log"];
 	readonly oneTimeTokens: OneTimeTokens;
 	/** the one bound on concurrent key derivation every route source in the process shares */
 	readonly kdfSemaphore: KdfSemaphore;

@@ -211,7 +211,7 @@ function routesThatNeedAnAddress(environment: FlowEnvironment, email: EmailConfi
 		method: "POST",
 		path: "/email/request-verification",
 		input: object({}),
-		errors: SESSION_ERRORS,
+		errors: [...SESSION_ERRORS, "address_not_mailable"] as const,
 		caller: "session",
 		freshness: "not_required",
 		originCheck: "checked",

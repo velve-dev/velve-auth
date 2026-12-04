@@ -22,6 +22,7 @@ import {
 	redeemOrRefuse,
 	refuseATokenWrittenBack,
 	refuseUnlessTheAddressIsStillTheAccounts,
+	sendNoticeOrSkip,
 	sendOrUndo,
 	subjectOfAddress,
 } from "../flows/artefact.js";
@@ -312,12 +313,16 @@ async function tellOfThePendingRecovery(
 	const unsent =
 		address === null
 			? null
-			: await sendOrUndo(mailerOf(environment.flow, environment.email), null, {
-					kind: "passkey_recovery_started",
-					to: address,
-					userId: actor,
-					activatesAt: pending.activatesAt,
-				}).then(
+			: await sendNoticeOrSkip(
+					mailerOf(environment.flow, environment.email),
+					environment.flow.services.log,
+					{
+						kind: "passkey_recovery_started",
+						to: address,
+						userId: actor,
+						activatesAt: pending.activatesAt,
+					},
+				).then(
 					() => null,
 					(failure: unknown) => ({ failure }),
 				);

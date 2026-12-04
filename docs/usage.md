@@ -184,6 +184,18 @@ of that account, the two `email` calls answer with a fresh one.
 normalise to one address, such as a list, a line break or one of
 `( ) < > [ ] : ; \ , "`, answers `invalid_input` and sends nothing.
 
+2.x stored addresses holding those characters. Such an account still signs in
+by its address and can change it, and no new address ever holds one, but
+nothing is mailed to it: a confirmation resend answers `address_not_mailable`
+(409) and spends its link, and a notice to it, such as the one to the old
+address after a change, is skipped and logged as `notice_not_sent` with
+`errorClass: "UnmailableRecipient"`. After the upgrade, this finds those
+accounts so you can ask their owners to change the address:
+
+```sql
+SELECT id, email FROM velve.user WHERE email ~ '[][()<>:;\\,"]'
+```
+
 Each address takes a limited number of mails from one network (5, then one
 every 5 minutes, by default) and four times that from all networks together.
 A request over the limit sends nothing and answers as if it had. That includes
@@ -339,7 +351,9 @@ caller sees. The body is `{ "error": { "code": "...", "message": "..." } }`;
 `rate_limited` (429) adds `retryAfterSeconds` and a `Retry-After` header. Bad
 input is 400, a failed credential 401, a refused origin or a stale session 403,
 a conflict 409 and an unexpected fault `internal_error` (500). Each route declares the codes it can return, and the
-client narrows `error.code` to them. A plugin code is `<id>.…` with its own
+client narrows `error.code` to them. Every route declares `invalid_input`,
+`request_too_large` and `internal_error`, which the handler answers on any
+route. A plugin code is `<id>.…` with its own
 4xx or 5xx status.
 
 ## Migrating password hashes from another provider

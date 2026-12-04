@@ -18,6 +18,7 @@ export type VelveErrorCode =
 	| "factor_already_enrolled"
 	| "last_sign_in_method"
 	| "address_not_confirmed"
+	| "address_not_mailable"
 	| "identity_already_linked"
 	| "identity_link_required"
 	| "provider_not_configured"
@@ -56,6 +57,7 @@ const HTTP_STATUS_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, number>> = {
 	factor_already_enrolled: 409,
 	last_sign_in_method: 409,
 	address_not_confirmed: 409,
+	address_not_mailable: 409,
 	identity_already_linked: 409,
 	identity_link_required: 409,
 	provider_not_configured: 400,
@@ -95,6 +97,7 @@ const MESSAGE_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, string>> = {
 	factor_already_enrolled: "The factor is already enrolled.",
 	last_sign_in_method: "The last remaining sign-in method cannot be removed.",
 	address_not_confirmed: "Confirm the account's email address first.",
+	address_not_mailable: "The account's email address cannot be mailed; change it first.",
 	identity_already_linked: "This provider identity is already linked to an account.",
 	identity_link_required:
 		"An account already uses this address; sign in to it and link the provider from there.",
