@@ -887,3 +887,4 @@ that states the rule.
 - **E-3962** — The HTTP handler reads a request body as a stream and refuses it with 413 `request_too_large` once it, or its `Content-Length`, passes 64 KiB; the limit is fixed, since no route input comes near it.
 - **E-3963** — An OAuth `redirectPath` longer than 2048 characters is refused with `invalid_input` before the flow row is written.
 - **E-3964** — Every string a route reads is refused with `invalid_input` when it holds a NUL byte or a lone surrogate, and a passkey label holds one to 64 characters, none of them a control character.
+- **E-3965** — A JSON body that names one field twice in the same object, at any depth and however escaped, is refused with `invalid_input`.

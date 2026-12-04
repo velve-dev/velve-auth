@@ -10,6 +10,7 @@ import {
 } from "./cookies.js";
 import { cookiePolicyOf, type HttpEnvironment, type WebHandlerTarget } from "./environment.js";
 import { VelveError } from "./error-map.js";
+import { parseJsonBody } from "./json-body.js";
 import { type RouteCall, type RouteOutcome, runRoute, toLoggedFailure } from "./pipeline.js";
 import { readRedirectPath } from "./redirect.js";
 import { readBodyText } from "./request-body.js";
@@ -81,12 +82,7 @@ async function readBody(request: Request, match: RouteMatch): Promise<Record<str
 	if (text === "") {
 		return {};
 	}
-	let body: unknown;
-	try {
-		body = JSON.parse(text);
-	} catch {
-		throw new VelveError("invalid_input");
-	}
+	const body = parseJsonBody(text);
 	if (!isRecord(body)) {
 		throw new VelveError("invalid_input");
 	}

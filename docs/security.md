@@ -45,6 +45,11 @@ up outside the database and keep every version stored rows still use.
 - A sign-up deletes the session row the browser presented, whoever owns it.
 - Every response carries `Cache-Control: no-store` and `Vary: Cookie`.
 
+## Request input
+
+- A name that appears twice in the query, in a form or in one JSON object, at
+  any depth, is refused with `invalid_input` rather than one value chosen.
+
 ## Origins and redirects
 
 - Every route except the two OAuth callbacks compares the `Origin` header with
