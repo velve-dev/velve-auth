@@ -6,8 +6,9 @@ import { jsonPost, mountWidest, signUpOn, type WidestMount } from "./widest-moun
 
 /**
  * A passkey label is caller text that is stored and handed back on every list. It holds one to
- * 64 characters and no control character; anything else is a caller error, never a 500 and
- * never a row.
+ * 64 characters, at least one of them visible, and no control, format or line-separating
+ * character, so no label can reorder or hide its neighbours on screen. Anything else is a caller
+ * error, never a 500 and never a row.
  */
 
 const TOKEN_KEYS = testKeyProvider();
@@ -49,6 +50,12 @@ describe("renaming a passkey", () => {
 		["a lone surrogate", "a\ud800b"],
 		["no character", ""],
 		["65 characters", "x".repeat(65)],
+		["a right-to-left override", "key\u202Eyek"],
+		["a zero-width space", "key\u200B"],
+		["a line separator", "first\u2028second"],
+		["a paragraph separator", "first\u2029second"],
+		["only spaces", "   "],
+		["only a combining mark", "\u0301"],
 	])("refuses a label with %s as invalid_input and keeps the old one", async (_case, label) => {
 		const { cookie, credentialId } = await accountWithACredential();
 		const answer = await mount.handler(
