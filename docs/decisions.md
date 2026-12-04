@@ -884,3 +884,4 @@ that states the rule.
 - **E-3959** — The session that replaces the caller's after a change keeps the caller's sign-in time and absolute deadline, so only a real sign-in restarts freshness.
 - **E-3960** — A reset with a recovery code that goes through at once issues a session holding only the password, because it checked only the code and a session that may change the ways in would let one leaked code shut the owner out.
 - **E-3961** — An address holds none of `( ) < > [ ] : ; \ , "`, a mailed request refuses text that does not normalise to one address with `invalid_input`, and the send callback is only ever handed one normalised address as `to`.
+- **E-3962** — The HTTP handler reads a request body as a stream and refuses it with 413 `request_too_large` once it, or its `Content-Length`, passes 64 KiB; the limit is fixed, since no route input comes near it.

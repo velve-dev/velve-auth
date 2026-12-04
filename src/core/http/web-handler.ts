@@ -12,6 +12,7 @@ import { cookiePolicyOf, type HttpEnvironment, type WebHandlerTarget } from "./e
 import { VelveError } from "./error-map.js";
 import { type RouteCall, type RouteOutcome, runRoute, toLoggedFailure } from "./pipeline.js";
 import { readRedirectPath } from "./redirect.js";
+import { readBodyText } from "./request-body.js";
 import { bodilessResponse, errorResponse, jsonResponse, redirectResponse } from "./response.js";
 import { isContributedRoute, type RouteMetadata } from "./route.js";
 import { assertRouteTableIsUnambiguous, matchRoute, type RouteMatch } from "./router.js";
@@ -72,7 +73,7 @@ function mergeSources(
 }
 
 async function readBody(request: Request, match: RouteMatch): Promise<Record<string, unknown>> {
-	const text = await request.text();
+	const text = await readBodyText(request);
 	//the form_post callback is posted by the provider, not by the application
 	if (match.route.requestBody === "form") {
 		return readForm(text);

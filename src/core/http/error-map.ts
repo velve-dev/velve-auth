@@ -33,6 +33,7 @@ export type VelveErrorCode =
 	| "passkey_recovery_failed"
 	| "proof_of_work_required"
 	| "ip_address_required"
+	| "request_too_large"
 	| "internal_error";
 
 const HTTP_STATUS_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, number>> = {
@@ -70,6 +71,7 @@ const HTTP_STATUS_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, number>> = {
 	passkey_recovery_failed: 400,
 	proof_of_work_required: 400,
 	ip_address_required: 500,
+	request_too_large: 413,
 	internal_error: 500,
 };
 
@@ -110,6 +112,7 @@ const MESSAGE_BY_ERROR_CODE: Readonly<Record<VelveErrorCode, string>> = {
 	passkey_recovery_failed: "The recovery could not be continued.",
 	proof_of_work_required: "A solved proof of work is required.",
 	ip_address_required: "A server call to this route needs the client's ipAddress.",
+	request_too_large: "The request body is too large.",
 	internal_error: "The request could not be completed.",
 };
 

@@ -97,6 +97,9 @@ request, and the first one is logged.
 Behind a proxy it returns the proxy's address, and `trustedProxies` then
 decides whether `X-Forwarded-For` is read.
 
+The handler reads at most 64 KiB of a request body and answers a larger one
+with 413 `request_too_large`. No route needs more, so the limit is fixed.
+
 ## Who is signed in
 
 ```ts
