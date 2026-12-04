@@ -50,6 +50,9 @@ up outside the database and keep every version stored rows still use.
 
 - A name that appears twice in the query, in a form or in one JSON object, at
   any depth, is refused with `invalid_input` rather than one value chosen.
+- The handler stops reading a body past 64 KiB and answers 413
+  `request_too_large`. A NUL byte or a lone surrogate in any string answers
+  `invalid_input`.
 
 ## Origins and redirects
 
