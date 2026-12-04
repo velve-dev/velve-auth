@@ -2,6 +2,7 @@ import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { addressAndAccount, addressOnly, type RouteServices } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
+import { passkeyLabel } from "../factor/webauthn/payload.js";
 import type { WebAuthnRegistrationChallenge } from "../factor/webauthn/service.js";
 import type { Session } from "../http/caller.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
@@ -97,7 +98,7 @@ function recoveryRoutesOf(environment: PasskeyRecoveryEnvironment) {
 		name: "passkeyRecovery.finish",
 		method: "POST",
 		path: "/passkey-recovery/finish",
-		input: object({ challengeToken: string(), response: unknownRecord(), label: string() }),
+		input: object({ challengeToken: string(), response: unknownRecord(), label: passkeyLabel() }),
 		errors: FAILING_STEP_ERRORS,
 		caller: "anonymous",
 		freshness: "not_required",

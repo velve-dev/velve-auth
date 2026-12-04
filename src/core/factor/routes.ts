@@ -51,6 +51,7 @@ import {
 } from "./totp/index.js";
 import type { CheckedSecondFactor } from "./totp/service.js";
 import type { WebAuthnCredential } from "./webauthn/credential-repository.js";
+import { passkeyLabel } from "./webauthn/payload.js";
 import {
 	createWebAuthnService,
 	type WebAuthnAuthenticationChallenge,
@@ -469,7 +470,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "factor.webauthn.register.finish",
 		method: "POST",
 		path: "/factor/webauthn/register/finish",
-		input: object({ challengeToken: string(), response: unknownRecord(), label: string() }),
+		input: object({ challengeToken: string(), response: unknownRecord(), label: passkeyLabel() }),
 		errors: [
 			...ADDING_ERRORS,
 			"webauthn_challenge_invalid",
@@ -587,7 +588,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "factor.webauthn.rename",
 		method: "POST",
 		path: "/factor/webauthn/rename",
-		input: object({ credentialId: string(), label: string() }),
+		input: object({ credentialId: string(), label: passkeyLabel() }),
 		errors: SESSION_ERRORS,
 		caller: "session",
 		freshness: "not_required",

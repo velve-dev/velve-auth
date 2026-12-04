@@ -226,6 +226,10 @@ await client.factor.webauthn.register.finish({
 });
 ```
 
+A passkey label holds one to 64 characters and no control character. Any
+string a route reads answers `invalid_input` if it holds a NUL byte or a lone
+surrogate.
+
 A passkey sign-in uses `client.signIn.passkey.start({})` and `finish`. During a
 pending sign-in, `client.factor.recovery.verify({ code })` replaces the TOTP
 code.

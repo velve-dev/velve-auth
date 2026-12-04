@@ -5,6 +5,7 @@ import type {
 	AuthenticatorTransportFuture,
 	RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { VelveError } from "../../http/error-map.js";
 import {
 	arrayOf,
 	isRecord,
@@ -15,6 +16,7 @@ import {
 	string,
 	unknownRecord,
 } from "../../http/validators.js";
+import { codePointCount } from "../../identity/fold.js";
 
 interface Validator<T> {
 	parse(raw: unknown): T;
@@ -133,6 +135,29 @@ export function authenticationResponse(): Validator<AuthenticationResponseJSON> 
 				type: parsed.type,
 				response: withoutInheritance(parsed.response),
 			});
+		},
+	};
+}
+
+//authenticators keep at least 64 characters of a name, and a label is stored and listed back (E-3964)
+const MAXIMUM_LABEL_CHARACTERS = 64;
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+function isAcceptableLabel(label: string): boolean {
+	const characters = codePointCount(label);
+	return characters > 0 && characters <= MAXIMUM_LABEL_CHARACTERS && !CONTROL_CHARACTER.test(label);
+}
+
+/** a passkey's name: one to 64 characters, none of them a control character */
+export function passkeyLabel(): Validator<string> {
+	const text = string();
+	return {
+		parse: (raw) => {
+			const label = text.parse(raw);
+			if (!isAcceptableLabel(label)) {
+				throw new VelveError("invalid_input");
+			}
+			return label;
 		},
 	};
 }

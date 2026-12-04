@@ -30,10 +30,17 @@ function ownValue(source: object, key: string | number): unknown {
 	return Object.hasOwn(source, key) ? (source as Record<string | number, unknown>)[key] : undefined;
 }
 
+const LONE_SURROGATE = /\p{Cs}/u;
+
+//postgresql refuses a NUL in text and a lone surrogate has no UTF-8 form, so neither may travel on (E-3964)
+function holdsAnUnstorableCharacter(text: string): boolean {
+	return text.includes("\u0000") || LONE_SURROGATE.test(text);
+}
+
 export function string(): Validator<string> {
 	return {
 		parse: (raw) => {
-			if (typeof raw !== "string") {
+			if (typeof raw !== "string" || holdsAnUnstorableCharacter(raw)) {
 				throw new VelveError("invalid_input");
 			}
 			return raw;
