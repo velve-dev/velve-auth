@@ -16,6 +16,13 @@ async function stopReading(reader: ReadableStreamDefaultReader<Uint8Array>): Pro
 	}
 }
 
+/** cancels a body that will not be read, so its sender stops and nothing holds the stream (E-3983) */
+export async function discardBody(message: {
+	readonly body: ReadableStream<Uint8Array> | null;
+}): Promise<void> {
+	await cancelTheBody(message.body);
+}
+
 async function cancelTheBody(body: ReadableStream<Uint8Array> | null): Promise<void> {
 	try {
 		await body?.cancel();
