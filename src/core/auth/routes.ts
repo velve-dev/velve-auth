@@ -14,7 +14,11 @@ import { object, string } from "../http/validators.js";
 import type { IdentityConfiguration, UsernameRules } from "../identity/configuration.js";
 import { comparisonFormOf } from "../identity/fold.js";
 import { normaliseUsername } from "../identity/normalise.js";
-import { usernameAvailability } from "../identity/resolution.js";
+import {
+	USERNAME_AVAILABILITY_LIMIT,
+	USERNAME_AVAILABILITY_ROUTE,
+	usernameAvailability,
+} from "../identity/resolution.js";
 import type { KeyProvider } from "../keys/index.js";
 import type { OAuthConfig } from "../oauth/config.js";
 import type { ResolvedPasswordConfig } from "../password/config.js";
@@ -317,11 +321,6 @@ export async function changeReplacingTheSession<T>(
 const UNLIMITED: RateLimitRule = { perIpAddress: "none", perAccount: "none" };
 
 //username availability carries its own tight bucket of ten requests a minute (S-ENUM-8)
-const USERNAME_AVAILABILITY_LIMIT: RateLimitRule = {
-	perIpAddress: { capacity: 10, refillPerSecond: 10 / 60 },
-	perAccount: "none",
-};
-
 function resolutionOfContext(services: RouteServices, session: Session): SessionResolution {
 	const resolved = services.resolutions.get(session);
 	if (resolved === undefined) {
@@ -603,7 +602,7 @@ function isUniqueViolation(cause: unknown): boolean {
 /** the one place the enumeration protection ends, bounded hard and offered only with usernames */
 export function usernameRoutes(services: RouteServices, rules: UsernameRules) {
 	const isAvailable = defineRoute({
-		name: "username.isAvailable",
+		name: USERNAME_AVAILABILITY_ROUTE,
 		method: "GET",
 		path: "/username/available",
 		input: object({ username: string() }),

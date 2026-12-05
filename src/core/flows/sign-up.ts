@@ -9,6 +9,10 @@ import type { RequestContext } from "../http/route.js";
 import type { IdentifierRejection, IdentityColumns } from "../identity/columns.js";
 import { identityColumns } from "../identity/columns.js";
 import { comparisonFormOf } from "../identity/fold.js";
+import {
+	USERNAME_AVAILABILITY_LIMIT,
+	USERNAME_AVAILABILITY_ROUTE,
+} from "../identity/resolution.js";
 import { CREATED_SCHEME } from "../password/scheme.js";
 import { hooksOnTheTransaction } from "../plugin/registry.js";
 import { createSessionUnderHooks } from "../plugin/sign-in.js";
@@ -303,9 +307,16 @@ function isUniqueViolation(cause: unknown): boolean {
 	return fields.code === UNIQUE_VIOLATION || fields.sqlState === UNIQUE_VIOLATION;
 }
 
+//an answer that a name is taken tells what the availability route tells, so it draws that route's limit (E-3991)
+async function refuseATakenName(context: RequestContext): Promise<never> {
+	await context.enforceAddressRateLimitOf(USERNAME_AVAILABILITY_ROUTE, USERNAME_AVAILABILITY_LIMIT);
+	throw new VelveError("username_taken");
+}
+
 //a lost race on the name index must be told as a taken name (E-947)
 async function refuseTheNameIfItWasTheName(
 	environment: FlowEnvironment,
+	context: RequestContext,
 	columns: IdentityColumns,
 ): Promise<void> {
 	if (columns.usernameKey === null) {
@@ -313,7 +324,7 @@ async function refuseTheNameIfItWasTheName(
 	}
 	const named = await environment.services.users.findUserByUsernameKey(columns.usernameKey);
 	if (named !== null || columns.email === null) {
-		throw new VelveError("username_taken");
+		await refuseATakenName(context);
 	}
 }
 
@@ -336,7 +347,7 @@ async function cover(
 			if (!isUniqueViolation(failure)) {
 				throw failure;
 			}
-			await refuseTheNameIfItWasTheName(flow.environment, columns);
+			await refuseTheNameIfItWasTheName(flow.environment, context, columns);
 			collided = failure;
 		}
 	}
@@ -363,7 +374,7 @@ async function registerOrCover(
 		if (!isUniqueViolation(failure)) {
 			throw failure;
 		}
-		await refuseTheNameIfItWasTheName(flow.environment, columns);
+		await refuseTheNameIfItWasTheName(flow.environment, context, columns);
 		return cover(flow, context, columns, derived, {
 			kind: "taken",
 			owner: await addressOwner(flow.environment, columns.email),
@@ -393,7 +404,7 @@ export async function signUp(
 	if (columns.usernameKey !== null) {
 		const named = await environment.services.users.findUserByUsernameKey(columns.usernameKey);
 		if (named !== null) {
-			throw new VelveError("username_taken");
+			await refuseATakenName(context);
 		}
 	}
 

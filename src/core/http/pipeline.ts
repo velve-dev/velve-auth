@@ -293,6 +293,13 @@ async function createRequestContext(
 		plugin: environment.pluginContextOf(route),
 		enforceAccountRateLimit: accountBucket.consume,
 		admitsMailTo: (normalisedAddress) => admitsMailTo(route, call, environment, normalisedAddress),
+		enforceAddressRateLimitOf: (routeName, rule) =>
+			rule.perIpAddress === "none"
+				? Promise.resolve()
+				: consumeBucket(environment, routeName, rule.perIpAddress, {
+						kind: "ip_address",
+						ipAddress: call.ipAddress,
+					}),
 	};
 	deferredByContext.set(context, deferred);
 	return context;
