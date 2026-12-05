@@ -64,6 +64,25 @@ describe("the answer of an OAuth provider", () => {
 		await expect(read).rejects.toMatchObject({ code: "oauth_provider_error" });
 	});
 
+	it.each([
+		["an error status", 500],
+		["a redirect", 302],
+	])("is cancelled unread when it is %s", async (_case, status) => {
+		const endless = endlessAnswer();
+		const refused = new Response(endless.response.body, {
+			status,
+			headers: status === 302 ? { location: "https://elsewhere.example/" } : {},
+		});
+
+		const read = fetchJsonFromProvider(
+			answering(() => refused),
+			REQUEST,
+		);
+
+		await expect(read).rejects.toMatchObject({ code: "oauth_provider_error" });
+		expect(endless.cancelled()).toBe(true);
+	});
+
 	it("is read whole at exactly 256 KiB", async () => {
 		const read = fetchJsonFromProvider(
 			answering(() => new Response(jsonOfSize(256 * KIB), { status: 200 })),
