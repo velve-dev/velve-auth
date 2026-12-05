@@ -20,6 +20,13 @@ interface Racers {
 	readonly schema: string;
 }
 
+//a taken name draws the availability limit of its network (E-3991), which a race of many rounds is not about
+let connectionsMade = 0;
+function nextConnectionAddress(): string {
+	connectionsMade += 1;
+	return `10.${(connectionsMade >> 16) & 255}.${(connectionsMade >> 8) & 255}.${connectionsMade & 255}`;
+}
+
 async function openRacers(
 	prefix: string,
 	identity: VelveAuthConfig<IdentityMode>["identity"],
@@ -43,7 +50,7 @@ async function openRacers(
 				},
 				email: { send: () => Promise.resolve() },
 			} as VelveAuthConfig<IdentityMode>),
-			{ connectionAddress: () => "192.0.2.1" },
+			{ connectionAddress: nextConnectionAddress },
 		),
 	);
 	return { connections, handlers, schema: migrated.schema };
