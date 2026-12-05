@@ -1,18 +1,29 @@
 import type { Actor } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
 import { qualifiedTableName } from "../db/identifier.js";
+import { VelveError } from "../http/error-map.js";
 import type { KeyProvider } from "../keys/index.js";
 import { createArgon2idHash } from "../password/argon2.js";
 import type { ResolvedPasswordConfig } from "../password/config.js";
 import { createPasswordCredentialRepository, type SealedPhc } from "../password/credential.js";
 import { storedMemoryCeilingKiB } from "../password/limits.js";
-import { acceptNewPassword } from "../password/policy.js";
+import { acceptNewPassword, acceptSubmittedPassword } from "../password/policy.js";
 import { CREATED_SCHEME } from "../password/scheme.js";
 import type { KdfSemaphore } from "../password/semaphore.js";
 
 //a password is derived before any transaction opens as the kdf outlasts every statement
 export interface DerivedPassword {
 	readonly phc: string;
+}
+
+//the length depends only on the input, so it is judged before an account or a link is read (S-DOS-2)
+export function refuseAnUnacceptableLength(
+	plaintext: string,
+	config: ResolvedPasswordConfig,
+): void {
+	if (acceptSubmittedPassword(plaintext, config) === null) {
+		throw new VelveError("password_unacceptable");
+	}
 }
 
 export async function derivePassword(

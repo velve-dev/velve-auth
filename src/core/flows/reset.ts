@@ -64,7 +64,12 @@ import {
 	confirmUnderTheLock,
 	movesOfAMailboxProof,
 } from "./confirmation.js";
-import { type DerivedPassword, derivePassword, writePassword } from "./credential.js";
+import {
+	type DerivedPassword,
+	derivePassword,
+	refuseAnUnacceptableLength,
+	writePassword,
+} from "./credential.js";
 import {
 	type FlowEnvironment,
 	mailerOf,
@@ -333,12 +338,13 @@ export async function redeemReset(
 	context: RequestContext,
 	input: { readonly token: string; readonly newPassword: string },
 ): Promise<RedeemResetResult> {
+	refuseAnUnacceptableLength(input.newPassword, environment.services.password);
 	//an invented link costs no kdf (E-3979)
 	await refuseUnlessTheLinkStands(environment.services.driver, environment.services, {
 		token: input.token,
 		purpose: "password_reset",
 	});
-	//the policy, validate and the kdf need only the input and run before the token is spent (S-DOS-2)
+	//validate and the kdf run only for a standing link and before the token is spent (E-3979)
 	const derived = await derivePassword(
 		input.newPassword,
 		environment.services.password,
@@ -564,6 +570,7 @@ export async function redeemResetWithRecoveryCode(
 ): Promise<RedeemResetResult> {
 	//an attempt the account bucket refuses must derive nothing (S-RATE-7)
 	await context.enforceAccountRateLimit(comparisonFormOf(input.identifier));
+	refuseAnUnacceptableLength(input.newPassword, environment.services.password);
 	const { driver, schema, identity, keys } = environment.services;
 
 	const found = await findUserByIdentifier({
