@@ -139,6 +139,8 @@ const EXCEPTIONS: Readonly<Record<string, ExceptionClass>> = {
 		"credential under verification",
 	"src/core/factor/recovery/repository.ts#createRecoveryCodeRepository.pepperVersionsOf":
 		"credential under verification",
+	"src/core/factor/recovery/repository.ts#createRecoveryCodeRepository.holdsOneOf":
+		"credential under verification",
 	"src/core/factor/webauthn/credential-repository.ts#createWebAuthnCredentialRepository.findCredentialByCredentialId":
 		"credential under verification",
 	"src/core/factor/webauthn/credential-repository.ts#createWebAuthnCredentialRepository.recordAssertion":

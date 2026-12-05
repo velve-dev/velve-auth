@@ -7,7 +7,6 @@ import {
 	actorOfRedeemedOneTimeToken,
 } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
-import { lockAccountRow } from "../db/lock.js";
 import type { IssueAuthorisation } from "../db/repositories/session.js";
 import { newPasswordBindingOf } from "../factor/pending/binding.js";
 import {
@@ -54,6 +53,7 @@ import {
 	mintArtefact,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
+	refuseUnlessTheLinkStands,
 	refuseATokenWrittenBack,
 	refuseUnlessTheAddressIsStillTheAccounts,
 	sendOrUndo,
@@ -333,6 +333,11 @@ export async function redeemReset(
 	context: RequestContext,
 	input: { readonly token: string; readonly newPassword: string },
 ): Promise<RedeemResetResult> {
+	//an invented link costs no kdf (E-3979)
+	await refuseUnlessTheLinkStands(environment.services.driver, environment.services, {
+		token: input.token,
+		purpose: "password_reset",
+	});
 	//the policy, validate and the kdf need only the input and run before the token is spent (S-DOS-2)
 	const derived = await derivePassword(
 		input.newPassword,
@@ -559,11 +564,6 @@ export async function redeemResetWithRecoveryCode(
 ): Promise<RedeemResetResult> {
 	//an attempt the account bucket refuses must derive nothing (S-RATE-7)
 	await context.enforceAccountRateLimit(comparisonFormOf(input.identifier));
-	const derived = await derivePassword(
-		input.newPassword,
-		environment.services.password,
-		environment.semaphore,
-	);
 	const { driver, schema, identity, keys } = environment.services;
 
 	const found = await findUserByIdentifier({
@@ -588,17 +588,16 @@ export async function redeemResetWithRecoveryCode(
 					.filter((peppered) => peppered !== null)
 					.map((peppered) => peppered.codeHmac);
 
-	if (found === null) {
-		//an unknown account still locks and consumes as a known one does (S-TIM-6)
-		await driver.transaction(async (transaction) => {
-			await lockAccountRow(transaction, schema, userId);
-			await createRecoveryCodeRepository({ driver: transaction, schema }).consumeCode({
-				userId,
-				candidateHmacs: candidates,
-			});
-		});
+	//a code no account holds costs no kdf and no lock, whether the address has an account or not (E-3979)
+	const held = await codes.holdsOneOf({ userId, candidateHmacs: candidates });
+	if (found === null || !held) {
 		throw new ConcealedError("recovery_code_not_found");
 	}
+	const derived = await derivePassword(
+		input.newPassword,
+		environment.services.password,
+		environment.semaphore,
+	);
 	const replaced = await driver.transaction((transaction) =>
 		replacePassword(environment, context, {
 			transaction,

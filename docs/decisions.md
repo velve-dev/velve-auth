@@ -901,3 +901,4 @@ that states the rule.
 - **E-3976** — `user.enable` logs `account enabled` with the account id once its change has committed.
 - **E-3977** — An assertion whose backup eligibility differs from the one registered is refused before its counter is recorded, and only the backup state is refreshed by a sign-in.
 - **E-3978** — A WebAuthn ceremony whose client data says `crossOrigin: true` is refused as `origin_mismatch`, since the library is never run inside a frame of another site and so never reads `topOrigin`.
+- **E-3979** — A password reset refuses a link with no standing row, and a recovery-code reset a code no account holds, before deriving the new password, so an invented link, identifier or code costs no KDF and a wrong code runs the same statements for a known and an unknown address.

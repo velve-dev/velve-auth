@@ -17,6 +17,10 @@ export interface RecoveryCodeRepository {
 	}): Promise<number>;
 	deleteEveryCode(input: { readonly actor: Actor }): Promise<number>;
 	pepperVersionsOf(input: { readonly userId: string }): Promise<readonly number[]>;
+	holdsOneOf(input: {
+		readonly userId: string;
+		readonly candidateHmacs: readonly Uint8Array<ArrayBuffer>[];
+	}): Promise<boolean>;
 	//the removal proved the owner so it hands back that proof rather than a flag (E-612)
 	consumeCode(input: {
 		readonly userId: string;
@@ -57,6 +61,9 @@ VALUES ($1, $2, $3)`;
 	//validity is decided only by the statement that removes the row (S-RACE-2)
 	const pepperVersionsStatement = `SELECT DISTINCT key_version FROM ${table} WHERE user_id = $1`;
 
+	//a read only spares the kdf a code nobody holds, and the consume below still decides (S-RACE-2, E-3979)
+	const holdsStatement = `SELECT 1 AS held FROM ${table} WHERE user_id = $1 AND code_hmac = $2`;
+
 	//consumption is the one statement that removes the row (S-RACE-4)
 	const consumeStatement = `DELETE FROM ${table}
 WHERE user_id = $1 AND code_hmac = $2
@@ -91,6 +98,15 @@ RETURNING key_version`;
 				userId,
 			]);
 			return rows.map((row) => row.key_version);
+		},
+
+		async holdsOneOf({ userId, candidateHmacs }) {
+			let held = false;
+			for (const candidateHmac of candidateHmacs) {
+				const rows = await options.driver.query(holdsStatement, [userId, candidateHmac]);
+				held ||= rows.length === 1;
+			}
+			return held;
 		},
 
 		async consumeCode({ userId, candidateHmacs }) {

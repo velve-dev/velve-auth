@@ -265,7 +265,9 @@ sets the password, ends the account's sessions and signs the caller in with
 `status: "password_reset"`. On an account that also has TOTP or a passkey it
 answers `status: "second_factor_required"` instead, as `redeemReset` does, and
 `client.factor.totp.verify` or the passkey finishes the reset. An unknown account
-and a wrong code both answer `invalid_recovery_code`.
+and a wrong code both answer `invalid_recovery_code`, before the new password is
+derived, so neither costs a key derivation. `redeemReset` likewise refuses a link
+with no standing row before it derives.
 
 ## OAuth
 

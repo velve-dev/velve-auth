@@ -123,7 +123,8 @@ describe("the recovery-code reset counts one account however it is spelled (S-RA
 				"invalid_recovery_code",
 				"rate_limited",
 			]);
-			expect(outcomes.map((outcome) => outcome.derived)).toEqual([1, 1, 0]);
+			//a code no account holds is refused before the derivation (E-3979)
+			expect(outcomes.map((outcome) => outcome.derived)).toEqual([0, 0, 0]);
 			expect((await accountBucketsOfRoute()) - bucketsBefore).toBe(2);
 		},
 	);

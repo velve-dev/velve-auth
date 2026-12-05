@@ -25,7 +25,7 @@ import type {
 	OneTimeTokenPurpose,
 	OneTimeTokenSubject,
 } from "../token/purpose.js";
-import { toSecretToken } from "../token/secret-token.js";
+import { hashSecretToken, toSecretToken } from "../token/secret-token.js";
 
 export interface MintedArtefact extends IssuedOneTimeToken {
 	readonly purpose: OneTimeTokenPurpose;
@@ -202,6 +202,20 @@ export async function sendNoticeOrSkip(
 			errorClass: failure.name,
 			errorCode: failure.code,
 		});
+	}
+}
+
+//a link with no standing row is refused before any costly step, and only its redemption decides whether it holds (E-3979)
+export async function refuseUnlessTheLinkStands(
+	driver: Driver,
+	store: ArtefactStore,
+	attempt: { readonly token: string; readonly purpose: OneTimeTokenPurpose },
+): Promise<void> {
+	const row = await createOneTimeTokenRepository({ driver, schema: store.schema }).readOneTimeToken(
+		{ tokenSha256: hashSecretToken(toSecretToken(attempt.token)), purposes: [attempt.purpose] },
+	);
+	if (row === null) {
+		throw new ConcealedError("token_not_found");
 	}
 }
 
