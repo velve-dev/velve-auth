@@ -764,7 +764,11 @@ export function assembleVelveAuth<M extends IdentityMode>(
 				log("warn", "account disabled", { userId, reason });
 				await setDisabledUnderTheSeal(securityState, userId, true);
 			},
-			enable: ({ userId }) => setDisabledUnderTheSeal(securityState, userId, false),
+			//an enable is logged once it has committed, as an operator reads the log for who is back (E-3976)
+			enable: async ({ userId }) => {
+				await setDisabledUnderTheSeal(securityState, userId, false);
+				log("warn", "account enabled", { userId });
+			},
 			disableRecovery: ({ userId }) =>
 				switchRecoveryUnderTheSeal(securityState, operatorWarnings, { userId, disabled: true }),
 			enableRecovery: ({ userId }) =>
