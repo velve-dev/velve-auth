@@ -186,6 +186,9 @@ The other redeem calls are `client.email.redeemVerification`,
 `{ token }`. The first confirmation of an address ends every session of the
 account ([security](security.md#unconfirmed-addresses)); redeemed in a session
 of that account, the two `email` calls answer with a fresh one.
+A change link whose address the current rules would no longer accept as
+written, such as one mailed before an upgrade that refuses it, answers
+`invalid_token` and leaves the address as it was.
 
 `to` is always one normalised address. A request that names text which does not
 normalise to one address, such as a list, a line break or one of

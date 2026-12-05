@@ -3,6 +3,7 @@ import { refuseUnlessTheCallingSessionStandsUnderTheLock } from "../auth/routes.
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
+import { normaliseEmail } from "../identity/normalise.js";
 import { tellAfterSessionCreate } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
 import type { IssuedSession } from "../session/service.js";
@@ -30,12 +31,17 @@ import {
 } from "./environment.js";
 import type { ChangedUser } from "./results.js";
 
-//the address in a change token is normalised when minted and not when redeemed
+//the address in a change token is normalised when minted and checked again when redeemed
 const CHANGED_ADDRESS = "email";
 
+//a link minted under an older rule must not write an address the request would refuse now (E-3980)
 function addressIn(payload: Readonly<Record<string, unknown>> | null): string {
 	const address = payload?.[CHANGED_ADDRESS];
 	if (typeof address !== "string") {
+		throw new ConcealedError("token_not_found");
+	}
+	const normalised = normaliseEmail(address);
+	if (!normalised.accepted || normalised.value !== address) {
 		throw new ConcealedError("token_not_found");
 	}
 	return address;
