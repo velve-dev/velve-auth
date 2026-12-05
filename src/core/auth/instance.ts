@@ -366,6 +366,8 @@ async function setDisabledUnderTheSeal(
 		{ unproven: userId },
 		{
 			epoch: "keep",
+			//whoever began a pending sign-in may be why the account is disabled, so none completes after enable (E-3975)
+			moves: () => (disabled ? { retirePending: true } : {}),
 			write: (tx) =>
 				createUserRepository({ driver: tx, schema: securityState.schema }).setDisabledAt({
 					userId,

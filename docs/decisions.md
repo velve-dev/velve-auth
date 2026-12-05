@@ -897,3 +897,4 @@ that states the rule.
 - **E-3972** — The start refuses with `keys_unusable` a current key shorter than 256 bits, or one that is not AES-GCM for an `-enc` purpose and HMAC for every other purpose.
 - **E-3973** — A stored PBKDF2 hash whose output is longer than one digest block (32 bytes for SHA-256, 64 for SHA-512) is refused before deriving, as its cost would multiply the capped iterations.
 - **E-3974** — A sign-in that matched a bcrypt hash with a password longer than 72 bytes rehashes nothing, as bcrypt proved only the first 72 bytes and the submitted rest may not be the password the user chose.
+- **E-3975** — `user.disable` retires every pending sign-in and held back reset of the account, so none begun before it completes after `user.enable`; it keeps the sessions, which resolution refuses while the account is disabled.
