@@ -274,6 +274,7 @@ export type ConcealedReason =
 	| "rp_id_mismatch"
 	| "origin_mismatch"
 	| "user_not_verified"
+	| "backup_eligibility_changed"
 	| "credential_not_discoverable"
 	| "authenticator_not_allowed"
 	| "authenticator_not_allowed_on_assertion"
@@ -356,6 +357,7 @@ const VISIBLE_CODE_BY_CONCEALED_REASON: Readonly<Record<ConcealedReason, VelveEr
 	rp_id_mismatch: "webauthn_credential_rejected",
 	origin_mismatch: "webauthn_credential_rejected",
 	user_not_verified: "webauthn_credential_rejected",
+	backup_eligibility_changed: "webauthn_credential_rejected",
 	//a registration in a session names its own refusal as nothing about another account is learned (E-3813)
 	credential_not_discoverable: "webauthn_credential_not_discoverable",
 	//a registration in a session names its own refusal as the list is the caller's own account's (E-3848)

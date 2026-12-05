@@ -257,7 +257,6 @@ describe("recording an assertion", () => {
 		const written = await repository.recordAssertion({
 			verified: { ...belongingToA, userId: b },
 			signCount: 4242,
-			isBackupEligible: true,
 			isCurrentlyBackedUp: true,
 		});
 
@@ -285,7 +284,6 @@ describe("recording an assertion", () => {
 		const written = await repository.recordAssertion({
 			verified: own,
 			signCount: 4242,
-			isBackupEligible: true,
 			isCurrentlyBackedUp: true,
 		});
 

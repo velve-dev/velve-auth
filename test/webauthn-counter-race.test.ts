@@ -68,13 +68,11 @@ describe("the stored signature counter under assertions that read the same row",
 		await repository.recordAssertion({
 			verified: readByBoth,
 			signCount: 40,
-			isBackupEligible: false,
 			isCurrentlyBackedUp: false,
 		});
 		const second = await repository.recordAssertion({
 			verified: readByBoth,
 			signCount: 3,
-			isBackupEligible: false,
 			isCurrentlyBackedUp: false,
 		});
 
@@ -111,7 +109,6 @@ describe("the stored signature counter under assertions that read the same row",
 			}).recordAssertion({
 				verified: readByOriginal,
 				signCount: 12,
-				isBackupEligible: false,
 				isCurrentlyBackedUp: false,
 			});
 			originalHasWritten();

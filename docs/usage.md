@@ -253,7 +253,9 @@ reads answers `invalid_input` if it holds a NUL byte or a lone surrogate.
 
 A passkey sign-in uses `client.signIn.passkey.start({})` and `finish`. During a
 pending sign-in, `client.factor.recovery.verify({ code })` replaces the TOTP
-code.
+code. An assertion whose backup eligibility differs from the one registered
+answers `webauthn_credential_rejected`; a passkey's backup state is updated at
+every sign-in, its eligibility never.
 
 A user who lost the password can reset it with a recovery code, without email:
 `client.password.redeemResetWithRecoveryCode({ username, recoveryCode, newPassword })`,

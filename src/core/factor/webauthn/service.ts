@@ -539,10 +539,13 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 			credentialId: input.stored.credentialId,
 			publicKey: input.stored.publicKey,
 		});
+		//backup eligibility is fixed when a credential is created, so an assertion that reports another is refused (E-3977)
+		if ((credentialDeviceType === "multiDevice") !== input.stored.presented.isBackupEligible) {
+			throw new ConcealedError("backup_eligibility_changed");
+		}
 		const recorded = await credentials.recordAssertion({
 			verified: input.stored,
 			signCount: newCounter,
-			isBackupEligible: credentialDeviceType === "multiDevice",
 			isCurrentlyBackedUp: credentialBackedUp,
 		});
 		if (recorded === null) {
