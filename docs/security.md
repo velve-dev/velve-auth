@@ -112,7 +112,7 @@ request body.
   the account exists, using a dummy hash for an unknown name, and answers
   `invalid_credentials` for every kind of failure.
 - Sign-up with a taken address answers like a new sign-up and emails the owner
-  a sign-in link instead. Reset and change requests answer the same for unknown
+  a notice without a link instead. Reset and change requests answer the same for unknown
   addresses.
 - The real reason of a refusal goes only to your `log`. An unexpected error is
   logged by its class, its own code and the `at` lines of its stack, never by

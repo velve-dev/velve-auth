@@ -31,7 +31,7 @@ that states the rule.
 - **S-ENUM-1** — `POST /sign-in/password` with a wrong password answers an existing and an unknown identifier with the same status, headers (apart from `Date`) and body bytes.
 - **S-ENUM-2** — `POST /sign-in/password` with a wrong password answers the same for a missing, unconfirmed, confirmed, disabled or password-less account.
 - **S-ENUM-3** — `POST /sign-up` answers a taken and a free email with the same status, headers and body bytes, apart from fields the caller sent.
-- **S-ENUM-4** — `POST /sign-up` with a taken email sends one message to the existing address, with a sign-in link instead of a confirmation link.
+- **S-ENUM-4** — `POST /sign-up` with a taken email sends one message to the existing address, a notice without a link (E-619), instead of a confirmation link.
 - **S-ENUM-5** — `POST /password/request-reset` and `POST /email/request-change` answer the same bytes for existing and unknown addresses.
 - **S-ENUM-6** — The true reason of every refused sign-in is logged, and logged and delivered reasons split in exactly one place.
 - **S-ENUM-7** — In mode `email` no endpoint answers whether an address exists.
