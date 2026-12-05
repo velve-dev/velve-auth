@@ -123,6 +123,10 @@ current.user.id;          // the account
 current.session.factors;  // ["password"], ["password", "totp"], ["webauthn"], ...
 ```
 
+A passkey sign-in records `["webauthn"]` and counts as one factor, whatever the
+authenticator verified locally. A magic-link sign-in records `[]`: the mailbox
+is not a factor.
+
 ## The client
 
 ```ts

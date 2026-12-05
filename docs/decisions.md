@@ -909,3 +909,4 @@ that states the rule.
 - **E-3984** — 3.0 exports no SQL for the sweep; `maintenance.sweep()` is the only way to delete expired rows, so what it deletes and when follows the library's own clock and grace.
 - **E-3985** — The default `password.minimumLength` stays 8, the floor, below the 15 NIST SP 800-63B asks of a single factor, so an upgrade turns away no password a 2.x account could set; an application raises it.
 - **E-3986** — The default session deadlines, idle 7 days and absolute 30 days, suit AAL1; an application that needs AAL2 shortens them through `session`.
+- **E-3987** — A passkey sign-in records the factor `webauthn` alone and a magic-link sign-in records none, whatever the authenticator or the mailbox proved.
