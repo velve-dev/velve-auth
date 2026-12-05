@@ -139,6 +139,12 @@ export interface ArtefactMailer extends ArtefactStore {
 }
 
 /** the one address a mailed request names, normalised, or invalid_input for anything else */
+/** whether the text is one address a mail may be sent to as written */
+export function isMailableAddress(text: string): boolean {
+	const normalised = normaliseEmail(text);
+	return normalised.accepted && normalised.value === text;
+}
+
 export function mailableAddressOf(text: string): string {
 	const normalised = normaliseEmail(text);
 	if (!normalised.accepted) {
@@ -159,8 +165,7 @@ export class UnmailableRecipient extends Error {
 
 //a mailer reads a line break as a header and a comma as a recipient, so only one normalised address is handed over (E-3961)
 function refuseARecipientThatIsNotOneAddress(to: string): void {
-	const normalised = normaliseEmail(to);
-	if (!normalised.accepted || normalised.value !== to) {
+	if (!isMailableAddress(to)) {
 		throw new UnmailableRecipient();
 	}
 }

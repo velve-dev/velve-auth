@@ -15,6 +15,7 @@ import {
 	type WebAuthnService,
 } from "../factor/webauthn/service.js";
 import {
+	isMailableAddress,
 	mailableAddressOf,
 	mintArtefact,
 	movesOfSpentToken,
@@ -136,6 +137,10 @@ async function candidateHmacsOf(
 //a disabled, switched-off or already recovering account must cost what a wrong code costs (S-ENUM-10)
 function refuseUnlessTheAccountMayBeRecovered(read: SecurityStateRead): void {
 	if (read.disabled || read.recoveryDisabled || read.passkeyRecovery !== null) {
+		throw new ConcealedError("passkey_recovery_refused_for_account");
+	}
+	//the owner can stop a recovery only through its started notice, so none starts that no notice reaches (E-3982)
+	if (read.email !== null && !isMailableAddress(read.email)) {
 		throw new ConcealedError("passkey_recovery_refused_for_account");
 	}
 }

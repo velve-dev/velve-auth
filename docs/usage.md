@@ -200,8 +200,10 @@ by its address and can change it, and no new address ever holds one, but
 nothing is mailed to it: a confirmation resend answers `address_not_mailable`
 (409) and spends its link, and a notice to it, such as the one to the old
 address after a change, is skipped and logged as `notice_not_sent` with
-`errorClass: "UnmailableRecipient"`. After the upgrade, this finds those
-accounts so you can ask their owners to change the address:
+`errorClass: "UnmailableRecipient"`. A passkey recovery does not start for it
+and answers `passkey_recovery_failed`, as no notice could tell the owner. After
+the upgrade, this finds those accounts so you can ask their owners to change the
+address:
 
 ```sql
 SELECT id, email FROM velve.user WHERE email ~ '[][()<>:;\\,"]'
