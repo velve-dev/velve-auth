@@ -111,7 +111,8 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 		}
 	}
 
-	//an account across every network may spend what twenty networks may (E-3856), an inbox what four may (E-3859)
+	//an account across every network may spend what twenty networks may (E-3856)
+	//an inbox across every network may receive what four networks may (E-3859)
 	async function ceilingUnder(pepper: Pepper, request: RateLimitRequest): Promise<Ceiling | null> {
 		const { scope } = request;
 		if (scope.kind === "account_and_address") {
