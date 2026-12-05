@@ -1,7 +1,7 @@
 import { pbkdf2Async } from "@noble/hashes/pbkdf2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import type { CHash } from "@noble/hashes/utils.js";
-import { pbkdf2CostIsAcceptable } from "../limits.js";
+import { pbkdf2CostIsAcceptable, pbkdf2WorkIsAcceptable } from "../limits.js";
 import { integerParameter, type PhcString } from "../phc.js";
 import type { AcceptedPassword } from "../policy.js";
 import { asDerivedKey, derivedKeysAreEqual } from "../secret.js";
@@ -39,8 +39,7 @@ export function readPbkdf2(stored: PhcString): Pbkdf2Inputs | null {
 		stored.hash === undefined ||
 		//an empty output is refused by both derivations before they start (S-TIM-2)
 		stored.hash.length === 0 ||
-		//every output block repeats the iterations, so one block is all an import may cost (E-3973)
-		stored.hash.length > digest.blockBytes
+		!pbkdf2WorkIsAcceptable(iterations, Math.ceil(stored.hash.length / digest.blockBytes))
 	) {
 		return null;
 	}

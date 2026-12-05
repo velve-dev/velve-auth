@@ -402,9 +402,10 @@ creates Argon2id. After a successful sign-in with an older hash it rehashes in
 the background, after the answer is sent, except after a bcrypt match with a
 password longer than 72 bytes: bcrypt proved only the first 72, so the hash
 stays bcrypt. `password.acceptLegacy` lists the
-legacy schemes still accepted, all seven by default. A PBKDF2 hash may store
-at most one digest block (32 bytes for SHA-256, 64 for SHA-512); a longer one
-never verifies.
+legacy schemes still accepted, all seven by default. A PBKDF2 hash verifies
+only while its iterations times its output blocks (32 bytes for SHA-256, 64 for
+SHA-512) stay within 2,000,000; a 64-byte PBKDF2-SHA256 hash at 600,000
+iterations is fine, one at 1,000,001 is not.
 
 The schema has columns for an import (`user.imported_from`, `imported_at`,
 `velve.import_mapping`, `velve.password_reset_required`), but there is no import
