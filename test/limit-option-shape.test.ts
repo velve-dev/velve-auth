@@ -21,6 +21,8 @@ const REVIEWED_MEMBERS: Readonly<Record<string, string>> = {
 	clock: "where the instant of a check comes from",
 	config: "the optional configuration below",
 	driver: "the database the one statement runs on",
+	drawIfStanding:
+		"draw a bucket named under the pepper before a rotation only while its row stands (E-3993)",
 	ceiling: "the count a failure counter stops at, so it is forgotten within a bounded time",
 	draw: "take one token and report the level that is left",
 	giveBack: "return one token a draw took, never above the capacity",
@@ -39,6 +41,7 @@ const REVIEWED_MEMBERS: Readonly<Record<string, string>> = {
 	routeFlood: "the per-route alarm",
 	routeName: "the resolved route name a key is scoped to",
 	rule: "a capacity and a refill rate",
+	standingOnly: "whether a draw counts only against a bucket whose row still stands (E-3993)",
 	schema: "the PostgreSQL schema holding velve.rate_bucket",
 	tokens: "the level a bucket currently holds",
 	updatedAt: "when the level was last written",

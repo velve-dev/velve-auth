@@ -21,6 +21,8 @@ interface TokenBucketReturn {
 
 interface TokenBucketStore {
 	draw(input: TokenBucketDraw): Promise<number>;
+	/** draws a bucket only while its row stands, and leaves its expiry where it was */
+	drawIfStanding(input: TokenBucketDraw): Promise<number | null>;
 	giveBack(input: TokenBucketReturn): Promise<void>;
 }
 
@@ -57,6 +59,15 @@ SET tokens = LEAST($2, GREATEST(0, ${storedLevel}
     expires_at = $5::timestamptz + make_interval(secs => $3::double precision)
 RETURNING tokens`;
 
+	//a bucket named under a pepper before a rotation counts until it runs out and is never kept alive (E-3993)
+	const drawStandingStatement = `UPDATE ${table}
+/* no owner predicate: S-RATE-7 — a rate bucket is keyed by a digest and has no owner column */
+SET tokens = LEAST($2, GREATEST(0, ${storedLevel}
+      + GREATEST(0, EXTRACT(EPOCH FROM $4::timestamptz - ${table}.updated_at)) * $3)) - 1,
+    updated_at = $4::timestamptz
+WHERE bucket_key = $1 AND expires_at > $4::timestamptz
+RETURNING tokens`;
+
 	const giveBackStatement = `UPDATE ${table}
 /* no owner predicate: S-RATE-7 — a rate bucket is keyed by a digest and has no owner column */
 SET tokens = LEAST($2, ${storedLevel} + 1)
@@ -75,6 +86,16 @@ WHERE bucket_key = $1`;
 				throw new RateBucketUnwritten();
 			}
 			return tokensOf(row.tokens);
+		},
+
+		async drawIfStanding(input) {
+			const [row] = await options.driver.query<{ tokens: unknown }>(drawStandingStatement, [
+				input.bucketKey,
+				input.capacity,
+				input.refillPerSecond,
+				input.observedAt.toISOString(),
+			]);
+			return row === undefined ? null : tokensOf(row.tokens);
 		},
 
 		async giveBack(input) {
