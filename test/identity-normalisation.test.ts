@@ -62,6 +62,16 @@ describe("email normalisation", () => {
 	it("refuses an address longer than the RFC 5321 path", () => {
 		expect(emailRejection(`${"a".repeat(250)}@example.com`)).toBe("too_long");
 	});
+
+	//a sendmail-style transport reads a leading hyphen as an option and a pipe as a command
+	it("refuses an address a mail transport could read as an option or a command", () => {
+		expect(emailRejection("-oQ/tmp@example.com")).toBe("malformed");
+		expect(emailRejection("  -alice@example.com")).toBe("malformed");
+		expect(emailRejection("|/bin/true@example.com")).toBe("malformed");
+		expect(emailRejection("alice|bob@example.com")).toBe("malformed");
+		expect(normalisedEmail("alice-bob@example.com")).toBe("alice-bob@example.com");
+		expect(normalisedEmail("alice@my-host.example.com")).toBe("alice@my-host.example.com");
+	});
 });
 
 describe("username normalisation", () => {
