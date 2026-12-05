@@ -894,3 +894,4 @@ that states the rule.
 - **E-3969** — Every route declares `invalid_input`, `request_too_large` and `internal_error`, which the route builder adds to its own codes, since the handler answers them on any route.
 - **E-3970** — `maintenance.sweep()` deletes and counts in one statement per table and carries one row per table into the process, whatever the table holds.
 - **E-3971** — The sweep keeps a rate bucket one hour past its expiry, since the expiry comes from the application clock and the sweep reads the database clock.
+- **E-3972** — The start refuses with `keys_unusable` a current key shorter than 256 bits, or one that is not AES-GCM for an `-enc` purpose and HMAC for every other purpose.

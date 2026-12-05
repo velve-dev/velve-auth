@@ -3,8 +3,12 @@ import { isUsableBucketRule } from "../http/rate-limit.js";
 import type { RouteMetadata } from "../http/route.js";
 import { KEY_PURPOSES, type KeyProvider, type KeyPurpose } from "../keys/index.js";
 import { isStorableKeyVersion } from "../keys/key-version.js";
-import { isKeyShaped, keyTakesMac, sameKeyFingerprintOf } from "../keys/mac.js";
-import { type IntegrityKeyPurpose, isIntegrityPurpose } from "../keys/purpose.js";
+import { hasFullKeyLength, isKeyShaped, keyTakesMac, sameKeyFingerprintOf } from "../keys/mac.js";
+import {
+	type IntegrityKeyPurpose,
+	isEncryptionPurpose,
+	isIntegrityPurpose,
+} from "../keys/purpose.js";
 import { type GenericProviderConfig, KNOWN_PROVIDERS } from "../oauth/config.js";
 import { isUsableProofOfWorkConfig } from "../pow/config.js";
 import { isUsablePasskeyRecoveryConfig } from "../recovery/config.js";
@@ -391,7 +395,12 @@ export async function assertKeysAnswerForEveryPurpose(keys: KeyProvider): Promis
 	for (const purpose of KEY_PURPOSES) {
 		const current = await keys.current(purpose).catch(() => null);
 		//a version no key_version column holds would refuse every write under it (E-3329)
-		if (current === null || !isStorableKeyVersion(current.version) || !isKeyShaped(current.key)) {
+		if (
+			current === null ||
+			!isStorableKeyVersion(current.version) ||
+			!isKeyShaped(current.key) ||
+			!hasFullKeyLength(current.key, isEncryptionPurpose(purpose))
+		) {
 			throw new VelveStartupError("keys_unusable");
 		}
 		if (isIntegrityPurpose(purpose) && !(await keyTakesMac(current.key))) {

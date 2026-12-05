@@ -52,6 +52,10 @@ it outside the database:
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 ```
 
+A `KeyProvider` of your own must answer every purpose with a key of at least
+256 bits: AES-GCM for the `-enc` purposes, HMAC for the others. A shorter key
+refuses the start with `keys_unusable`.
+
 | Option | Default | Meaning |
 |---|---|---|
 | `database`, `identity.mode`, `keys`, `origins` | required | driver, `"email"` / `"username"` / `"username_email"`, key provider, allowed origins |
