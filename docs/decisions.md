@@ -903,3 +903,4 @@ that states the rule.
 - **E-3978** — A WebAuthn ceremony whose client data says `crossOrigin: true` is refused as `origin_mismatch`, since the library is never run inside a frame of another site and so never reads `topOrigin`.
 - **E-3979** — A password reset refuses a link with no standing row, and a recovery-code reset a code no account holds, before deriving the new password, so an invented link, identifier or code costs no KDF and a wrong code runs the same statements for a known and an unknown address.
 - **E-3980** — An address change link is refused as `invalid_token` at its redemption unless the address it carries is still accepted and unchanged by the current normalisation.
+- **E-3981** — An address that starts with `-` or holds `|` is refused as `malformed` for a new or mailed address, since a sendmail-style transport reads them as an option or a command, while a lookup still finds such a stored address.

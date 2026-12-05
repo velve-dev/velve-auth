@@ -192,7 +192,8 @@ written, such as one mailed before an upgrade that refuses it, answers
 
 `to` is always one normalised address. A request that names text which does not
 normalise to one address, such as a list, a line break or one of
-`( ) < > [ ] : ; \ , "`, answers `invalid_input` and sends nothing.
+`( ) < > [ ] : ; \ , " |`, or that starts with `-`, answers `invalid_input` and
+sends nothing.
 
 2.x stored addresses holding those characters. Such an account still signs in
 by its address and can change it, and no new address ever holds one, but
