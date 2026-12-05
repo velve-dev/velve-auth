@@ -85,7 +85,7 @@ describe("the redemption of an address change", () => {
 		);
 
 		expect(answer.status).toBe(400);
-		expect(((await answer.json()) as { error: string }).error).toBe("invalid_token");
+		expect(((await answer.json()) as { error: { code: string } }).error.code).toBe("invalid_token");
 		expect(await storedAddressOf(account.userId)).toBe(account.email);
 	});
 
