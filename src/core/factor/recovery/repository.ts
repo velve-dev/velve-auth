@@ -61,7 +61,7 @@ VALUES ($1, $2, $3)`;
 	//validity is decided only by the statement that removes the row (S-RACE-2)
 	const pepperVersionsStatement = `SELECT DISTINCT key_version FROM ${table} WHERE user_id = $1`;
 
-	//a read only spares the kdf a code nobody holds, and the consume below still decides (S-RACE-2, E-3979)
+	//a read only spares the kdf a code nobody holds, and the consume below still decides (E-3979)
 	const holdsStatement = `SELECT 1 AS held FROM ${table} WHERE user_id = $1 AND code_hmac = $2`;
 
 	//consumption is the one statement that removes the row (S-RACE-4)
