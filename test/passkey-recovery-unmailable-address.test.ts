@@ -56,13 +56,14 @@ describe("a passkey recovery for an account whose stored address cannot be maile
 			await storeAddress(account.userId, address);
 			const token = await linkMintedFor(account.userId, address);
 			const sentBefore = bench.sent.length;
+			const tokensBefore = await countOf(bench, "one_time_token", account.userId);
 
 			const answer = await startRecovery(bench, token, code ?? "");
 
 			expect(answer.status).toBe(400);
 			expect(await errorCodeOf(answer)).toBe("passkey_recovery_failed");
 			expect(await countOf(bench, "recovery_code", account.userId)).toBe(10);
-			expect(await countOf(bench, "one_time_token", account.userId)).toBe(1);
+			expect(await countOf(bench, "one_time_token", account.userId)).toBe(tokensBefore);
 			expect(bench.sent.slice(sentBefore)).toStrictEqual([]);
 		},
 	);
