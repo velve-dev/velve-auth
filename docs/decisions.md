@@ -912,3 +912,4 @@ that states the rule.
 - **E-3987** — A passkey sign-in records the factor `webauthn` alone and a magic-link sign-in records none, whatever the authenticator or the mailbox proved.
 - **E-3988** — A change of username is not sealed, since a username is an identifier and no way in, and changing it ends no session.
 - **E-3989** — `user.disable` names its account through an actor of its own, under which it withdraws a waiting passkey recovery as the recovery switch does (E-3774).
+- **E-3990** — A route that declares an account limit draws it on every path, a malformed identifier under its comparison form included, and one that answers without drawing it fails closed with `internal_error`.

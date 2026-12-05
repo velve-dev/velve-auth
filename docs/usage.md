@@ -355,7 +355,11 @@ A plugin (`VelvePlugin`) has an `id` and can add:
   `route_name_segment_reserved`. They always run the origin check and cannot
   replace a core route. The handler gets a
   `PluginRequestContext`: `session`, `ipAddress`, `userAgent`, `plugin` and
-  `enforceAccountRateLimit`, but no token and no cookie writer.
+  `enforceAccountRateLimit`, but no token and no cookie writer. A route that
+  declares a `perAccount` limit must call `enforceAccountRateLimit` on every
+  path, refusals included; one that answers without it answers 500
+  `internal_error` and logs `route declares an account rate limit it never
+  consumed`.
 - `migrations` that create tables named `<id>_…`. `migrate()` applies them after
   the core migrations.
 - `hooks`: `beforeSignIn`, `afterSignIn`, `beforeUserCreate`,
