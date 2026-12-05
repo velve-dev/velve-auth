@@ -255,7 +255,8 @@ A passkey sign-in uses `client.signIn.passkey.start({})` and `finish`. During a
 pending sign-in, `client.factor.recovery.verify({ code })` replaces the TOTP
 code. An assertion whose backup eligibility differs from the one registered
 answers `webauthn_credential_rejected`; a passkey's backup state is updated at
-every sign-in, its eligibility never.
+every sign-in, its eligibility never. A ceremony run in a frame of another
+site (`crossOrigin: true` in its client data) is refused.
 
 A user who lost the password can reset it with a recovery code, without email:
 `client.password.redeemResetWithRecoveryCode({ username, recoveryCode, newPassword })`,

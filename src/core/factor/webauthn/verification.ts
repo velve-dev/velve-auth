@@ -30,6 +30,10 @@ export function clientDataOrigin(clientDataJSON: string): string | null {
 	if (!isRecord(parsed)) {
 		return null;
 	}
+	//the library is never embedded in another site, so a ceremony run in a frame of one has no origin it accepts (E-3978)
+	if (ownField(parsed, "crossOrigin") === true) {
+		return null;
+	}
 	const origin = ownField(parsed, "origin");
 	return typeof origin === "string" ? origin : null;
 }
