@@ -22,7 +22,8 @@ vi.doMock("hash-wasm", () => {
 
 const { toWebHandler } = await import("../src/core/http/web-handler.js");
 const { createVelveAuth } = await import("../src/index.js");
-const { configFor } = await import("./auth-fixtures.js");
+const { configFor, confirmAddressUnder, testKeyProvider } = await import("./auth-fixtures.js");
+const { DEFAULT_COOKIE_NAMES } = await import("../src/core/http/cookies.js");
 const { dropSchema, openMigratedSchema } = await import("./db-fixtures.js");
 const { postTo } = await import("./flows-fixtures.js");
 
@@ -54,13 +55,18 @@ function spellingsOf(local: string): readonly string[] {
  */
 describe("the recovery-code reset counts one account however it is spelled (S-RATE-7)", () => {
 	let mount: { connection: Connection; schema: string; handler: Handler };
+	//a code the account holds, so a refused third attempt shows the bucket and not the code stopped it
+	let heldCode = "";
 
 	beforeAll(async () => {
-		const { connection, schema } = await openMigratedSchema("recoveryrate");
+		const migrated = await openMigratedSchema("recoveryrate");
+		const { connection, schema } = migrated;
+		const keys = testKeyProvider();
 		const auth = createVelveAuth(
 			configFor({
 				database: connection,
 				schema,
+				keys,
 				rateLimit: {
 					perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
 					perAccount: { capacity: ACCOUNT_CAPACITY, refillPerSecond: 0 },
@@ -77,6 +83,16 @@ describe("the recovery-code reset counts one account however it is spelled (S-RA
 			postTo("/sign-up", { email: "present@example.com", password: NEW_PASSWORD }),
 		);
 		expect(created.status).toBe(200);
+		await confirmAddressUnder(migrated, keys, "present@example.com");
+		const session = created.headers
+			.getSetCookie()
+			.map((header) => header.split(";")[0] ?? "")
+			.find((pair) => pair.startsWith(`${DEFAULT_COOKIE_NAMES.session}=`));
+		const generated = await mount.handler(
+			postTo("/factor/recovery/generate", {}, { Cookie: session ?? "" }),
+		);
+		expect(generated.status).toBe(200);
+		heldCode = ((await generated.json()) as { codes: readonly string[] }).codes[0] ?? "";
 	});
 
 	afterAll(async () => {
@@ -96,12 +112,14 @@ describe("the recovery-code reset counts one account however it is spelled (S-RA
 		return Number(rows[0]?.count);
 	}
 
+	//two wrong codes, then the account's own code, each under another spelling
 	async function attemptsAcross(local: string) {
 		const outcomes: { code: string; derived: number }[] = [];
-		for (const email of spellingsOf(local)) {
+		const codes = [WRONG_CODE, WRONG_CODE, heldCode];
+		for (const [index, email] of spellingsOf(local).entries()) {
 			const before = derivations.length;
 			const answer = await mount.handler(
-				postTo(ROUTE, { email, recoveryCode: WRONG_CODE, newPassword: NEW_PASSWORD }),
+				postTo(ROUTE, { email, recoveryCode: codes[index], newPassword: NEW_PASSWORD }),
 			);
 			outcomes.push({ code: await codeOf(answer), derived: derivations.length - before });
 		}
@@ -123,7 +141,7 @@ describe("the recovery-code reset counts one account however it is spelled (S-RA
 				"invalid_recovery_code",
 				"rate_limited",
 			]);
-			//a code no account holds is refused before the derivation (E-3979)
+			//a wrong code derives nothing (E-3979), and the bucket stops even the account's own code
 			expect(outcomes.map((outcome) => outcome.derived)).toEqual([0, 0, 0]);
 			expect((await accountBucketsOfRoute()) - bucketsBefore).toBe(2);
 		},
