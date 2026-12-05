@@ -268,7 +268,8 @@ describe("an account that becomes unrecoverable between start and finish", () =>
 		const signedIn = await signInWithPasskey(bench, held);
 
 		expect(signedIn.status).toBe(401);
-		expect(await countOf(bench, "passkey_recovery", account.userId)).toBe(1);
+		//the disable withdraws the waiting recovery rather than only pausing it (E-3989)
+		expect(await countOf(bench, "passkey_recovery", account.userId)).toBe(0);
 		expect(await countOf(bench, "password_credential", account.userId)).toBe(1);
 		expect(bench.sent.some((sent) => sent.kind === "passkey_recovery_completed")).toBe(false);
 	}, 30_000);

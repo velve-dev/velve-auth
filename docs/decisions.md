@@ -897,7 +897,7 @@ that states the rule.
 - **E-3972** — The start refuses with `keys_unusable` a current key shorter than 256 bits, or one that is not AES-GCM for an `-enc` purpose and HMAC for every other purpose.
 - **E-3973** — A stored PBKDF2 hash whose output is longer than one digest block (32 bytes for SHA-256, 64 for SHA-512) is refused before deriving, as its cost would multiply the capped iterations.
 - **E-3974** — A sign-in that matched a bcrypt hash with a password longer than 72 bytes rehashes nothing, as bcrypt proved only the first 72 bytes and the submitted rest may not be the password the user chose.
-- **E-3975** — `user.disable` retires every pending sign-in and held back reset of the account, so none begun before it completes after `user.enable`; it keeps the sessions, which resolution refuses while the account is disabled.
+- **E-3975** — `user.disable` retires every pending sign-in, held back reset and mailed link into the account and withdraws a waiting passkey recovery, so none begun before it completes after `user.enable`; it keeps the sessions, which resolution refuses while the account is disabled.
 - **E-3976** — `user.enable` logs `account enabled` with the account id once its change has committed.
 - **E-3977** — An assertion whose backup eligibility differs from the one registered is refused before its counter is recorded, and only the backup state is refreshed by a sign-in.
 - **E-3978** — A WebAuthn ceremony whose client data says `crossOrigin: true` is refused as `origin_mismatch`, since the library is never run inside a frame of another site and so never reads `topOrigin`.
@@ -911,3 +911,4 @@ that states the rule.
 - **E-3986** — The default session deadlines, idle 7 days and absolute 30 days, suit AAL1; an application that needs AAL2 shortens them through `session`.
 - **E-3987** — A passkey sign-in records the factor `webauthn` alone and a magic-link sign-in records none, whatever the authenticator or the mailbox proved.
 - **E-3988** — A change of username is not sealed, since a username is an identifier and no way in, and changing it ends no session.
+- **E-3989** — `user.disable` names its account through an actor of its own, under which it withdraws a waiting passkey recovery as the recovery switch does (E-3774).

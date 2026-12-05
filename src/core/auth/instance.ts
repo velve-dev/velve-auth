@@ -1,3 +1,4 @@
+import { actorOfAccountSwitch } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
 import type { MigrationReport } from "../db/migration.js";
 import { runMigrations } from "../db/migration-runner.js";
@@ -54,6 +55,7 @@ import { assertNoCoreRouteIsOverwritten, createPluginRuntime } from "../plugin/r
 import { type PluginSurface, pluginRoutes } from "../plugin/routes.js";
 import { createProofOfWork, type ProofOfWork } from "../pow/gate.js";
 import { type ProofOfWorkSurface, proofOfWorkRoutes } from "../pow/routes.js";
+import { createPasskeyRecoveryRepository } from "../recovery/repository.js";
 import type { PasskeyRecoverySurface } from "../recovery/routes.js";
 import type { SecurityStateAnchorPort } from "../security-state/anchor.js";
 import {
@@ -61,6 +63,7 @@ import {
 	setAuthenticatorAllowlist,
 } from "../security-state/authenticator-allowlist.js";
 import { DEFAULT_LIMITS, resolveLimits } from "../security-state/limits.js";
+import { LINKS_INTO_THE_ACCOUNT } from "../security-state/read.js";
 import { setRecoveryDisabled } from "../security-state/recovery-switch.js";
 import {
 	attemptSealOf,
@@ -367,13 +370,22 @@ async function setDisabledUnderTheSeal(
 		{
 			epoch: "keep",
 			//whoever began a pending sign-in may be why the account is disabled, so none completes after enable (E-3975)
-			moves: () => (disabled ? { retirePending: true } : {}),
-			write: (tx) =>
-				createUserRepository({ driver: tx, schema: securityState.schema }).setDisabledAt({
+			moves: () => (disabled ? { retire: LINKS_INTO_THE_ACCOUNT, retirePending: true } : {}),
+			write: async (tx) => {
+				await createUserRepository({ driver: tx, schema: securityState.schema }).setDisabledAt({
 					userId,
 					disabled,
-				}),
-			after: (read) => componentsAfter(read, { disabled }),
+				});
+				if (disabled) {
+					//a recovery still waiting is cancelled, as the recovery switch cancels it (E-3774)
+					await createPasskeyRecoveryRepository({
+						driver: tx,
+						schema: securityState.schema,
+					}).withdrawHeldPasskey({ actor: actorOfAccountSwitch(userId) });
+				}
+			},
+			after: (read) =>
+				componentsAfter(read, disabled ? { disabled, passkeyRecovery: null } : { disabled }),
 		},
 	);
 }

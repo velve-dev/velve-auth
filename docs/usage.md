@@ -174,8 +174,9 @@ await auth.signIn.password({
 `auth.user.findById`, `findByEmail`, `findByUsername`, `disable`, `enable` and
 `delete` have no HTTP route. Call them after your own authorization check.
 `disable` keeps the account's sessions, which resolve to nothing until
-`enable`, and ends every pending sign-in, so none begun before it completes
-after `enable`. Both write a `warn` line with the account id to your `log`.
+`enable`. It ends every pending sign-in, retires every mailed reset, sign-in and
+recovery link, and withdraws a passkey recovery waiting out its period, so none
+begun before it completes after `enable`. Both write a `warn` line with the account id to your `log`.
 
 ## Emails and links
 
