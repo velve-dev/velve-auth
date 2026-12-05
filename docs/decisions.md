@@ -892,3 +892,4 @@ that states the rule.
 - **E-3967** — Every route that finishes a WebAuthn ceremony reads its `response` with the registration or authentication validator, so a malformed one answers `invalid_input` before the challenge is spent; `clientExtensionResults` passes through as sent, since only `credProps` is read and it is judged where it is read.
 - **E-3968** — A mail to a recipient that is not one normalised address is never sent and its minted link is spent; a confirmation resend answers `address_not_mailable` and a notice is skipped and logged as `notice_not_sent` with `UnmailableRecipient` and its code.
 - **E-3969** — Every route declares `invalid_input`, `request_too_large` and `internal_error`, which the route builder adds to its own codes, since the handler answers them on any route.
+- **E-3970** — `maintenance.sweep()` deletes and counts in one statement per table and carries one row per table into the process, whatever the table holds.

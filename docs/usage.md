@@ -381,7 +381,7 @@ await auth.maintenance.resealSecurityState({ userId, reason: "ticket 4711" });
 - `migrate()` applies core and plugin migrations, records them in
   `velve.schema_migration`, and checks that the key ring holds every key
   version stored rows use.
-- `sweep()` deletes expired rows from seven tables. There is no timer; call it
+- `sweep()` deletes expired rows from eight tables. There is no timer; call it
   from your scheduler.
 - `sealSecurityState()` seals accounts without a seal, rewrites envelopes into
   their bound form, and moves seals and token MACs to the current key version.

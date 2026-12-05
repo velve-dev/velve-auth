@@ -18,10 +18,14 @@ const SWEPT_TABLES: readonly (readonly [table: string, deadlineColumn: string])[
 ];
 
 function sweepStatements(schema: string): readonly string[] {
+	//the database counts what it deleted, so no table an anonymous caller grows comes back row by row (E-3970)
 	return SWEPT_TABLES.map(
 		([table, deadlineColumn]) =>
-			`DELETE FROM ${qualifiedTableName(schema, table)} /* no owner predicate: S-OWNER-2, a deadline is not an owner */
-	WHERE ${deadlineColumn} <= now() RETURNING 1 AS swept`,
+			`WITH swept AS (
+	DELETE FROM ${qualifiedTableName(schema, table)} /* no owner predicate: S-OWNER-2, a deadline is not an owner */
+	WHERE ${deadlineColumn} <= now() RETURNING 1
+)
+SELECT count(*)::int AS swept FROM swept`,
 	);
 }
 
@@ -36,7 +40,8 @@ export async function sweepExpiredRows(input: {
 		if (statement === undefined) {
 			continue;
 		}
-		deletedRowsByTable[table] = (await input.driver.query(statement, [])).length;
+		const [row] = await input.driver.query<{ swept: number }>(statement, []);
+		deletedRowsByTable[table] = Number(row?.swept ?? 0);
 	}
 	return { deletedRowsByTable };
 }
