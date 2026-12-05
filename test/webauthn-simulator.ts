@@ -44,6 +44,7 @@ export interface CeremonyOverrides {
 	readonly flags?: AuthenticatorFlags;
 	readonly signCount?: number;
 	readonly origin?: string;
+	readonly crossOrigin?: boolean;
 	readonly relyingPartyId?: string;
 	readonly clientDataType?: string;
 }
@@ -379,6 +380,7 @@ export async function createVirtualAuthenticator(
 				type: input.clientDataType ?? "webauthn.create",
 				challenge: input.challenge,
 				origin: input.origin ?? options.origin,
+				...(input.crossOrigin === undefined ? {} : { crossOrigin: input.crossOrigin }),
 			});
 			return {
 				id: base64url(credentialId),
@@ -403,15 +405,12 @@ export async function createVirtualAuthenticator(
 				type: input.clientDataType ?? "webauthn.get",
 				challenge: input.challenge,
 				origin: input.origin ?? options.origin,
+				...(input.crossOrigin === undefined ? {} : { crossOrigin: input.crossOrigin }),
 			});
+			//the same fields with a trailing space, so every check but the signature reads them alike
 			const transmittedClient =
 				input.signatureFault === "client-data-exchanged-after-signing"
-					? clientData({
-							type: input.clientDataType ?? "webauthn.get",
-							challenge: input.challenge,
-							origin: input.origin ?? options.origin,
-							crossOrigin: true,
-						})
+					? concat(client, new TextEncoder().encode(" "))
 					: client;
 			const signature = await signatureOver(data, client, input.signatureFault);
 			return {
