@@ -895,3 +895,4 @@ that states the rule.
 - **E-3970** — `maintenance.sweep()` deletes and counts in one statement per table and carries one row per table into the process, whatever the table holds.
 - **E-3971** — The sweep keeps a rate bucket one hour past its expiry, since the expiry comes from the application clock and the sweep reads the database clock.
 - **E-3972** — The start refuses with `keys_unusable` a current key shorter than 256 bits, or one that is not AES-GCM for an `-enc` purpose and HMAC for every other purpose.
+- **E-3973** — A stored PBKDF2 hash whose output is longer than one digest block (32 bytes for SHA-256, 64 for SHA-512) is refused before deriving, as its cost would multiply the capped iterations.

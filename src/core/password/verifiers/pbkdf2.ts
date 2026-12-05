@@ -9,13 +9,19 @@ import { asDerivedKey, derivedKeysAreEqual } from "../secret.js";
 const ASYNC_TICK_IN_MILLISECONDS = 10;
 
 //a Map keeps an imported digest id off Object.prototype (E-178)
-const DIGEST_BY_ID = new Map<string, { subtle: "SHA-256" | "SHA-512"; noble: CHash }>([
-	["pbkdf2-sha256", { subtle: "SHA-256", noble: sha256 }],
-	["pbkdf2-sha512", { subtle: "SHA-512", noble: sha512 }],
+const DIGEST_BY_ID = new Map<string, Pbkdf2Digest>([
+	["pbkdf2-sha256", { subtle: "SHA-256", noble: sha256, blockBytes: 32 }],
+	["pbkdf2-sha512", { subtle: "SHA-512", noble: sha512, blockBytes: 64 }],
 ]);
 
+interface Pbkdf2Digest {
+	readonly subtle: "SHA-256" | "SHA-512";
+	readonly noble: CHash;
+	readonly blockBytes: number;
+}
+
 interface Pbkdf2Inputs {
-	readonly digest: { subtle: "SHA-256" | "SHA-512"; noble: CHash };
+	readonly digest: Pbkdf2Digest;
 	readonly iterations: number;
 	readonly salt: Uint8Array<ArrayBuffer>;
 	readonly expected: Uint8Array<ArrayBuffer>;
@@ -32,7 +38,9 @@ export function readPbkdf2(stored: PhcString): Pbkdf2Inputs | null {
 		stored.salt === undefined ||
 		stored.hash === undefined ||
 		//an empty output is refused by both derivations before they start (S-TIM-2)
-		stored.hash.length === 0
+		stored.hash.length === 0 ||
+		//every output block repeats the iterations, so one block is all an import may cost (E-3973)
+		stored.hash.length > digest.blockBytes
 	) {
 		return null;
 	}

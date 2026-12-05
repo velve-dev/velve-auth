@@ -366,7 +366,9 @@ The library verifies `argon2id`, `argon2i`, `argon2d`, `bcrypt`, `scrypt`,
 `pbkdf2-sha256`, `pbkdf2-sha512` and Firebase's `fbscrypt`, and only ever
 creates Argon2id. After a successful sign-in with an older hash it rehashes in
 the background, after the answer is sent. `password.acceptLegacy` lists the
-legacy schemes still accepted, all seven by default.
+legacy schemes still accepted, all seven by default. A PBKDF2 hash may store
+at most one digest block (32 bytes for SHA-256, 64 for SHA-512); a longer one
+never verifies.
 
 The schema has columns for an import (`user.imported_from`, `imported_at`,
 `velve.import_mapping`, `velve.password_reset_required`), but there is no import
