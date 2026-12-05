@@ -8,6 +8,7 @@ import { VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
 import type { IdentifierRejection, IdentityColumns } from "../identity/columns.js";
 import { identityColumns } from "../identity/columns.js";
+import { comparisonFormOf } from "../identity/fold.js";
 import { CREATED_SCHEME } from "../password/scheme.js";
 import { hooksOnTheTransaction } from "../plugin/registry.js";
 import { createSessionUnderHooks } from "../plugin/sign-in.js";
@@ -60,12 +61,21 @@ function refuse(rejection: IdentifierRejection): never {
 	throw new VelveError(rejection.identifier === "email" ? "invalid_input" : "username_invalid");
 }
 
-function columnsOf(environment: FlowEnvironment, attempt: SignUpAttempt): IdentityColumns {
+//a malformed identifier still draws the bucket its text names, so no refused path skips the account limit (E-3990)
+async function columnsDrawnBy(
+	environment: FlowEnvironment,
+	context: RequestContext,
+	attempt: SignUpAttempt,
+): Promise<IdentityColumns> {
 	const resolved = identityColumns(environment.services.identity, attempt.identifiers);
 	if (!resolved.accepted) {
+		const { email, username } = attempt.identifiers;
+		await context.enforceAccountRateLimit(comparisonFormOf(email ?? username ?? ""));
 		refuse(resolved.rejection);
 	}
-	return resolved.value;
+	const columns = resolved.value;
+	await context.enforceAccountRateLimit(columns.email ?? columns.usernameKey ?? "");
+	return columns;
 }
 
 //both branches must read one row of one column with nothing extra to decode (E-629)
@@ -367,8 +377,7 @@ export async function signUp(
 	attempt: SignUpAttempt,
 ): Promise<SignUpResult> {
 	const { environment } = flow;
-	const columns = columnsOf(environment, attempt);
-	await context.enforceAccountRateLimit(columns.email ?? columns.usernameKey ?? "");
+	const columns = await columnsDrawnBy(environment, context, attempt);
 
 	//the kdf must run before any lookup or a taken address would skip the costliest step (S-TIM-6)
 	const derived =

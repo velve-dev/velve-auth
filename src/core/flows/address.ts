@@ -9,7 +9,7 @@ import { recordSealLater } from "../security-state/runtime.js";
 import type { IssuedSession } from "../session/service.js";
 import { ONE_TIME_TOKEN_PURPOSES } from "../token/purpose.js";
 import {
-	mailableAddressOf,
+	mailableAddressDrawnBy,
 	mintArtefact,
 	redeemOrRefuse,
 	sendNoticeOrSkip,
@@ -157,8 +157,7 @@ export async function requestChange(
 	userId: string,
 	input: { readonly newEmail: string },
 ): Promise<void> {
-	const address = mailableAddressOf(input.newEmail);
-	await context.enforceAccountRateLimit(address);
+	const address = await mailableAddressDrawnBy(context, input.newEmail);
 
 	const user = await readAccountOfSession(environment, userId);
 	const previousEmail = user.email ?? "";

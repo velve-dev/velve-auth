@@ -49,7 +49,7 @@ import { sessionRowsOn } from "../session/rows.js";
 import type { SessionIssuePath } from "../session/service.js";
 import { randomUuid } from "../token/random.js";
 import {
-	mailableAddressOf,
+	mailableAddressDrawnBy,
 	mintArtefact,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
@@ -89,8 +89,7 @@ export async function requestReset(
 	context: RequestContext,
 	input: { readonly email: string },
 ): Promise<void> {
-	const address = mailableAddressOf(input.email);
-	await context.enforceAccountRateLimit(address);
+	const address = await mailableAddressDrawnBy(context, input.email);
 
 	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
 	if (!(await context.admitsMailTo(address))) {

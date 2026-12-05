@@ -3,6 +3,8 @@ import type { Driver } from "../db/driver.js";
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import type { HttpEnvironment } from "../http/environment.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
+import type { RequestContext } from "../http/route.js";
+import { comparisonFormOf } from "../identity/fold.js";
 import { normaliseEmail } from "../identity/normalise.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
 import type { KeyProvider } from "../keys/provider.js";
@@ -145,7 +147,19 @@ export function isMailableAddress(text: string): boolean {
 	return normalised.accepted && normalised.value === text;
 }
 
-export function mailableAddressOf(text: string): string {
+//a malformed address still draws the bucket its text names, so no refused path skips the account limit (E-3990)
+export async function mailableAddressDrawnBy(
+	context: Pick<RequestContext, "enforceAccountRateLimit">,
+	text: string,
+): Promise<string> {
+	const normalised = normaliseEmail(text);
+	await context.enforceAccountRateLimit(
+		normalised.accepted ? normalised.value : comparisonFormOf(text),
+	);
+	return mailableAddressOf(text);
+}
+
+function mailableAddressOf(text: string): string {
 	const normalised = normaliseEmail(text);
 	if (!normalised.accepted) {
 		throw new VelveError("invalid_input");
