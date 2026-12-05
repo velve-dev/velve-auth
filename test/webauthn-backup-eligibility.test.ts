@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { toVisibleFailure } from "../src/core/http/error-map.js";
 import {
 	beginSecondFactor,
 	createAccount,
@@ -25,6 +26,27 @@ async function storedBackupEligibility(credentialId: string): Promise<boolean | 
 	return row?.backup_eligible;
 }
 
+//what the caller is told and what the log records for a refused assertion
+async function refusalOf(attempt: Promise<unknown>) {
+	const failure = await attempt.then(
+		() => null,
+		(cause: unknown) => toVisibleFailure(cause),
+	);
+	return failure === null
+		? null
+		: {
+				status: failure.error.httpStatus,
+				code: failure.error.code,
+				reason: failure.loggedReason,
+			};
+}
+
+const CHANGED_ELIGIBILITY = {
+	status: 401,
+	code: "webauthn_credential_rejected",
+	reason: "backup_eligibility_changed",
+};
+
 describe("the backup eligibility of a passkey, fixed at registration", () => {
 	it("refuses a passkey sign-in whose BE flag differs from the registered one", async () => {
 		const account = await createAccount(fixture);
@@ -41,7 +63,7 @@ describe("the backup eligibility of a passkey, fixed at registration", () => {
 			}),
 		});
 
-		await expect(attempt).rejects.toBeDefined();
+		expect(await refusalOf(attempt)).toStrictEqual(CHANGED_ELIGIBILITY);
 		expect(await storedBackupEligibility(credentialId)).toBe(false);
 	});
 
@@ -61,7 +83,7 @@ describe("the backup eligibility of a passkey, fixed at registration", () => {
 			}),
 		});
 
-		await expect(attempt).rejects.toBeDefined();
+		expect(await refusalOf(attempt)).toStrictEqual(CHANGED_ELIGIBILITY);
 		expect(await storedBackupEligibility(credentialId)).toBe(true);
 	});
 
@@ -76,6 +98,10 @@ describe("the backup eligibility of a passkey, fixed at registration", () => {
 				flags: { userPresent: false },
 			}),
 		});
-		await expect(attempt).rejects.toBeDefined();
+		expect(await refusalOf(attempt)).toStrictEqual({
+			status: 401,
+			code: "webauthn_credential_rejected",
+			reason: "signature_invalid",
+		});
 	});
 });
