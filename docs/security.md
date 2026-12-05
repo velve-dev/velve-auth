@@ -158,6 +158,9 @@ also has TOTP or a passkey, it spends the code, writes nothing else and answers
 code. Where the codes are the only second factor, the reset goes through at once,
 and its session holds only the password: it checked only the code, so it cannot
 change the ways in.
+A passkey challenge started as a second factor belongs to the pending sign-in
+that started it. A second pending sign-in of the same account can neither finish
+it nor spend it (E-3994).
 At a passkey sign-in, a due passkey recovery takes over the account only after
 the passkey's assertion verified. A cancel sent after the waiting period is too
 late and activates the recovery without an assertion (S-INTEG-12); it gives the
@@ -174,7 +177,8 @@ an account, or revive a revoked session.
   session epoch. Every change checks and recomputes it under the account lock,
   and every sign-in, factor check, session resolution and redemption checks it.
 - Session, one-time token, pending and challenge rows carry a MAC under
-  `token-mac` that binds their hash to owner and purpose.
+  `token-mac` that binds their hash to owner and purpose, and a second-factor
+  challenge's MAC also binds the pending sign-in it belongs to.
 - A broken seal answers like an ordinary failure and calls
   `securityState.alarm`. Only `maintenance.resealSecurityState` accepts it again.
 - An account holds at most 20 passkeys and 10 identities by default.

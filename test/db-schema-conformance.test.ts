@@ -149,6 +149,7 @@ const SPECIFIED_COLUMNS: readonly string[] = [
 	"webauthn_challenge.challenge_sha256 bytea NOT NULL",
 	"webauthn_challenge.created_at timestamp with time zone NOT NULL DEFAULT",
 	"webauthn_challenge.expires_at timestamp with time zone NOT NULL",
+	"webauthn_challenge.pending_sha256 bytea",
 	"webauthn_challenge.purpose text NOT NULL",
 	"webauthn_challenge.token_mac bytea NOT NULL",
 	"webauthn_challenge.token_mac_key_version integer NOT NULL",

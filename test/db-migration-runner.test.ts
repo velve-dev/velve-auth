@@ -32,8 +32,8 @@ describe("migration runner", () => {
 			migrations: coreMigrations("username_email"),
 		});
 
-		expect(report.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-		expect(report.currentVersion).toBe(9);
+		expect(report.appliedVersions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+		expect(report.currentVersion).toBe(10);
 		expect(await tableNames()).toHaveLength(19);
 	});
 
@@ -45,7 +45,7 @@ describe("migration runner", () => {
 		});
 
 		expect(report.appliedVersions).toEqual([]);
-		expect(report.currentVersion).toBe(9);
+		expect(report.currentVersion).toBe(10);
 	});
 
 	it("records name and checksum for every applied migration", async () => {
@@ -64,6 +64,7 @@ describe("migration runner", () => {
 			[7, "passkey_recovery"],
 			[8, "verified_attestation"],
 			[9, "proof_of_work"],
+			[10, "webauthn_challenge_pending"],
 		]);
 		for (const row of ledger) {
 			expect(row.checksum).toMatch(/^[0-9a-f]{64}$/);
@@ -108,11 +109,11 @@ describe("migration runner", () => {
 				),
 			);
 
-			expect(reports.flatMap((report) => report.appliedVersions).sort()).toEqual([
-				1, 2, 3, 4, 5, 6, 7, 8, 9,
-			]);
+			expect(
+				reports.flatMap((report) => report.appliedVersions).sort((left, right) => left - right),
+			).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 			for (const report of reports) {
-				expect(report.currentVersion).toBe(9);
+				expect(report.currentVersion).toBe(10);
 			}
 		} finally {
 			await connection.query(`DROP SCHEMA IF EXISTS ${concurrentSchema} CASCADE`, []);

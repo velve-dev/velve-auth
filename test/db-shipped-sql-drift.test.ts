@@ -98,7 +98,7 @@ describe("the SQL the operator reads and the SQL the runner executes", () => {
 
 	it("ships a plan whose version numbers are the file prefixes", () => {
 		expect(coreMigrations("email").map((migration) => migration.version)).toEqual([
-			1, 2, 3, 4, 5, 6, 7, 8, 9,
+			1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
 		]);
 		expect(coreMigrations("username").map((migration) => migration.name)).toEqual([
 			"initial_schema",
@@ -110,6 +110,7 @@ describe("the SQL the operator reads and the SQL the runner executes", () => {
 			"passkey_recovery",
 			"verified_attestation",
 			"proof_of_work",
+			"webauthn_challenge_pending",
 		]);
 	});
 });

@@ -1,7 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPendingToken, hashPendingToken } from "../src/core/factor/pending/index.js";
+import { createWebAuthnChallenges } from "../src/core/factor/webauthn/challenge.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
-import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
-import { dropSchema } from "./db-fixtures.js";
+import {
+	confirmAddressOf,
+	type MountedAuth,
+	mountAuth,
+	TEST_ORIGIN,
+	testKeyProvider,
+} from "./auth-fixtures.js";
+import { createUser, dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { createVirtualAuthenticator, type VirtualAuthenticator } from "./webauthn-simulator.js";
 
@@ -124,21 +132,64 @@ describe("a second-factor passkey challenge", () => {
 		);
 	});
 
-	it("stays usable by the pending sign-in that started it after another one presented it", async () => {
-		const registered = await accountWithAPasskey();
-		const first = await pendingSignIn(registered);
-		const second = await pendingSignIn(registered);
-		const challengeToken = await challengeStartedUnder(first);
-		await finishUnder(second, registered, challengeToken);
-
-		expect(await finishUnder(first, registered, challengeToken)).toBe("200 signed_in");
-	});
-
 	it("is spent once by the pending sign-in that started it", async () => {
 		const registered = await accountWithAPasskey();
 		const first = await pendingSignIn(registered);
 		const challengeToken = await challengeStartedUnder(first);
 
 		expect(await finishUnder(first, registered, challengeToken)).toBe("200 signed_in");
+	});
+});
+
+describe("the stored second-factor challenge", () => {
+	function repository() {
+		return createWebAuthnChallenges({
+			driver: mounted.connection,
+			schema: mounted.schema,
+			keys: testKeyProvider(),
+		});
+	}
+
+	it("is left standing when another pending sign-in presents it, for the one that started it", async () => {
+		const userId = await createUser(mounted.connection, mounted.schema);
+		const challenges = repository();
+		const started = hashPendingToken(createPendingToken());
+		const other = hashPendingToken(createPendingToken());
+		const { challengeToken } = await challenges.issue({
+			purpose: "authenticate",
+			userId,
+			pendingSha256: started,
+		});
+		const attempt = { challengeToken, purpose: "authenticate", userId } as const;
+
+		expect([
+			await challenges.consume({ ...attempt, pendingSha256: other }),
+			await challenges.consume(attempt),
+			await challenges.consume({ ...attempt, pendingSha256: started }),
+		]).toStrictEqual([false, false, true]);
+	});
+
+	it("binds the pending sign-in in its token MAC, so a rewritten column is refused", async () => {
+		const userId = await createUser(mounted.connection, mounted.schema);
+		const challenges = repository();
+		const other = hashPendingToken(createPendingToken());
+		const { challengeToken } = await challenges.issue({
+			purpose: "authenticate",
+			userId,
+			pendingSha256: hashPendingToken(createPendingToken()),
+		});
+		await mounted.connection.query(
+			`UPDATE ${mounted.schema}.webauthn_challenge SET pending_sha256 = $1 WHERE user_id = $2`,
+			[other, userId],
+		);
+
+		expect(
+			await challenges.consume({
+				challengeToken,
+				purpose: "authenticate",
+				userId,
+				pendingSha256: other,
+			}),
+		).toBe(false);
 	});
 });

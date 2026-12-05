@@ -71,11 +71,11 @@ describe("the backup eligibility of a passkey, fixed at registration", () => {
 		const account = await createAccount(fixture);
 		const device = await newAuthenticator({ backupEligible: true, backupState: true });
 		const { authenticator, credentialId } = await enrol(fixture, account, "synced", device);
-		const pending = await beginSecondFactor(fixture, account);
+		const held = await beginSecondFactor(fixture, account);
 
-		const started = await fixture.service.authenticate.start({ pending });
+		const started = await fixture.service.authenticate.start(held);
 		const attempt = fixture.service.authenticate.finish({
-			pending,
+			...held,
 			challengeToken: started.challengeToken,
 			response: await authenticator.assert({
 				challenge: started.challengeToken,

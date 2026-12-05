@@ -178,7 +178,7 @@ describe("the webauthn challenge", () => {
 					}),
 				() =>
 					fixture.service.authenticate.finish({
-						pending: pendingForAccount,
+						...pendingForAccount,
 						challengeToken: misdirected.challengeToken,
 						response: misdirectedAssertion,
 					}),
