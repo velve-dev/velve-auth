@@ -3,9 +3,9 @@ import { VelveError } from "./error-map.js";
 //no route input comes near this, so a larger body is refused while it is still arriving (E-3962)
 const MAXIMUM_BODY_BYTES = 64 * 1024;
 
-function declaresTooLargeABody(request: Request): boolean {
-	const declared = request.headers.get("content-length");
-	return declared !== null && Number(declared) > MAXIMUM_BODY_BYTES;
+function declaresMoreThan(headers: Headers, maximumBytes: number): boolean {
+	const declared = headers.get("content-length");
+	return declared !== null && Number(declared) > maximumBytes;
 }
 
 async function stopReading(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
@@ -24,7 +24,10 @@ async function cancelTheBody(body: ReadableStream<Uint8Array> | null): Promise<v
 	}
 }
 
-async function chunksWithinTheLimit(body: ReadableStream<Uint8Array>): Promise<Uint8Array[]> {
+async function chunksWithin(
+	body: ReadableStream<Uint8Array>,
+	maximumBytes: number,
+): Promise<Uint8Array[] | null> {
 	const reader = body.getReader();
 	const chunks: Uint8Array[] = [];
 	let received = 0;
@@ -34,9 +37,9 @@ async function chunksWithinTheLimit(body: ReadableStream<Uint8Array>): Promise<U
 			return chunks;
 		}
 		received += value.byteLength;
-		if (received > MAXIMUM_BODY_BYTES) {
+		if (received > maximumBytes) {
 			await stopReading(reader);
-			throw new VelveError("request_too_large");
+			return null;
 		}
 		chunks.push(value);
 	}
@@ -48,15 +51,28 @@ function decodedText(chunks: readonly Uint8Array[]): string {
 	return parts.join("") + decoder.decode();
 }
 
-/** the body as text, refused with `request_too_large` once it passes the limit and never buffered whole first */
-export async function readBodyText(request: Request): Promise<string> {
-	if (declaresTooLargeABody(request)) {
+/** the body as text, or null once it declares or passes the limit, never buffered whole first and then cancelled */
+export async function boundedBodyText(
+	message: { readonly headers: Headers; readonly body: ReadableStream<Uint8Array> | null },
+	maximumBytes: number,
+): Promise<string | null> {
+	if (declaresMoreThan(message.headers, maximumBytes)) {
 		//a body refused by its declared length is cancelled so the sender stops and nothing holds the stream
-		await cancelTheBody(request.body);
-		throw new VelveError("request_too_large");
+		await cancelTheBody(message.body);
+		return null;
 	}
-	if (request.body === null) {
+	if (message.body === null) {
 		return "";
 	}
-	return decodedText(await chunksWithinTheLimit(request.body));
+	const chunks = await chunksWithin(message.body, maximumBytes);
+	return chunks === null ? null : decodedText(chunks);
+}
+
+/** the body as text, refused with `request_too_large` once it passes the limit and never buffered whole first */
+export async function readBodyText(request: Request): Promise<string> {
+	const text = await boundedBodyText(request, MAXIMUM_BODY_BYTES);
+	if (text === null) {
+		throw new VelveError("request_too_large");
+	}
+	return text;
 }

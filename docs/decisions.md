@@ -905,3 +905,4 @@ that states the rule.
 - **E-3980** — An address change link is refused as `invalid_token` at its redemption unless the address it carries is still accepted and unchanged by the current normalisation.
 - **E-3981** — An address that starts with `-` or holds `|` is refused as `malformed` for a new or mailed address, since a sendmail-style transport reads them as an option or a command, while a lookup still finds such a stored address.
 - **E-3982** — A passkey recovery does not start for an account whose stored address is not one mailable address, since its started notice is the only way the owner learns of it and stops it.
+- **E-3983** — An OAuth provider answer is read as a stream and refused as `oauth_provider_error` once it declares or passes 256 KiB.

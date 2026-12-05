@@ -293,6 +293,7 @@ returns `authorizationUrl`; send the browser there. The provider calls back to
 A generic OIDC provider (one with a `jwksUri`) needs `issuer`, the value from its
 discovery document; without it the start fails with `oauth_provider_issuer_missing`.
 For `microsoft` the ID token's `iss` must be the issuer its own `tid` names.
+A provider answer larger than 256 KiB is refused as `oauth_provider_error`.
 
 A signed-in user manages linked providers with `client.identity.list`,
 `client.identity.link.start({ provider, redirectPath })` and

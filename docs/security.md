@@ -51,7 +51,8 @@ up outside the database and keep every version stored rows still use.
 - A name that appears twice in the query, in a form or in one JSON object, at
   any depth, is refused with `invalid_input` rather than one value chosen.
 - The handler stops reading a body past 64 KiB and answers 413
-  `request_too_large`. A NUL byte or a lone surrogate in any string answers
+  `request_too_large`, and an OAuth provider answer past 256 KiB as
+  `oauth_provider_error`. A NUL byte or a lone surrogate in any string answers
   `invalid_input`.
 - A mail goes only to one normalised address. One that 2.x stored with list
   syntax such as `(` or `,` still signs in, but is never mailed: its link is
