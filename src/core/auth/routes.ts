@@ -128,6 +128,18 @@ export function addressAndAccount(services: RouteServices): RateLimitRule {
 	};
 }
 
+//an account named by its address and by its username draws half the limit under each, so once in all (E-3992)
+export function addressAndEitherIdentifier(services: RouteServices): RateLimitRule {
+	const { perIpAddress, perAccount } = services.rateLimit;
+	return {
+		perIpAddress,
+		perAccount:
+			services.identity.mode === "username_email"
+				? { capacity: perAccount.capacity / 2, refillPerSecond: perAccount.refillPerSecond / 2 }
+				: perAccount,
+	};
+}
+
 //the account bucket must use the comparison form the account is resolved by (E-1194)
 export async function accountRateLimitKeyOf(
 	services: RouteServices,

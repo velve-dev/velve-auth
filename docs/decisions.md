@@ -914,3 +914,4 @@ that states the rule.
 - **E-3989** — `user.disable` names its account through an actor of its own, under which it withdraws a waiting passkey recovery as the recovery switch does (E-3774).
 - **E-3990** — A route that declares an account limit draws it on every path, a malformed identifier under its comparison form included, and one that answers without drawing it fails closed with `internal_error`.
 - **E-3991** — A sign-up that answers `username_taken` draws the caller's address bucket of `username.isAvailable`, so probing names by sign-up is no faster than asking for them.
+- **E-3992** — In mode `username_email` the routes that take either identifier form give each form half the account limit, so one account gets the configured limit once, and key no bucket by the resolved account, which would tell whether an address and a username belong together.

@@ -1,6 +1,6 @@
 import type { SignInLookup } from "../auth/config.js";
 import type { SignInResult } from "../auth/results.js";
-import type { RouteServices } from "../auth/routes.js";
+import { addressAndEitherIdentifier, type RouteServices } from "../auth/routes.js";
 import { actorOfResolvedSession } from "../db/actor.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import { observedIn } from "../flows/environment.js";
@@ -273,7 +273,7 @@ export function passwordRoutes(services: RouteServices) {
 		caller: "anonymous",
 		freshness: "not_required",
 		originCheck: "checked",
-		rateLimit: addressAndAccount(services),
+		rateLimit: addressAndEitherIdentifier(services),
 		handler: async (input, context): Promise<SignInResult> => {
 			const identifier = lookupIn(input);
 			//the rate limit token is spent first so even the cheapest attempt costs something (E-1196)

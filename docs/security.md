@@ -89,6 +89,11 @@ request body.
   account spends their own tokens and not the owner's. Across all networks the
   account has a ceiling of twenty such buckets: 100 attempts, then one every 15
   seconds, by default.
+- In mode `"username_email"` a password sign-in and a recovery-code reset take
+  the address or the username. Each form has half the account limit, so one
+  account gets the configured limit once across both. The buckets are not
+  keyed by the account the name resolves to, as that would tell whether an
+  address and a username belong together.
 - A refused request takes no token, from either bucket.
 - Every route that mails an address the caller names (reset, magic link,
   passkey recovery, sign-up) shares one mail bucket per recipient and client
