@@ -199,7 +199,9 @@ The other redeem calls are `client.email.redeemVerification`,
 `client.email.redeemChange` and `client.signIn.magicLink.redeem`, each taking
 `{ token }`. The first confirmation of an address ends every session of the
 account ([security](security.md#unconfirmed-addresses)); redeemed in a session
-of that account, the two `email` calls answer with a fresh one.
+of that account, the two `email` calls answer with a fresh one. A later
+change of address replaces only the confirming session; the account's other
+sessions stay, since the address is not a way in.
 A change link whose address the current rules would no longer accept as
 written, such as one mailed before an upgrade that refuses it, answers
 `invalid_token` and leaves the address as it was.
@@ -327,7 +329,9 @@ the first confirmation of its account's address.
 
 An account always keeps one way in: a password, a passkey or a linked identity.
 Removing the last one answers `last_sign_in_method`. A confirmed address and
-recovery codes do not count.
+recovery codes do not count. Removing TOTP or the last passkey keeps the
+account's recovery codes, and they still reset the password; there is no call
+that removes them, only `client.factor.recovery.generate`, which replaces them.
 
 ## Usernames
 
