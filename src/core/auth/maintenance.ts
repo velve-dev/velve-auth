@@ -17,13 +17,18 @@ const SWEPT_TABLES: readonly (readonly [table: string, deadlineColumn: string])[
 	["proof_of_work_spent", "expires_at"],
 ];
 
+//a bucket's expiry comes from the application clock and the sweep reads the database's, so a drift must not refill it early (E-3971)
+function graceOf(table: string): string {
+	return table === "rate_bucket" ? " - interval '1 hour'" : "";
+}
+
 function sweepStatements(schema: string): readonly string[] {
 	//the database counts what it deleted, so no table an anonymous caller grows comes back row by row (E-3970)
 	return SWEPT_TABLES.map(
 		([table, deadlineColumn]) =>
 			`WITH swept AS (
 	DELETE FROM ${qualifiedTableName(schema, table)} /* no owner predicate: S-OWNER-2, a deadline is not an owner */
-	WHERE ${deadlineColumn} <= now() RETURNING 1
+	WHERE ${deadlineColumn} <= now()${graceOf(table)} RETURNING 1
 )
 SELECT count(*)::int AS swept FROM swept`,
 	);
