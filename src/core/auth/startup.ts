@@ -4,11 +4,7 @@ import type { RouteMetadata } from "../http/route.js";
 import { KEY_PURPOSES, type KeyProvider, type KeyPurpose } from "../keys/index.js";
 import { isStorableKeyVersion } from "../keys/key-version.js";
 import { hasFullKeyLength, isKeyShaped, keyTakesMac, sameKeyFingerprintOf } from "../keys/mac.js";
-import {
-	type IntegrityKeyPurpose,
-	isEncryptionPurpose,
-	isIntegrityPurpose,
-} from "../keys/purpose.js";
+import { type IntegrityKeyPurpose, isIntegrityPurpose, keyAlgorithmOf } from "../keys/purpose.js";
 import { type GenericProviderConfig, KNOWN_PROVIDERS } from "../oauth/config.js";
 import { isUsableProofOfWorkConfig } from "../pow/config.js";
 import { isUsablePasskeyRecoveryConfig } from "../recovery/config.js";
@@ -399,7 +395,7 @@ export async function assertKeysAnswerForEveryPurpose(keys: KeyProvider): Promis
 			current === null ||
 			!isStorableKeyVersion(current.version) ||
 			!isKeyShaped(current.key) ||
-			!hasFullKeyLength(current.key, isEncryptionPurpose(purpose))
+			!hasFullKeyLength(current.key, keyAlgorithmOf(purpose))
 		) {
 			throw new VelveStartupError("keys_unusable");
 		}

@@ -47,12 +47,10 @@ export function isKeyShaped(key: unknown): boolean {
 }
 
 //a provider of its own must not start the library with a key weaker than the derived 32 bytes (E-3972)
-export function hasFullKeyLength(key: CryptoKey, encrypts: boolean): boolean {
+export function hasFullKeyLength(key: CryptoKey, expected: "AES-GCM" | "HMAC"): boolean {
 	const algorithm = algorithmOf(key);
 	return (
-		algorithm !== null &&
-		algorithm.name === (encrypts ? "AES-GCM" : "HMAC") &&
-		(algorithm.length ?? 0) >= MINIMUM_KEY_BITS
+		algorithm !== null && algorithm.name === expected && (algorithm.length ?? 0) >= MINIMUM_KEY_BITS
 	);
 }
 
