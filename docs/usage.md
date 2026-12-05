@@ -203,10 +203,10 @@ address after a change, is skipped and logged as `notice_not_sent` with
 `errorClass: "UnmailableRecipient"`. A passkey recovery does not start for it
 and answers `passkey_recovery_failed`, as no notice could tell the owner. After
 the upgrade, this finds those accounts so you can ask their owners to change the
-address:
+address (put your `schema` in place of `velve`):
 
 ```sql
-SELECT id, email FROM velve.user WHERE email ~ '[][()<>:;\\,"]'
+SELECT id, email FROM velve.user WHERE email ~ '[][()<>:;\\,"|]' OR email LIKE '-%'
 ```
 
 Each address takes a limited number of mails from one network (5, then one
