@@ -108,12 +108,13 @@ export function addressFailureCounterKey(routeName: string, ipAddress: string | 
 	return [FAILURE_COUNTER, addressBucketKey(routeName, ipAddress)].join(FIELD_SEPARATOR);
 }
 
-export async function accountFailureCounterKey(
-	keys: KeyProvider,
+export async function accountFailureCounterKeyUnder(
+	pepper: Pepper,
 	routeName: string,
 	normalisedIdentifier: string,
 ): Promise<string> {
-	return [FAILURE_COUNTER, await accountBucketKey(keys, routeName, normalisedIdentifier)].join(
-		FIELD_SEPARATOR,
-	);
+	return [
+		FAILURE_COUNTER,
+		await accountBucketKeyUnder(pepper, routeName, normalisedIdentifier),
+	].join(FIELD_SEPARATOR);
 }

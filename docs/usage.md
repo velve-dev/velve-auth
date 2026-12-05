@@ -444,9 +444,10 @@ To rotate the root key, add the new key under a higher version, set
 `currentVersion` to it on every process, run `sealSecurityState()`, and remove
 the old version once the report shows no rows under it. Keep the old version
 for at least a day after the switch as well: the account and mail rate buckets
-are named under the key, and while the version just below the current one is
-still held, a request also counts against the buckets named under it, so a
-rotation does not refill them. To upgrade an estate
+and the proof of work's account failure counters are named under the key, and
+while the version just below the current one is still held, a request also
+counts against the ones named under it, so a rotation neither refills a bucket
+nor empties a counter. To upgrade an estate
 whose accounts carry no seal, start with `sealing: "migrating"`, run
 `sealSecurityState()`, then switch to `"required"`.
 

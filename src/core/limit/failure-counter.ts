@@ -1,8 +1,8 @@
 import type { Driver } from "../db/driver.js";
 import { qualifiedTableName } from "../db/identifier.js";
 
-/** the address counter of a sign-in and, where an identifier names an account, its account counter */
-export type CounterKeys = readonly [address: string, account?: string];
+/** the address counter of a sign-in, its account counter where an identifier names an account, and that counter under the previous token pepper while it is held */
+export type CounterKeys = readonly [address: string, account?: string, previousAccount?: string];
 
 /** counts failed sign-ins per key and forgets one failure every hour, so a counter never locks anyone out */
 interface FailureCounters {
@@ -37,25 +37,33 @@ SET tokens = ${afterThisFailure},
     updated_at = $2::timestamptz,
     expires_at = $2::timestamptz + make_interval(secs => ${afterThisFailure} * $3::double precision)`;
 
+	//a counter named under a pepper before a rotation counts until it runs out and is never kept alive (E-3993)
+	const recordIfStandingStatement = `UPDATE ${table}
+/* no owner predicate: S-RATE-7, a failure counter is keyed by a digest and has no owner column */
+SET tokens = ${afterThisFailure},
+    updated_at = $2::timestamptz
+WHERE ${table}.bucket_key = $1 AND ${table}.expires_at > $2::timestamptz`;
+
 	const highestStatement = `SELECT COALESCE(MAX(${decayed}), 0) AS failures
 FROM ${table}
-WHERE ${table}.bucket_key IN ($1, $4)`;
+WHERE ${table}.bucket_key IN ($1, $4, $5)`;
 
 	return {
-		async highestOf([address, account], observedAt) {
+		async highestOf([address, account, previousAccount], observedAt) {
 			const [row] = await options.driver.query<HighestRow>(highestStatement, [
 				address,
 				observedAt.toISOString(),
 				SECONDS_PER_FORGOTTEN_FAILURE,
 				account ?? address,
+				previousAccount ?? address,
 			]);
 			const failures = Number(row?.failures);
 			//a counter the driver did not return must read as reached and never as empty
 			return Number.isFinite(failures) ? failures : Number.POSITIVE_INFINITY;
 		},
 
-		async record(counterKeys, observedAt) {
-			for (const counterKey of counterKeys) {
+		async record([address, account, previousAccount], observedAt) {
+			for (const counterKey of [address, account]) {
 				if (counterKey !== undefined) {
 					await options.driver.query(recordStatement, [
 						counterKey,
@@ -64,6 +72,14 @@ WHERE ${table}.bucket_key IN ($1, $4)`;
 						options.ceiling,
 					]);
 				}
+			}
+			if (previousAccount !== undefined) {
+				await options.driver.query(recordIfStandingStatement, [
+					previousAccount,
+					observedAt.toISOString(),
+					SECONDS_PER_FORGOTTEN_FAILURE,
+					options.ceiling,
+				]);
 			}
 		},
 	};
