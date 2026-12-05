@@ -191,7 +191,7 @@ describe("consumption is the statement section 3.7 prescribes (S-REPLAY-2)", () 
 		expect(consume).toContain("/* no owner predicate: S-TOKEN-4 */");
 	});
 
-	it("carries the marker on no other statement of this repository, and is one of twenty-two overall", () => {
+	it("carries the marker on no other statement of this repository, and is one of twenty-three overall", () => {
 		const carrying = sources.filter((source) => /no owner predicate/.test(source.text));
 		const markers = sources.flatMap((source) => source.text.match(/no owner predicate/g) ?? []);
 
@@ -215,7 +215,8 @@ describe("consumption is the statement section 3.7 prescribes (S-REPLAY-2)", () 
 		//the maintenance step lists every account and counts every seal row by key version (E-3177)
 		//a recovery registration learns its account from the challenge it removes (E-3765)
 		//a spent challenge and a failure counter belong to no account (E-3660, E-3667)
-		expect(markers, perFile).toHaveLength(22);
+		//a bucket named before a token-pepper rotation is drawn by its digest alone (E-3993)
+		expect(markers, perFile).toHaveLength(23);
 		expect(
 			carrying.map((source) => source.path),
 			perFile,
