@@ -13,7 +13,7 @@ import {
 	sealPhc,
 } from "./credential.js";
 import { MAXIMUM_CONFIGURABLE_MEMORY_KIB } from "./limits.js";
-import { acceptNewPassword, acceptSubmittedPassword } from "./policy.js";
+import { type AcceptedPassword, acceptNewPassword, acceptSubmittedPassword } from "./policy.js";
 import { needsRewrite } from "./rehash.js";
 import { CREATED_SCHEME, type PasswordScheme } from "./scheme.js";
 import type { KdfSemaphore } from "./semaphore.js";
@@ -115,7 +115,10 @@ export async function checkPassword(
 	}
 
 	const current = await environment.keys.current(PASSWORD_ENC_PURPOSE);
-	if (!needsRewrite(source, opened.phc, current.version, environment.config)) {
+	if (
+		!needsRewrite(source, opened.phc, current.version, environment.config) ||
+		!provedWhole(opened.scheme, accepted)
+	) {
 		return { outcome: "verified", userId: source.userId };
 	}
 
@@ -124,6 +127,13 @@ export async function checkPassword(
 		userId: source.userId,
 		rehash: () => rewriteCredential(accepted.bytes, source, environment),
 	};
+}
+
+const BCRYPT_PROVEN_BYTES = 72;
+
+//a bcrypt match proves only the first 72 bytes, so a longer password is never written as the account's (E-3974)
+function provedWhole(scheme: PasswordScheme, password: AcceptedPassword): boolean {
+	return scheme !== "bcrypt" || password.bytes.length <= BCRYPT_PROVEN_BYTES;
 }
 
 export async function setPassword(

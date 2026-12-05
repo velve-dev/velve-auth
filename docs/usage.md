@@ -365,7 +365,9 @@ route. A plugin code is `<id>.…` with its own
 The library verifies `argon2id`, `argon2i`, `argon2d`, `bcrypt`, `scrypt`,
 `pbkdf2-sha256`, `pbkdf2-sha512` and Firebase's `fbscrypt`, and only ever
 creates Argon2id. After a successful sign-in with an older hash it rehashes in
-the background, after the answer is sent. `password.acceptLegacy` lists the
+the background, after the answer is sent, except after a bcrypt match with a
+password longer than 72 bytes: bcrypt proved only the first 72, so the hash
+stays bcrypt. `password.acceptLegacy` lists the
 legacy schemes still accepted, all seven by default. A PBKDF2 hash may store
 at most one digest block (32 bytes for SHA-256, 64 for SHA-512); a longer one
 never verifies.
