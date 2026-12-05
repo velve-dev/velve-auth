@@ -76,6 +76,16 @@ Pass a `log` function in production, or you will not see why a sign-in failed.
 An option set weaker than its default is reported at start and listed in
 `auth.weakenings`.
 
+The defaults suit an account signed in with a single factor at NIST AAL1.
+`password.minimumLength` is 8, the floor; NIST SP 800-63B asks 15 of a password
+that is the only factor, so raise it where most accounts have no second one, at
+the cost of turning away some passwords users already pick. For sessions at
+AAL2, NIST suggests an absolute deadline of about 12 hours and an idle one of
+about one hour:
+`session: { absoluteTimeout: "12h", idleTimeout: "1h", idleWriteInterval: "5m" }`
+(keep the write interval well below the idle deadline, or a session in use
+can still expire).
+
 ## The HTTP handler
 
 ```ts
