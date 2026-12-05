@@ -53,9 +53,9 @@ import {
 	mintArtefact,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
-	refuseUnlessTheLinkStands,
 	refuseATokenWrittenBack,
 	refuseUnlessTheAddressIsStillTheAccounts,
+	refuseUnlessTheLinkStands,
 	sendOrUndo,
 	subjectOfAddress,
 } from "./artefact.js";
