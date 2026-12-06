@@ -41,7 +41,7 @@ magic links, OAuth sign-in and server-side sessions.
 - Anyone looking for a hosted service, a dashboard, or an identity provider
   (OIDC provider, SAML, SCIM).
 
-## Installation
+## Installing the package
 
 Requires Node 20.19 or newer, PostgreSQL 14 or newer, and a PostgreSQL driver
 you supply.
@@ -53,7 +53,7 @@ pnpm add @velve/auth pg
 Add the optional peer dependency `hash-wasm` (`^4.12.0`) for faster Argon2
 with identical results: `pnpm add hash-wasm`.
 
-## Example
+## A minimal example
 
 ```ts
 import { Pool } from "pg";
@@ -102,7 +102,7 @@ that imports such hashes from another provider (see
 - PBKDF2 (SHA-256 and SHA-512)
 - Firebase scrypt
 
-## Status
+## Project status
 
 3.0.0 is the final release, and the project is complete as it stands. The
 repository will be archived on 2027-02-05; after that date it stays readable,
@@ -114,7 +114,7 @@ The library has not been independently audited.
 its known limitations, and [CHANGELOG.md](./CHANGELOG.md) what changed in each
 release.
 
-## Documentation
+## Further documentation
 
 [docs/README.md](./docs/README.md) is the index: the status, the six guide
 chapters and a reading order. The [decisions](./docs/decisions/README.md)
@@ -123,7 +123,7 @@ to build and test the code.
 
 To report a vulnerability before 2027-02-05, see [SECURITY.md](./SECURITY.md).
 
-## Licence
+## Licence and copyright
 
 Apache License 2.0, copyright Julius Grimm. See [LICENSE](./LICENSE) and
 [NOTICE](./NOTICE).
