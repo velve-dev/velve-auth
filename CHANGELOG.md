@@ -4,8 +4,6 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
 ## [3.0.0] - 2026-12-07
 
 This is the final release of `@velve/auth`. The repository will be archived on
@@ -211,8 +209,8 @@ follow the release.
   route, and a stranger could keep one account's password sign-in refused.
 - The plugin SQL check could be bypassed, plugin routes received the caller's
   tokens, and plugins could change state the core and other plugins share.
-- Pending sign-ins, held-back resets and mailed links survived `user.disable`
-  and could be completed after `user.enable`.
+- Pending sign-ins and mailed links survived `user.disable` and could be
+  completed after `user.enable`.
 - Side paths told known from unknown accounts: sign-up probed usernames faster
   than the availability check, and the recovery-code reset ran different
   statements.
@@ -221,14 +219,17 @@ follow the release.
   tenant, and a generic provider without `issuer` accepted any issuer.
 - A custom key provider could supply short keys, a stored PBKDF2 hash could set
   an unbounded cost, and a passkey could change its backup eligibility.
-- The publish workflow could publish from any branch, and its actions were not
-  pinned to a commit.
 
-### Known limits
+The release process had a weakness of its own, which no published version
+shows: the publish workflow could publish from any branch, and its actions were
+not pinned to a commit.
+
+Known limits that remain:
 
 - `username.change` can still tell, in a bounded way, whether a name is taken:
   a few probes per account within the route's limit.
-- An imported password under 8 characters cannot sign in; its user resets it.
+- A password of 8 to 14 characters chosen before 3.0.0 keeps signing in until
+  its owner changes it.
 
 ## [2.0.2] - 2026-11-30
 
@@ -333,7 +334,6 @@ downgrade.
 First stable release. The prereleases `1.0.0-next.1` and `1.0.0-next.2`
 (2026-09-11) came before it.
 
-[Unreleased]: https://github.com/velve-dev/velve-auth/compare/v3.0.0...HEAD
 [3.0.0]: https://github.com/velve-dev/velve-auth/compare/v2.0.2...v3.0.0
 [2.0.2]: https://github.com/velve-dev/velve-auth/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/velve-dev/velve-auth/compare/v2.0.0...v2.0.1
