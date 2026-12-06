@@ -1,7 +1,8 @@
 # Security policy
 
 `@velve/auth` is legacy. 3.0.0 is its final release, and the repository will be
-archived on 2027-02-05.
+archived on 2027-02-05. There are no fixes after 2027-02-05. The library has
+not been independently audited.
 
 ## Reporting a vulnerability
 
@@ -19,13 +20,13 @@ first response within 7 days.
 
 ## Supported versions
 
-| Version | Supported |
+| Version | Status |
 |---|---|
-| 3.0.x | Until 2027-02-05 |
-| 2.x and older | No |
+| 3.0.0 | The final release. Reports are accepted until 2027-02-05. |
+| 2.x and older | Not supported |
 
-A fix before 2027-02-05 is released as a 3.0.x version. After that date there
-are no fixes of any kind, and the code stays readable as a reference only.
+A confirmed report is published as a security advisory. No further release is
+promised. After 2027-02-05 the code stays readable as a reference only.
 
 3.0.0 fixes several vulnerabilities of the 2.x versions; see
 [CHANGELOG.md](./CHANGELOG.md#300---2026-12-07). Every 2.x installation should

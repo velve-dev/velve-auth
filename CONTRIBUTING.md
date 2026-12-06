@@ -1,24 +1,25 @@
 # Contributing
 
 `@velve/auth` is legacy: 3.0.0 is the final release, and the repository will be
-archived on 2027-02-05.
+archived on 2027-02-05. There are no fixes after 2027-02-05. The library has
+not been independently audited.
 
 - Pull requests that add features or refactor code are not accepted.
 - A security vulnerability goes to [SECURITY.md](SECURITY.md), never to a public
   issue.
-- Until the archive date, another defect in 3.0.x can be reported as an issue,
+- Until the archive date, another defect in 3.0.0 can be reported as an issue,
   with no promise of a fix.
 
 What follows is for anyone who reads, builds or tests the code.
 
-## Setup
+## Development setup
 
 - Node 20.19 or newer (CI uses `.node-version`), and pnpm 10 (`corepack enable`).
 - `pnpm install`
 - Tests need PostgreSQL 14 or newer. Point `VELVE_TEST_DATABASE_URL` at an empty database you may write to, for example `postgres://velve:velve@localhost:5432/velve_test`.
 - One test signs in through a real OIDC provider. Start it with `./tools/start-dex.sh` (needs Docker, serves on port 5556).
 
-## Commands
+## Gate commands
 
 ```
 pnpm build        tsdown, ESM and .d.mts
@@ -53,7 +54,7 @@ The `check:*` scripts are part of the gate; [architecture](docs/guide/03-archite
 - `velve.one_time_token` comes before `velve.user` in every transaction: tokens are minted in a transaction of their own, and no transaction that holds the account lock touches that table. The one exception is sign-up, which mints the `email_verify` token in the transaction that creates the account row; no other transaction can see that row yet. `check:token-after-lock` enforces this.
 - There are exactly six core dependencies: `@noble/hashes`, `@noble/ciphers`, `bcryptjs`, `otpauth`, `@simplewebauthn/server`, `jose`. Adding another needs a decision recorded in `docs/decisions/design-decisions.md`.
 
-## Secrets
+## Handling secrets
 
 Never commit a key, token or password, and never read or print `.env` files. Add a missing variable's name to `.env.example` and say so. Tests generate their own keys.
 
