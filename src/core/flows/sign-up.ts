@@ -8,6 +8,11 @@ import { VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
 import type { IdentifierRejection, IdentityColumns } from "../identity/columns.js";
 import { identityColumns } from "../identity/columns.js";
+import { comparisonFormOf } from "../identity/fold.js";
+import {
+	USERNAME_AVAILABILITY_LIMIT,
+	USERNAME_AVAILABILITY_ROUTE,
+} from "../identity/resolution.js";
 import { CREATED_SCHEME } from "../password/scheme.js";
 import { hooksOnTheTransaction } from "../plugin/registry.js";
 import { createSessionUnderHooks } from "../plugin/sign-in.js";
@@ -60,12 +65,21 @@ function refuse(rejection: IdentifierRejection): never {
 	throw new VelveError(rejection.identifier === "email" ? "invalid_input" : "username_invalid");
 }
 
-function columnsOf(environment: FlowEnvironment, attempt: SignUpAttempt): IdentityColumns {
+//a malformed identifier still draws the bucket its text names, so no refused path skips the account limit (E-3990)
+async function columnsDrawnBy(
+	environment: FlowEnvironment,
+	context: RequestContext,
+	attempt: SignUpAttempt,
+): Promise<IdentityColumns> {
 	const resolved = identityColumns(environment.services.identity, attempt.identifiers);
 	if (!resolved.accepted) {
+		const { email, username } = attempt.identifiers;
+		await context.enforceAccountRateLimit(comparisonFormOf(email ?? username ?? ""));
 		refuse(resolved.rejection);
 	}
-	return resolved.value;
+	const columns = resolved.value;
+	await context.enforceAccountRateLimit(columns.email ?? columns.usernameKey ?? "");
+	return columns;
 }
 
 //both branches must read one row of one column with nothing extra to decode (E-629)
@@ -245,10 +259,11 @@ async function announce(
 	registration: Registration,
 	address: string | null,
 	occupancy: AddressOccupancy,
+	mailAdmitted: boolean,
 ): Promise<void> {
 	//the cover mints an artefact too and keeps both branches the same length (E-627)
 	const minted = registration.artefact;
-	if (flow.email === undefined || address === null || minted === null) {
+	if (flow.email === undefined || address === null || minted === null || !mailAdmitted) {
 		return;
 	}
 	const { driver, schema, keys } = flow.environment.services;
@@ -366,8 +381,14 @@ export async function signUp(
 	attempt: SignUpAttempt,
 ): Promise<SignUpResult> {
 	const { environment } = flow;
-	const columns = columnsOf(environment, attempt);
-	await context.enforceAccountRateLimit(columns.email ?? columns.usernameKey ?? "");
+	const columns = await columnsDrawnBy(environment, context, attempt);
+	//a sign-up that names a username tells what the availability route tells, taken or free (E-3991)
+	if (columns.usernameKey !== null) {
+		await context.enforceAddressRateLimitOf(
+			USERNAME_AVAILABILITY_ROUTE,
+			USERNAME_AVAILABILITY_LIMIT,
+		);
+	}
 
 	//the kdf must run before any lookup or a taken address would skip the costliest step (S-TIM-6)
 	const derived =
@@ -399,7 +420,13 @@ export async function signUp(
 		derived,
 		await addressOwner(environment, columns.email),
 	);
+	//the presented row goes for a free and a taken address alike, as the cover rolls back its own (E-3958)
+	if (context.sessionToken !== null) {
+		await environment.services.sessions.signOut({ token: context.sessionToken });
+	}
 	context.cookies.setSession(attempted.registration.result.sessionToken);
-	await announce(flow, attempted.registration, columns.email, attempted.occupancy);
+	//both branches draw the recipient's mail bucket, and an empty one holds back either message (E-3859)
+	const mailAdmitted = columns.email === null || (await context.admitsMailTo(columns.email));
+	await announce(flow, attempted.registration, columns.email, attempted.occupancy, mailAdmitted);
 	return attempted.registration.result;
 }

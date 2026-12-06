@@ -1,5 +1,10 @@
 import type { Identity, OAuthRedirect } from "../auth/results.js";
-import type { RouteServices } from "../auth/routes.js";
+import {
+	changeReplacingTheSession,
+	type ReplacedSession,
+	type RouteServices,
+	refuseAStartTheSessionMayNotMake,
+} from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import type { Session } from "../http/caller.js";
@@ -62,6 +67,7 @@ const CALLBACK_ERRORS = [
 	"oauth_flow_invalid",
 	"oauth_provider_error",
 	"identity_already_linked",
+	"identity_link_required",
 	"rate_limited",
 ] as const;
 
@@ -173,6 +179,7 @@ export function oauthRoutes(services: RouteServices) {
 			"freshness_required",
 			"account_disabled",
 			"provider_not_configured",
+			"address_not_confirmed",
 			"rate_limited",
 			"origin_not_allowed",
 		] as const,
@@ -180,15 +187,18 @@ export function oauthRoutes(services: RouteServices) {
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
-		handler: async (input, context): Promise<OAuthRedirect> =>
-			answerWithStatePointer(
+		handler: async (input, context): Promise<OAuthRedirect> => {
+			const linkTo = linkStartOf(services, context.session);
+			await refuseAStartTheSessionMayNotMake(services, context.session);
+			return answerWithStatePointer(
 				context,
 				await oauth.beginFlow({
 					providerId: input.provider,
 					...(input.redirectPath === undefined ? {} : { redirectPath: input.redirectPath }),
-					linkTo: linkStartOf(services, context.session),
+					linkTo,
 				}),
-			),
+			);
+		},
 	});
 
 	const unlink = defineRoute({
@@ -201,6 +211,7 @@ export function oauthRoutes(services: RouteServices) {
 			"session_required",
 			"freshness_required",
 			"account_disabled",
+			"factor_not_enrolled",
 			"last_sign_in_method",
 			"rate_limited",
 			"origin_not_allowed",
@@ -210,11 +221,19 @@ export function oauthRoutes(services: RouteServices) {
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//a foreign or missing identity must change nothing and answer the same (S-OWNER-8)
-		handler: async (input, context): Promise<void> => {
-			await oauth.unlinkIdentity({
-				actor: actorOf(services, context.session),
-				identityId: input.identityId,
-			});
+		handler: async (input, context): Promise<ReplacedSession> => {
+			const actor = actorOf(services, context.session);
+			const { replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: false,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => oauth.unlinkIdentity({ actor, identityId: input.identityId, change }),
+			);
+			return replaced;
 		},
 	});
 
@@ -250,6 +269,7 @@ export type OAuthRouteTable = readonly [
 		| "invalid_input"
 		| "rate_limited"
 		| "identity_already_linked"
+		| "identity_link_required"
 		| "oauth_flow_invalid"
 		| "oauth_provider_error"
 	>,
@@ -267,6 +287,7 @@ export type OAuthRouteTable = readonly [
 		| "invalid_input"
 		| "rate_limited"
 		| "identity_already_linked"
+		| "identity_link_required"
 		| "oauth_flow_invalid"
 		| "oauth_provider_error"
 	>,
@@ -293,6 +314,7 @@ export type OAuthRouteTable = readonly [
 		| "session_required"
 		| "freshness_required"
 		| "provider_not_configured"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"identity.unlink",
@@ -300,13 +322,14 @@ export type OAuthRouteTable = readonly [
 		{
 			identityId: string;
 		} & {},
-		void,
+		ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
 		| "account_disabled"
 		| "session_required"
 		| "freshness_required"
+		| "factor_not_enrolled"
 		| "last_sign_in_method"
 	>,
 ];

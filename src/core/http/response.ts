@@ -6,6 +6,8 @@ function headersWith(cookies: readonly CookieInstruction[], contentType: string 
 	//an upstream cache the library knows nothing about is the normal case
 	headers.set("Cache-Control", "no-store");
 	headers.set("Vary", "Cookie");
+	//a json answer can carry caller text, such as a passkey label, which must never be read as markup
+	headers.set("X-Content-Type-Options", "nosniff");
 	if (contentType !== null) {
 		headers.set("Content-Type", contentType);
 	}

@@ -6,7 +6,7 @@ import type { KeyProvider } from "../src/core/keys/provider.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { drawTestPassword } from "./password-fixtures.js";
@@ -182,15 +182,18 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 	it("seals 200 accounts across an interruption, leaves none half converted and writes nothing twice", async () => {
 		const auth = mount(connection);
 		const holder = await auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "holder@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
 		const changer = await auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "changer@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
+		await confirmAddressUnder({ connection, schema }, keys, "changer@example.com");
 		const changerSecret = await enrolConfirmedCredential(connection, schema, keys, changer.user.id);
 		const phc = await passwordPlaintextOf(connection, schema, keys, holder.user.id);
 		const secrets = new Map<string, Uint8Array<ArrayBuffer>>([[changer.user.id, changerSecret]]);
@@ -224,13 +227,35 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 		expect(afterInterruption.filter((row) => row.sealed)).toHaveLength(INTERRUPTED_AFTER);
 		expect(await halfConverted(afterInterruption)).toStrictEqual([]);
 		const resolved = await auth.session.resolve({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: holder.sessionToken,
 		});
 		expect(resolved?.user.id, "a session of an account not yet converted").toBe(holder.user.id);
-		await auth.factor.recovery.generate({
+		//a change on an account with a second factor needs a session that proved one (S-FIX-10)
+		const changing = await auth.signIn.password({
+			ipAddress: "192.0.2.1",
+			email: "changer@example.com",
+			password: PASSWORD,
 			origin: TEST_ORIGIN,
-			sessionToken: changer.sessionToken,
+		});
+		if (changing.status !== "second_factor_required") {
+			throw new Error(`the account not yet converted answered ${changing.status}`);
+		}
+		const provedTotp = await auth.factor.totp.verify({
+			ipAddress: "192.0.2.1",
+			code: totpCodeForStep(changerSecret, timeStepAt(clock.now())),
+			origin: TEST_ORIGIN,
+			pendingToken: changing.pendingToken,
+		});
+		if (provedTotp.status !== "signed_in") {
+			throw new Error(`the second factor answered ${provedTotp.status}`);
+		}
+		clock.advanceBy(60_000);
+		await auth.factor.recovery.generate({
+			ipAddress: "192.0.2.1",
+			origin: TEST_ORIGIN,
+			sessionToken: provedTotp.sessionToken,
 		});
 
 		const resumed = await mount(maintenanceConnection).maintenance.sealSecurityState();
@@ -259,6 +284,7 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 		expect(await rowVersions(), "the second run wrote no row").toBe(before);
 
 		const begun = await auth.signIn.password({
+			ipAddress: "192.0.2.1",
 			email: "changer@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -267,6 +293,7 @@ describe("T-INTEG-8: sealing an estate from before the upgrade", () => {
 			throw new Error(`the converted account answered ${begun.status}`);
 		}
 		const verified = await auth.factor.totp.verify({
+			ipAddress: "192.0.2.1",
 			code: totpCodeForStep(changerSecret, timeStepAt(clock.now())),
 			origin: TEST_ORIGIN,
 			pendingToken: begun.pendingToken,

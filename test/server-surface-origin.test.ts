@@ -24,6 +24,7 @@ const FOREIGN_ORIGIN = "https://evil.example.com";
 /** the methods whose caller is the server or that carry no rate limit, and the two callbacks */
 const EXEMPT_FROM_THE_ORIGIN_CHECK: readonly string[] = [
 	"maintenance.sweep",
+	"oneTimeToken.resolve",
 	"pending.resolve",
 	"pending.resolveFromHeaders",
 	"session.resolve",
@@ -32,10 +33,14 @@ const EXEMPT_FROM_THE_ORIGIN_CHECK: readonly string[] = [
 	"session.resolveFromHeaders",
 	"user.delete",
 	"user.disable",
+	"user.disableRecovery",
 	"user.enable",
+	"user.enableRecovery",
 	"user.findByEmail",
 	"user.findById",
 	"user.findByUsername",
+	"user.limitAuthenticators",
+	"user.liftAuthenticatorLimit",
 ];
 
 /** the two callbacks T-CSRF-1 names as the whole of `originCheck: "exempt"` */
@@ -68,10 +73,13 @@ const SURFACE: readonly string[] = [
 	"pending",
 	"email",
 	"username",
+	"oneTimeToken",
+	"passkeyRecovery",
+	"proofOfWork",
 ];
 
 /** how many methods `AuthSurface` has in mode `username_email` */
-const SURFACE_METHODS_IN_USERNAME_EMAIL = 55;
+const SURFACE_METHODS_IN_USERNAME_EMAIL = 66;
 
 /** the instance's HTTP environment, which `toWebHandler` reads and is no namespace (E-2831) */
 const ENVIRONMENT_NOT_A_NAMESPACE = "http";
@@ -105,7 +113,14 @@ let surfaceLeaves: readonly Leaf[];
 let exempt: ReadonlySet<string>;
 
 beforeAll(async () => {
-	widest = await mountWidest("serversurface");
+	//B counts the challenge method, which exists only with rateLimit.proofOfWork (E-3670)
+	widest = await mountWidest("serversurface", {
+		rateLimit: {
+			perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
+			perAccount: { capacity: 100_000, refillPerSecond: 100_000 },
+			proofOfWork: { difficulty: () => 0, signInFailuresBeforeProof: () => 100 },
+		},
+	});
 	const account = await signUpOn(widest);
 	sessionToken = account.sessionCookie.slice(DEFAULT_COOKIE_NAMES.session.length + 1);
 	const internals = new Set(INTERNALS);
@@ -136,7 +151,9 @@ describe("every state-changing method on the instance checks the origin (S-CSRF-
 			CALLBACKS_EXEMPT_FROM_THE_ORIGIN_CHECK.includes(path),
 		);
 		const codes = await Promise.all(
-			callbacks.map(([, method]) => codeOf(method({ origin: FOREIGN_ORIGIN }))),
+			callbacks.map(([, method]) =>
+				codeOf(method({ ipAddress: "192.0.2.1", origin: FOREIGN_ORIGIN })),
+			),
 		);
 
 		expect(callbacks).toHaveLength(2);
@@ -152,7 +169,12 @@ describe("every state-changing method on the instance checks the origin (S-CSRF-
 		const answers = await Promise.all(
 			checked.map(async ([path, method]) => {
 				const code = await codeOf(
-					method({ ...originFields, sessionToken, pendingToken: "x".repeat(43) }),
+					method({
+						...originFields,
+						ipAddress: "192.0.2.1",
+						sessionToken,
+						pendingToken: "x".repeat(43),
+					}),
 				);
 				return `${path} ${code}`;
 			}),
@@ -191,11 +213,19 @@ describe("pending.cancel runs the route's pipeline on the direct call (3.11, E-5
 		const begun = await createPendingFor(row?.id ?? "");
 
 		await expect(
-			mounted.auth.pending.cancel({ pendingToken: begun, origin: FOREIGN_ORIGIN }),
+			mounted.auth.pending.cancel({
+				ipAddress: "192.0.2.1",
+				pendingToken: begun,
+				origin: FOREIGN_ORIGIN,
+			}),
 		).rejects.toMatchObject({ code: "origin_not_allowed" });
 		expect(await rowsOfPendingState()).toBe(1);
 
-		await mounted.auth.pending.cancel({ pendingToken: begun, origin: TEST_ORIGIN });
+		await mounted.auth.pending.cancel({
+			ipAddress: "192.0.2.1",
+			pendingToken: begun,
+			origin: TEST_ORIGIN,
+		});
 		expect(await rowsOfPendingState()).toBe(0);
 	});
 

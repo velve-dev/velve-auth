@@ -1,14 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, testKeyProvider } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { difference, postTo } from "./flows-fixtures.js";
-import { secretBytesOfBase32 } from "./totp-fixtures.js";
 
 /**
  * A recovery code presented for a disabled account is answered as a wrong code, and it is spent:
@@ -19,7 +17,6 @@ import { secretBytesOfBase32 } from "./totp-fixtures.js";
 const PASSWORD = "correct-horse-battery-staple";
 const REPLACEMENT = "a different password entirely";
 const ADDRESS = "disabled-recovery@example.com";
-const ONE_TOTP_STEP_IN_MILLISECONDS = 30_000;
 const ROUTE = "/password/redeem-reset-with-recovery-code";
 
 let connection: TestConnection;
@@ -28,6 +25,7 @@ let clock: TestClock;
 let auth: ReturnType<typeof createVelveAuth>;
 let handler: (request: Request) => Promise<Response>;
 
+const keys = testKeyProvider();
 beforeAll(async () => {
 	({ connection, schema } = await openMigratedSchema("recoverydisabled"));
 	clock = createTestClock();
@@ -35,6 +33,7 @@ beforeAll(async () => {
 		configFor({
 			database: connection,
 			schema,
+			keys,
 			clock,
 			rateLimit: {
 				perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
@@ -42,7 +41,7 @@ beforeAll(async () => {
 			},
 		}),
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 });
 
 afterAll(async () => {
@@ -69,19 +68,10 @@ async function codesOfANewAccount(
 	address: string = ADDRESS,
 ): Promise<{ userId: string; codes: readonly string[] }> {
 	const signedUp = await handler(postTo("/sign-up", { email: address, password: PASSWORD }));
+	await confirmAddressUnder({ connection, schema }, keys, address);
 	expect(signedUp.status).toBe(200);
 	const session = sessionCookieOf(signedUp);
-	const started = await handler(postTo("/factor/totp/enroll/start", {}, withSession(session)));
-	const { secretBase32 } = (await started.json()) as { secretBase32: string };
-	const finished = await handler(
-		postTo(
-			"/factor/totp/enroll/finish",
-			{ code: totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now())) },
-			withSession(session),
-		),
-	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
-	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
+	//codes as the only second factor, so a reset with one goes through at once (S-FIX-11)
 	const generated = await handler(postTo("/factor/recovery/generate", {}, withSession(session)));
 	expect(generated.status).toBe(200);
 	const { codes } = (await generated.json()) as { codes: readonly string[] };

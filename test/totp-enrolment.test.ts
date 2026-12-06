@@ -13,6 +13,7 @@ import {
 import { decryptBound, type EnvelopeBinding } from "../src/core/keys/envelope-binding.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -71,7 +72,11 @@ afterAll(async () => {
 describe("enrolment writes an unconfirmed row and the code confirms it (3.15 B.6)", () => {
 	it("hands out a 160 bit secret and a key URI that spells out every parameter", async () => {
 		const actor = actorOfTestUser(await createUser(connection, schema));
-		const enrollment = await totp.enroll.start({ actor, accountName: "ada@example.com" });
+		const enrollment = await totp.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "ada@example.com",
+		});
 
 		expect(secretBytesOfBase32(enrollment.secretBase32)).toHaveLength(TOTP_SECRET_BYTES);
 
@@ -89,7 +94,7 @@ describe("enrolment writes an unconfirmed row and the code confirms it (3.15 B.6
 	it("counts as absent while confirmed_at is null (3.15 B.6)", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		await totp.enroll.start({ actor, accountName: "abandoned@example.com" });
+		await totp.enroll.start({ guard: ANY_ADDITION, actor, accountName: "abandoned@example.com" });
 
 		expect((await readStoredCredential(userId))?.confirmed_at).toBeNull();
 		expect(await totp.isEnrolled({ userId })).toBe(false);
@@ -99,33 +104,46 @@ describe("enrolment writes an unconfirmed row and the code confirms it (3.15 B.6
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
 
-		const first = await totp.enroll.start({ actor, accountName: "twice@example.com" });
-		const second = await totp.enroll.start({ actor, accountName: "twice@example.com" });
+		const first = await totp.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "twice@example.com",
+		});
+		const second = await totp.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "twice@example.com",
+		});
 		expect(second.secretBase32).not.toBe(first.secretBase32);
 
 		await totp.enroll.finish({
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secretBytesOfBase32(second.secretBase32), timeStepAt(clock.now())),
 		});
 		expect(await totp.isEnrolled({ userId })).toBe(true);
 
 		await expect(
-			totp.enroll.start({ actor, accountName: "twice@example.com" }),
+			totp.enroll.start({ guard: ANY_ADDITION, actor, accountName: "twice@example.com" }),
 		).rejects.toMatchObject({ code: "factor_already_enrolled" });
 	});
 
 	it("refuses to confirm with a code the secret does not produce", async () => {
 		const actor = actorOfTestUser(await createUser(connection, schema));
-		await totp.enroll.start({ actor, accountName: "wrong@example.com" });
+		await totp.enroll.start({ guard: ANY_ADDITION, actor, accountName: "wrong@example.com" });
 
-		await expect(totp.enroll.finish({ actor, code: "000000" })).rejects.toMatchObject({
+		await expect(
+			totp.enroll.finish({ change: ANY_CHANGE, actor, code: "000000" }),
+		).rejects.toMatchObject({
 			reason: "totp_code_wrong",
 		});
 	});
 
 	it("refuses to confirm an enrolment that was never started", async () => {
 		const actor = actorOfTestUser(await createUser(connection, schema));
-		await expect(totp.enroll.finish({ actor, code: "000000" })).rejects.toMatchObject({
+		await expect(
+			totp.enroll.finish({ change: ANY_CHANGE, actor, code: "000000" }),
+		).rejects.toMatchObject({
 			code: "factor_not_enrolled",
 		});
 	});
@@ -139,7 +157,11 @@ describe("T-REST-4 and T-KEY-3, for the one column wave 3 can reach", () => {
 	it("stores the secret as AES-256-GCM under totp-enc with its version in the column (S-REST-4, S-KEY-3)", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const enrollment = await totp.enroll.start({ actor, accountName: "atrest@example.com" });
+		const enrollment = await totp.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "atrest@example.com",
+		});
 
 		const stored = await readStoredCredential(userId);
 		if (stored === undefined) {
@@ -163,7 +185,11 @@ describe("T-REST-4 and T-KEY-3, for the one column wave 3 can reach", () => {
 	it("holds no readable trace of the secret in the row (S-REST-1)", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const enrollment = await totp.enroll.start({ actor, accountName: "opaque@example.com" });
+		const enrollment = await totp.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "opaque@example.com",
+		});
 
 		const stored = await readStoredCredential(userId);
 		const ciphertext = Buffer.from(stored?.secret_enc ?? new Uint8Array());
@@ -190,6 +216,7 @@ describe("T-REST-4 and T-KEY-3, for the one column wave 3 can reach", () => {
 			clock,
 		});
 		await underVersionOne.enroll.start({
+			guard: ANY_ADDITION,
 			actor: actorOfTestUser(userId),
 			accountName: "rotated@example.com",
 		});
@@ -213,6 +240,7 @@ describe("T-REST-4 and T-KEY-3, for the one column wave 3 can reach", () => {
 	it("raises the tag mismatch when the version is in the ring under other material", async () => {
 		const userId = await createUser(connection, schema);
 		await totp.enroll.start({
+			guard: ANY_ADDITION,
 			actor: actorOfTestUser(userId),
 			accountName: "othermaterial@example.com",
 		});
@@ -237,9 +265,14 @@ describe("removal demands the factor it removes (3.15 B.6)", () => {
 	it("takes the credential and its replay ledger together", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const enrollment = await totp.enroll.start({ actor, accountName: "gone@example.com" });
+		const enrollment = await totp.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "gone@example.com",
+		});
 		const secretBytes = secretBytesOfBase32(enrollment.secretBase32);
 		await totp.enroll.finish({
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secretBytes, timeStepAt(clock.now())),
 		});
@@ -247,7 +280,11 @@ describe("removal demands the factor it removes (3.15 B.6)", () => {
 		clock.advanceBy(TOTP_PERIOD_SECONDS * 1000);
 		expect(await countRows(connection, schema, "totp_used_step", userId)).toBe(1);
 
-		await totp.remove({ actor, code: totpCodeForStep(secretBytes, timeStepAt(clock.now())) });
+		await totp.remove({
+			change: ANY_CHANGE,
+			actor,
+			code: totpCodeForStep(secretBytes, timeStepAt(clock.now())),
+		});
 
 		expect(await countRows(connection, schema, "totp_credential", userId)).toBe(0);
 		expect(await countRows(connection, schema, "totp_used_step", userId)).toBe(0);
@@ -256,13 +293,18 @@ describe("removal demands the factor it removes (3.15 B.6)", () => {
 	it("refuses removal without a valid code", async () => {
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
-		const enrollment = await totp.enroll.start({ actor, accountName: "kept@example.com" });
+		const enrollment = await totp.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "kept@example.com",
+		});
 		await totp.enroll.finish({
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secretBytesOfBase32(enrollment.secretBase32), timeStepAt(clock.now())),
 		});
 
-		await expect(totp.remove({ actor, code: "000000" })).rejects.toMatchObject({
+		await expect(totp.remove({ change: ANY_CHANGE, actor, code: "000000" })).rejects.toMatchObject({
 			reason: "totp_code_wrong",
 		});
 		expect(await countRows(connection, schema, "totp_credential", userId)).toBe(1);
@@ -270,7 +312,7 @@ describe("removal demands the factor it removes (3.15 B.6)", () => {
 
 	it("refuses removal of a factor that is not enrolled", async () => {
 		const actor = actorOfTestUser(await createUser(connection, schema));
-		await expect(totp.remove({ actor, code: "000000" })).rejects.toMatchObject({
+		await expect(totp.remove({ change: ANY_CHANGE, actor, code: "000000" })).rejects.toMatchObject({
 			code: "factor_not_enrolled",
 		});
 	});

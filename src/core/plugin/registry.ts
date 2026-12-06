@@ -8,14 +8,16 @@ import { type AnyErrorCode, type PluginErrorCode, VELVE_ERROR_CODES } from "../h
 import { type BucketRule, isUsableBucketRule, type RateLimitRule } from "../http/rate-limit.js";
 import {
 	type AnyRoute,
-	defineRoute,
-	type RouteDeclaration,
+	type ContributedRouteDeclaration,
+	defineContributedRoute,
 	type RouteMetadata,
 } from "../http/route.js";
 import type { SecurityStateAnchorPort } from "../security-state/anchor.js";
 import { asOneReadingOfTheAnchor, securityStateAnchorPortsOf } from "./anchor-ports.js";
 import type {
+	EmailChangedEvent,
 	FrozenContext,
+	PasskeyRecoveryStartedEvent,
 	PluginHooks,
 	PluginMigration,
 	PluginRoute,
@@ -46,6 +48,8 @@ export interface PluginHookDispatcher {
 	afterUserCreate(event: UserCreatedEvent): Promise<void>;
 	/** a `transaction` runs every hook on that transaction's connection and not on the pool's */
 	beforeSessionRevoke(event: SessionRevokeEvent, transaction?: Driver): Promise<void>;
+	afterEmailChange(event: EmailChangedEvent): Promise<void>;
+	afterPasskeyRecoveryStart(event: PasskeyRecoveryStartedEvent): Promise<void>;
 }
 
 export interface PluginRuntime {
@@ -95,6 +99,8 @@ const HOOK_POINTS: readonly (keyof PluginHooks)[] = [
 	"beforeUserCreate",
 	"afterUserCreate",
 	"beforeSessionRevoke",
+	"afterEmailChange",
+	"afterPasskeyRecoveryStart",
 ];
 
 //a plugin written as a class carries its methods on a prototype and must be read (E-901)
@@ -236,7 +242,7 @@ const COOKIE_FIELDS_A_PLUGIN_MAY_NOT_DECLARE: readonly string[] = [
 	"oauthStateCookie",
 ];
 
-type ContributedDeclaration = RouteDeclaration<string, string, unknown, unknown, AnyErrorCode>;
+type ContributedDeclaration = ContributedRouteDeclaration;
 
 //a plugin written in javascript must meet the core cookie check at run time (E-764)
 function assertNoRouteReadsACoreCookie(declaration: ContributedDeclaration, caller: unknown): void {
@@ -344,6 +350,66 @@ function assertNoRouteExemptsItselfFromTheOriginCheck(plugin: VelvePlugin): void
 	}
 }
 
+//a member a promise or every object reads must not become a server method a plugin answers (E-3945)
+const MEMBER_NAMES_NO_ROUTE_SEGMENT_MAY_TAKE: ReadonlySet<string> = new Set([
+	"then",
+	"catch",
+	"finally",
+	"constructor",
+	"prototype",
+	"__proto__",
+	"toString",
+	"toLocaleString",
+	"valueOf",
+	"toJSON",
+	"hasOwnProperty",
+	"isPrototypeOf",
+	"propertyIsEnumerable",
+	"__defineGetter__",
+	"__defineSetter__",
+	"__lookupGetter__",
+	"__lookupSetter__",
+]);
+
+function namesItsOwnNamespace(id: string, route: PluginRoute<string>): boolean {
+	const [owner, ...rest] = route.name.split(".");
+	return owner === id && rest.length > 0;
+}
+
+function liesUnderItsOwnPath(id: string, route: PluginRoute<string>): boolean {
+	const [root, prefix, owner, ...below] = route.path.split("/");
+	return root === "" && prefix === "x" && owner === id && below.length > 0;
+}
+
+//a path outside /x/ lies in the core's namespace whatever its second segment says
+function namespaceClaimedBy(route: PluginRoute<string>, byName: boolean): string {
+	if (byName) {
+		return route.name.split(".")[0] ?? "";
+	}
+	const [, prefix, owner] = route.path.split("/");
+	return prefix === "x" ? (owner ?? "") : "";
+}
+
+//a javascript plugin must meet at start the namespace its type states (S-OWNER-11)
+function assertEveryRouteStaysInItsNamespace(plugin: VelvePlugin, ids: ReadonlySet<string>): void {
+	for (const route of plugin.routes ?? []) {
+		const byName = !namesItsOwnNamespace(plugin.id, route);
+		if (byName || !liesUnderItsOwnPath(plugin.id, route)) {
+			const namespace = namespaceClaimedBy(route, byName);
+			const conflict: RouteConflict = {
+				claimed: byName ? route.name : `${route.method} ${route.path}`,
+				contributors: [ids.has(namespace) ? namespace : THE_CORE, plugin.id],
+			};
+			throw new VelveStartupError("plugin_route_outside_its_namespace", conflict);
+		}
+		if (
+			route.name.split(".").some((segment) => MEMBER_NAMES_NO_ROUTE_SEGMENT_MAY_TAKE.has(segment))
+		) {
+			throw new VelveStartupError("route_name_segment_reserved");
+		}
+	}
+}
+
 //a plugin route must never leave the address bucket out of its rule (S-DEFAULT-3)
 function assertEveryRouteIsLimitedByAddress(plugin: VelvePlugin): void {
 	for (const route of plugin.routes ?? []) {
@@ -431,7 +497,7 @@ function ownedMigrationsOf(plugins: readonly VelvePlugin[]): readonly OwnedMigra
 function routesOf(plugin: VelvePlugin): readonly AnyRoute[] {
 	assertNoRouteExemptsItselfFromTheOriginCheck(plugin);
 	return (plugin.routes ?? []).map((declaration) =>
-		defineRoute(declaration as ContributedDeclaration),
+		defineContributedRoute(declaration as ContributedDeclaration),
 	);
 }
 
@@ -500,19 +566,35 @@ interface Dispatchers {
 	onTheTransaction(transaction: Driver): PluginHookDispatcher;
 }
 
+function frozenCopyOf<Value>(value: Value): Value {
+	if (Array.isArray(value)) {
+		return Object.freeze(value.map(frozenCopyOf)) as Value;
+	}
+	if (typeof value !== "object" || value === null) {
+		return value;
+	}
+	const copy: Record<string, unknown> = {};
+	for (const [field, held] of Object.entries(value)) {
+		copy[field] = frozenCopyOf(held);
+	}
+	return Object.freeze(copy) as Value;
+}
+
 function dispatcher(
 	registered: readonly RegisteredPlugin[],
 	services: FrozenContextServices,
 ): Dispatchers {
+	//a listener must get a copy it cannot change and never the object the flow goes on to write (S-OWNER-12)
 	async function run<Event>(
 		hook: HookPoint<Event>,
 		event: Event,
 		contextOf: (entry: RegisteredPlugin) => FrozenContext = (entry) => entry.context,
 	): Promise<void> {
+		const handed = frozenCopyOf(event);
 		for (const entry of registered) {
 			const listener = hook(entry.hooks);
 			if (listener !== undefined) {
-				await listener(event, contextOf(entry));
+				await listener(handed, contextOf(entry));
 			}
 		}
 	}
@@ -550,6 +632,8 @@ function dispatcher(
 						event,
 						() => SILENT_REVOCATION,
 					),
+		afterEmailChange: (event) => run((hooks) => hooks.afterEmailChange, event),
+		afterPasskeyRecoveryStart: (event) => run((hooks) => hooks.afterPasskeyRecoveryStart, event),
 	};
 
 	//a revocation from a lent context is announced on the same transaction (E-2584)
@@ -574,6 +658,15 @@ function dispatcher(
 		afterUserCreate: (event) =>
 			runOnTheTransaction(transaction, (hooks) => hooks.afterUserCreate, event, announcedOn),
 		beforeSessionRevoke: (event, lent) => onThePool.beforeSessionRevoke(event, lent ?? transaction),
+		afterEmailChange: (event) =>
+			runOnTheTransaction(transaction, (hooks) => hooks.afterEmailChange, event, announcedOn),
+		afterPasskeyRecoveryStart: (event) =>
+			runOnTheTransaction(
+				transaction,
+				(hooks) => hooks.afterPasskeyRecoveryStart,
+				event,
+				announcedOn,
+			),
 	});
 
 	return { onThePool, onTheTransaction };
@@ -618,10 +711,12 @@ export function createPluginRuntime(options: {
 	assertNoIdIsTakenTwice(plugins);
 	assertNoTablePrefixContainsAnother(plugins);
 	assertEveryDependencyIsRegistered(plugins);
+	const ids = new Set(plugins.map((plugin) => plugin.id));
 	for (const plugin of plugins) {
 		assertEveryErrorCodeIsItsOwn(plugin);
 		assertEveryRouteErrorIsDeclared(plugin);
 		assertEveryRateLimitRuleNamesAContributedRoute(plugin);
+		assertEveryRouteStaysInItsNamespace(plugin, ids);
 		assertEveryRouteIsLimitedByAddress(plugin);
 		assertEveryDeclaredTableIsItsOwn(plugin);
 	}

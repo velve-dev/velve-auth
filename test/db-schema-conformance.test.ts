@@ -47,6 +47,19 @@ const SPECIFIED_COLUMNS: readonly string[] = [
 	"one_time_token.token_mac_key_version integer NOT NULL",
 	"one_time_token.token_sha256 bytea NOT NULL",
 	"one_time_token.user_id uuid",
+	"passkey_recovery.aaguid uuid",
+	"passkey_recovery.activates_at timestamp with time zone NOT NULL",
+	"passkey_recovery.attestation_verified boolean NOT NULL DEFAULT",
+	"passkey_recovery.backup_eligible boolean NOT NULL",
+	"passkey_recovery.backup_state boolean NOT NULL",
+	"passkey_recovery.created_at timestamp with time zone NOT NULL DEFAULT",
+	"passkey_recovery.credential_id bytea NOT NULL",
+	"passkey_recovery.label text",
+	"passkey_recovery.public_key bytea NOT NULL",
+	"passkey_recovery.sign_count bigint NOT NULL DEFAULT",
+	"passkey_recovery.transports text[]",
+	"passkey_recovery.user_id uuid NOT NULL",
+	"passkey_recovery.user_verified_at_registration boolean NOT NULL",
 	"password_credential.created_at timestamp with time zone NOT NULL DEFAULT",
 	"password_credential.key_version integer NOT NULL DEFAULT",
 	"password_credential.phc bytea NOT NULL",
@@ -64,11 +77,15 @@ const SPECIFIED_COLUMNS: readonly string[] = [
 	"pending_authentication.created_at timestamp with time zone NOT NULL DEFAULT",
 	"pending_authentication.expires_at timestamp with time zone NOT NULL",
 	"pending_authentication.factors_completed text[] NOT NULL",
+	"pending_authentication.new_password_key_version integer",
+	"pending_authentication.new_password_phc bytea",
 	"pending_authentication.session_epoch bigint NOT NULL",
 	"pending_authentication.token_mac bytea NOT NULL",
 	"pending_authentication.token_mac_key_version integer NOT NULL",
 	"pending_authentication.token_sha256 bytea NOT NULL",
 	"pending_authentication.user_id uuid NOT NULL",
+	"proof_of_work_spent.challenge_sha256 bytea NOT NULL",
+	"proof_of_work_spent.expires_at timestamp with time zone NOT NULL",
 	"rate_bucket.bucket_key text NOT NULL",
 	"rate_bucket.expires_at timestamp with time zone NOT NULL",
 	"rate_bucket.tokens real NOT NULL",
@@ -89,6 +106,7 @@ const SPECIFIED_COLUMNS: readonly string[] = [
 	"security_state.email_verify_generation bigint NOT NULL DEFAULT",
 	"security_state.key_version integer NOT NULL",
 	"security_state.magic_link_generation bigint NOT NULL DEFAULT",
+	"security_state.passkey_recovery_generation bigint NOT NULL DEFAULT",
 	"security_state.password_reset_generation bigint NOT NULL DEFAULT",
 	"security_state.sealed_at timestamp with time zone NOT NULL DEFAULT",
 	"security_state.session_epoch bigint NOT NULL DEFAULT",
@@ -116,6 +134,7 @@ const SPECIFIED_COLUMNS: readonly string[] = [
 	"totp_used_step.expires_at timestamp with time zone NOT NULL",
 	"totp_used_step.time_step bigint NOT NULL",
 	"totp_used_step.user_id uuid NOT NULL",
+	"user.allowed_aaguids uuid[]",
 	"user.created_at timestamp with time zone NOT NULL DEFAULT",
 	"user.disabled_at timestamp with time zone",
 	"user.email text",
@@ -123,17 +142,20 @@ const SPECIFIED_COLUMNS: readonly string[] = [
 	"user.id uuid NOT NULL DEFAULT",
 	"user.imported_at timestamp with time zone",
 	"user.imported_from text",
+	"user.recovery_disabled_at timestamp with time zone",
 	"user.updated_at timestamp with time zone NOT NULL DEFAULT",
 	"user.username text",
 	"user.username_key text",
 	"webauthn_challenge.challenge_sha256 bytea NOT NULL",
 	"webauthn_challenge.created_at timestamp with time zone NOT NULL DEFAULT",
 	"webauthn_challenge.expires_at timestamp with time zone NOT NULL",
+	"webauthn_challenge.pending_sha256 bytea",
 	"webauthn_challenge.purpose text NOT NULL",
 	"webauthn_challenge.token_mac bytea NOT NULL",
 	"webauthn_challenge.token_mac_key_version integer NOT NULL",
 	"webauthn_challenge.user_id uuid",
 	"webauthn_credential.aaguid uuid",
+	"webauthn_credential.attestation_verified boolean NOT NULL DEFAULT",
 	"webauthn_credential.backup_eligible boolean NOT NULL",
 	"webauthn_credential.backup_state boolean NOT NULL",
 	"webauthn_credential.created_at timestamp with time zone NOT NULL DEFAULT",
@@ -163,11 +185,15 @@ const SPECIFIED_INDEXES: readonly string[] = [
 	"CREATE INDEX one_time_token_sweep_idx ON SCHEMA.one_time_token USING btree (expires_at)",
 	"CREATE INDEX one_time_token_token_mac_key_version_idx ON SCHEMA.one_time_token USING btree (token_mac_key_version)",
 	"CREATE INDEX one_time_token_user_purpose_idx ON SCHEMA.one_time_token USING btree (user_id, purpose)",
+	"CREATE UNIQUE INDEX passkey_recovery_credential_id_unique ON SCHEMA.passkey_recovery USING btree (credential_id)",
+	"CREATE UNIQUE INDEX passkey_recovery_pkey ON SCHEMA.passkey_recovery USING btree (user_id)",
 	"CREATE UNIQUE INDEX password_credential_pkey ON SCHEMA.password_credential USING btree (user_id)",
 	"CREATE UNIQUE INDEX password_reset_required_pkey ON SCHEMA.password_reset_required USING btree (user_id)",
 	"CREATE UNIQUE INDEX pending_authentication_pkey ON SCHEMA.pending_authentication USING btree (token_sha256)",
 	"CREATE INDEX pending_authentication_sweep_idx ON SCHEMA.pending_authentication USING btree (expires_at)",
 	"CREATE INDEX pending_authentication_token_mac_key_version_idx ON SCHEMA.pending_authentication USING btree (token_mac_key_version)",
+	"CREATE UNIQUE INDEX proof_of_work_spent_pkey ON SCHEMA.proof_of_work_spent USING btree (challenge_sha256)",
+	"CREATE INDEX proof_of_work_spent_sweep_idx ON SCHEMA.proof_of_work_spent USING btree (expires_at)",
 	"CREATE UNIQUE INDEX rate_bucket_pkey ON SCHEMA.rate_bucket USING btree (bucket_key)",
 	"CREATE INDEX rate_bucket_sweep_idx ON SCHEMA.rate_bucket USING btree (expires_at)",
 	"CREATE UNIQUE INDEX recovery_code_pkey ON SCHEMA.recovery_code USING btree (user_id, code_hmac)",
@@ -192,7 +218,8 @@ const SPECIFIED_INDEXES: readonly string[] = [
 	"CREATE INDEX webauthn_credential_user_idx ON SCHEMA.webauthn_credential USING btree (user_id)",
 ];
 
-const SPECIFIED_TABLES = 17;
+//migration 9 adds velve.proof_of_work_spent, the table of 3.9 (E-3660)
+const SPECIFIED_TABLES = 19;
 
 let migrated: MigratedSchema;
 
@@ -211,7 +238,7 @@ describe("the shipped migrations against architecture 3.2, 3.17 and 3.18", () =>
 		expect(initialSchema.sql).not.toMatch(/\bDROP\s+COLUMN\b/i);
 	});
 
-	it("leaves the schema with seventeen tables", async () => {
+	it("leaves the schema with nineteen tables", async () => {
 		const rows = await migrated.connection.query<{ present: number }>(
 			`SELECT count(*)::int AS present FROM information_schema.tables
 			 WHERE table_schema = $1 AND table_type = 'BASE TABLE'`,

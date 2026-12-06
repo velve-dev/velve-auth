@@ -14,6 +14,7 @@ import {
 import { toVisibleFailure } from "../src/core/http/error-map.js";
 import type { TokenBindingRefusal } from "../src/core/token/binding.js";
 import { createTestClock } from "../src/testing/index.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -109,9 +110,17 @@ describe("guesses that arrive together on one pending state (L-8, S-INTEG-9)", (
 		const userId = await createUser(migrated.connection, migrated.schema);
 		const actor = actorOfTestUser(userId);
 		const clock = createTestClock(new Date("2026-07-01T12:00:00.000Z"));
-		const enrollment = await totp.enroll.start({ actor, accountName: "v@example.com" });
+		const enrollment = await totp.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "v@example.com",
+		});
 		const secret = secretBytesOfBase32(enrollment.secretBase32);
-		await totp.enroll.finish({ actor, code: totpCodeForStep(secret, timeStepAt(clock.now())) });
+		await totp.enroll.finish({
+			change: ANY_CHANGE,
+			actor,
+			code: totpCodeForStep(secret, timeStepAt(clock.now())),
+		});
 		const { token } = await pending.begin({ userId, factorsCompleted: ["password"] });
 		refusals = [];
 

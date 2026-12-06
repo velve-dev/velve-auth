@@ -1,8 +1,9 @@
 import type { EmailConfig } from "../auth/config.js";
 import type { SignInResult, SignUpResult } from "../auth/results.js";
-import type { RouteServices } from "../auth/routes.js";
+import { addressAndEitherIdentifier, type RouteServices } from "../auth/routes.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import { ConcealedError } from "../http/error-map.js";
+import { guardedByProofOfWork } from "../http/proof-of-work.js";
 import type { RateLimitRule } from "../http/rate-limit.js";
 import { type AnyRoute, defineRoute, type RequestContext } from "../http/route.js";
 import { object, string } from "../http/validators.js";
@@ -17,7 +18,7 @@ import type {
 	MagicLinkNamespace,
 	MailedPasswordNamespace,
 	RecoveryPasswordNamespace,
-	SetPasswordResult,
+	RedeemResetResult,
 	SignUpNamespace,
 } from "./results.js";
 import { signUp } from "./sign-up.js";
@@ -71,6 +72,10 @@ function addressOnly(services: RouteServices): RateLimitRule {
 }
 
 const ANONYMOUS_ERRORS = ["invalid_input", "rate_limited", "origin_not_allowed"] as const;
+const MAILING_REQUEST_ERRORS = [...ANONYMOUS_ERRORS, "proof_of_work_required"] as const;
+
+//a request that writes an account or mails an address asks for a proof on every call (S-RATE-11)
+const ON_EVERY_CALL = { when: "always" } as const;
 const SESSION_ERRORS = [
 	"invalid_input",
 	"session_required",
@@ -103,6 +108,7 @@ function routesInEveryMode(environment: FlowEnvironment, email: EmailConfig | un
 			"username_invalid",
 			"rate_limited",
 			"origin_not_allowed",
+			"proof_of_work_required",
 		] as const,
 		caller: "anonymous",
 		freshness: "not_required",
@@ -111,6 +117,7 @@ function routesInEveryMode(environment: FlowEnvironment, email: EmailConfig | un
 		handler: async (input, context): Promise<SignUpResult> =>
 			signUp(flow, context, { identifiers: identifiersIn(input), password: input.password }),
 	});
+	guardedByProofOfWork(withPassword, ON_EVERY_CALL);
 
 	const withoutPassword = defineRoute({
 		name: "signUp.withoutPassword",
@@ -123,6 +130,7 @@ function routesInEveryMode(environment: FlowEnvironment, email: EmailConfig | un
 			"username_invalid",
 			"rate_limited",
 			"origin_not_allowed",
+			"proof_of_work_required",
 		] as const,
 		caller: "anonymous",
 		freshness: "not_required",
@@ -131,6 +139,7 @@ function routesInEveryMode(environment: FlowEnvironment, email: EmailConfig | un
 		handler: async (input, context): Promise<SignUpResult> =>
 			signUp(flow, context, { identifiers: identifiersIn(input), password: null }),
 	});
+	guardedByProofOfWork(withoutPassword, ON_EVERY_CALL);
 
 	const withRecoveryCode = defineRoute({
 		name: "password.redeemResetWithRecoveryCode",
@@ -151,8 +160,8 @@ function routesInEveryMode(environment: FlowEnvironment, email: EmailConfig | un
 		caller: "anonymous",
 		freshness: "not_required",
 		originCheck: "checked",
-		rateLimit: addressAndAccount(services),
-		handler: async (input, context): Promise<SetPasswordResult> =>
+		rateLimit: addressAndEitherIdentifier(services),
+		handler: async (input, context): Promise<RedeemResetResult> =>
 			redeemResetWithRecoveryCode(environment, context, {
 				identifier: lookupIn(input),
 				recoveryCode: input.recoveryCode,
@@ -172,7 +181,7 @@ function routesThatNeedAnAddress(environment: FlowEnvironment, email: EmailConfi
 		method: "POST",
 		path: "/sign-in/magic-link/request",
 		input: object({ email: string() }),
-		errors: ANONYMOUS_ERRORS,
+		errors: MAILING_REQUEST_ERRORS,
 		caller: "anonymous",
 		freshness: "not_required",
 		originCheck: "checked",
@@ -181,6 +190,7 @@ function routesThatNeedAnAddress(environment: FlowEnvironment, email: EmailConfi
 		handler: async (input, context): Promise<void> =>
 			requestMagicLink(environment, email, context, input),
 	});
+	guardedByProofOfWork(magicLinkRequest, ON_EVERY_CALL);
 
 	const magicLinkRedeem = defineRoute({
 		name: "signIn.magicLink.redeem",
@@ -201,7 +211,7 @@ function routesThatNeedAnAddress(environment: FlowEnvironment, email: EmailConfi
 		method: "POST",
 		path: "/email/request-verification",
 		input: object({}),
-		errors: SESSION_ERRORS,
+		errors: [...SESSION_ERRORS, "address_not_mailable"] as const,
 		caller: "session",
 		freshness: "not_required",
 		originCheck: "checked",
@@ -257,7 +267,7 @@ function routesThatNeedAnAddress(environment: FlowEnvironment, email: EmailConfi
 		method: "POST",
 		path: "/password/request-reset",
 		input: object({ email: string() }),
-		errors: ANONYMOUS_ERRORS,
+		errors: MAILING_REQUEST_ERRORS,
 		caller: "anonymous",
 		freshness: "not_required",
 		originCheck: "checked",
@@ -265,6 +275,7 @@ function routesThatNeedAnAddress(environment: FlowEnvironment, email: EmailConfi
 		handler: async (input, context): Promise<void> =>
 			requestReset(environment, email, context, input),
 	});
+	guardedByProofOfWork(resetRequest, ON_EVERY_CALL);
 
 	const resetRedeem = defineRoute({
 		name: "password.redeemReset",
@@ -282,7 +293,7 @@ function routesThatNeedAnAddress(environment: FlowEnvironment, email: EmailConfi
 		freshness: "not_required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
-		handler: async (input, context): Promise<SetPasswordResult> =>
+		handler: async (input, context): Promise<RedeemResetResult> =>
 			redeemReset(environment, context, input),
 	});
 

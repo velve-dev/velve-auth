@@ -1,7 +1,11 @@
 import type { EmailConfig, EmailMessage } from "../auth/config.js";
 import type { Driver } from "../db/driver.js";
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
-import { ConcealedError } from "../http/error-map.js";
+import type { HttpEnvironment } from "../http/environment.js";
+import { ConcealedError, VelveError } from "../http/error-map.js";
+import type { RequestContext } from "../http/route.js";
+import { comparisonFormOf } from "../identity/fold.js";
+import { normaliseEmail } from "../identity/normalise.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
 import type { KeyProvider } from "../keys/provider.js";
 import { FIRST_GENERATIONS } from "../security-state/encoding.js";
@@ -23,7 +27,7 @@ import type {
 	OneTimeTokenPurpose,
 	OneTimeTokenSubject,
 } from "../token/purpose.js";
-import { toSecretToken } from "../token/secret-token.js";
+import { hashSecretToken, toSecretToken } from "../token/secret-token.js";
 
 export interface MintedArtefact extends IssuedOneTimeToken {
 	readonly purpose: OneTimeTokenPurpose;
@@ -116,6 +120,13 @@ export function movesOfSpentToken(spent: SpentToken): GenerationMoves {
 	return { token: { purpose: spent.purpose, last: spent.tokenSha256 } };
 }
 
+//an account that turned recovery off takes the branch of an address that names no account (S-ENUM-9)
+export function ownerAMailedLinkMayReach<
+	Owner extends { readonly recoveryDisabledAt: Date | null },
+>(owner: Owner | null): Owner | null {
+	return owner !== null && owner.recoveryDisabledAt === null ? owner : null;
+}
+
 //a request for an unknown address must wait where a request for an account waits (E-931)
 export function subjectOfAddress(
 	owner: { readonly id: string } | null,
@@ -129,6 +140,50 @@ export interface ArtefactMailer extends ArtefactStore {
 	readonly email: EmailConfig;
 }
 
+/** the one address a mailed request names, normalised, or invalid_input for anything else */
+/** whether the text is one address a mail may be sent to as written */
+export function isMailableAddress(text: string): boolean {
+	const normalised = normaliseEmail(text);
+	return normalised.accepted && normalised.value === text;
+}
+
+//a malformed address still draws the bucket its text names, so no refused path skips the account limit (E-3990)
+export async function mailableAddressDrawnBy(
+	context: Pick<RequestContext, "enforceAccountRateLimit">,
+	text: string,
+): Promise<string> {
+	const normalised = normaliseEmail(text);
+	await context.enforceAccountRateLimit(
+		normalised.accepted ? normalised.value : comparisonFormOf(text),
+	);
+	return mailableAddressOf(text);
+}
+
+function mailableAddressOf(text: string): string {
+	const normalised = normaliseEmail(text);
+	if (!normalised.accepted) {
+		throw new VelveError("invalid_input");
+	}
+	return normalised.value;
+}
+
+/** a recipient that is not one normalised address, such as one a 2.x sign-up stored with list syntax */
+export class UnmailableRecipient extends Error {
+	override readonly name = "UnmailableRecipient";
+	readonly code = "recipient_not_one_address";
+
+	constructor() {
+		super("A mail recipient must be one normalised address");
+	}
+}
+
+//a mailer reads a line break as a header and a comma as a recipient, so only one normalised address is handed over (E-3961)
+function refuseARecipientThatIsNotOneAddress(to: string): void {
+	if (!isMailableAddress(to)) {
+		throw new UnmailableRecipient();
+	}
+}
+
 //a token whose message never arrived must be spent after the transaction has committed (E-630)
 export async function sendOrUndo(
 	mailer: ArtefactMailer,
@@ -136,6 +191,7 @@ export async function sendOrUndo(
 	message: EmailMessage,
 ): Promise<void> {
 	try {
+		refuseARecipientThatIsNotOneAddress(message.to);
 		await mailer.email.send(message);
 	} catch (failure) {
 		if (minted !== null) {
@@ -144,6 +200,41 @@ export async function sendOrUndo(
 				.catch(() => null);
 		}
 		throw failure;
+	}
+}
+
+//a notice to an address 2.x stored with list syntax is skipped and logged by name, never sent (E-3968)
+export async function sendNoticeOrSkip(
+	mailer: ArtefactMailer,
+	log: HttpEnvironment["log"],
+	message: EmailMessage & { readonly userId: string },
+): Promise<void> {
+	try {
+		await sendOrUndo(mailer, null, message);
+	} catch (failure) {
+		if (!(failure instanceof UnmailableRecipient)) {
+			throw failure;
+		}
+		log("warn", "notice_not_sent", {
+			kind: message.kind,
+			userId: message.userId,
+			errorClass: failure.name,
+			errorCode: failure.code,
+		});
+	}
+}
+
+//a link with no standing row is refused before any costly step, and only its redemption decides whether it holds (E-3979)
+export async function refuseUnlessTheLinkStands(
+	driver: Driver,
+	store: ArtefactStore,
+	attempt: { readonly token: string; readonly purpose: OneTimeTokenPurpose },
+): Promise<void> {
+	const row = await createOneTimeTokenRepository({ driver, schema: store.schema }).readOneTimeToken(
+		{ tokenSha256: hashSecretToken(toSecretToken(attempt.token)), purposes: [attempt.purpose] },
+	);
+	if (row === null) {
+		throw new ConcealedError("token_not_found");
 	}
 }
 

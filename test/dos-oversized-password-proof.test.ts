@@ -92,7 +92,7 @@ beforeAll(async () => {
 			},
 		}),
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 	const signedUp = await handler(
 		postTo("/sign-up", { email: EXISTING_EMAIL, password: drawTestPassword() }),
 	);

@@ -64,8 +64,8 @@ beforeAll(async () => {
 	firstConnection = await openTestConnection();
 	secondConnection = await openTestConnection();
 	held = new HeldDriver(firstConnection);
-	first = toWebHandler(authOn(held));
-	second = toWebHandler(authOn(secondConnection));
+	first = toWebHandler(authOn(held), { connectionAddress: () => "192.0.2.1" });
+	second = toWebHandler(authOn(secondConnection), { connectionAddress: () => "192.0.2.1" });
 	observing = authOn(observer);
 }, 120_000);
 
@@ -114,7 +114,9 @@ interface Account {
 async function magicLinkTokenFor(email: string): Promise<string> {
 	const deadline = Date.now() + 10_000;
 	for (;;) {
-		const message = outbox.find((each) => each.kind === "magic_link" && each.to === email);
+		const message = [...outbox]
+			.reverse()
+			.find((each) => each.kind === "magic_link" && each.to === email);
 		if (message !== undefined && "token" in message) {
 			return message.token;
 		}
@@ -125,7 +127,9 @@ async function magicLinkTokenFor(email: string): Promise<string> {
 	}
 }
 
-/** An account with no password and two live sessions, so a set may come from either. */
+/** An account with no password and two live sessions, so a set may come from either; the first
+ * magic link confirms the address and ends the sign-up session, so the second session comes from
+ * another link (S-LINK-4). */
 async function passwordlessAccountWithTwoSessions(): Promise<Account> {
 	accounts += 1;
 	const email = `set-race-${accounts}@example.com`;
@@ -138,8 +142,17 @@ async function passwordlessAccountWithTwoSessions(): Promise<Account> {
 		token: await magicLinkTokenFor(email),
 	});
 	expect(redeemed.status).toBe(200);
+	expect((await post(second, "/sign-in/magic-link/request", { email })).status).toBeLessThan(300);
+	const redeemedAgain = await post(second, "/sign-in/magic-link/redeem", {
+		token: await magicLinkTokenFor(email),
+	});
+	expect(redeemedAgain.status).toBe(200);
 
-	return { email, userId: user.id, tokens: [sessionTokenOf(signedUp), sessionTokenOf(redeemed)] };
+	return {
+		email,
+		userId: user.id,
+		tokens: [sessionTokenOf(redeemed), sessionTokenOf(redeemedAgain)],
+	};
 }
 
 /** An account with a password and two live sessions, for the change that shares the set's write. */

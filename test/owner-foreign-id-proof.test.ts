@@ -1,6 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { AnyRoute } from "../src/core/http/route.js";
+import { TEST_ORIGIN } from "./auth-fixtures.js";
+import { createVirtualAuthenticator } from "./webauthn-simulator.js";
 import {
 	exactAnswer,
 	jsonPost,
@@ -65,6 +68,48 @@ function secondSessionOf(userId: string): Promise<string> {
 	);
 }
 
+function sessionCookieIn(answer: Response): string | undefined {
+	return answer.headers
+		.getSetCookie()
+		.find((line) => line.startsWith(`${DEFAULT_COOKIE_NAMES.session}=`))
+		?.split(";")[0];
+}
+
+async function registerPasskeyOf(
+	userId: string,
+	cookie: string,
+): Promise<{ readonly cookie: string; readonly credentialId: string }> {
+	await mount.connection.query(
+		`UPDATE ${mount.schema}.user SET email_verified_at = now() WHERE id = $1`,
+		[userId],
+	);
+	await mount.reseal(userId);
+	const authenticator = await createVirtualAuthenticator({
+		relyingPartyId: "app.example.com",
+		origin: TEST_ORIGIN,
+		flags: { userVerified: true, backupEligible: false, backupState: false },
+	});
+	const started = await mount.handler(jsonPost("/factor/webauthn/register/start", {}, cookie));
+	const { challengeToken } = (await started.json()) as { challengeToken: string };
+	const finished = await mount.handler(
+		jsonPost(
+			"/factor/webauthn/register/finish",
+			{
+				challengeToken,
+				response: await authenticator.attest({ challenge: challengeToken }),
+				label: "a key",
+			},
+			cookie,
+		),
+	);
+	const replaced = sessionCookieIn(finished);
+	const { credential } = (await finished.json()) as { credential?: { id: string } };
+	if (replaced === undefined || credential === undefined) {
+		throw new Error(`the passkey registration answered ${finished.status}`);
+	}
+	return { cookie: replaced, credentialId: credential.id };
+}
+
 beforeAll(async () => {
 	mount = await mountWidest("ownerforeign");
 	owner = await signUpOn(mount);
@@ -110,7 +155,7 @@ async function rowsOf(userId: string): Promise<string> {
 
 describe("T-OWNER-8: a foreign identifier and an invented one are one answer (S-OWNER-8)", () => {
 	it("finds the routes that take an object identifier in the widest table", () => {
-		expect(mount.auth.routes).toHaveLength(47);
+		expect(mount.auth.routes).toHaveLength(52);
 		expect(routesTakingAnId(mount.auth.routes).map((route) => route.name)).toStrictEqual([
 			"session.revoke",
 			"identity.unlink",
@@ -145,10 +190,13 @@ describe("T-OWNER-8: a foreign identifier and an invented one are one answer (S-
 	//the caller's own identifiers are what show each route reaches the row it is given at all
 	it("changes the caller's own row when the same route is given the caller's own identifier", async () => {
 		const unchanged: string[] = [];
+		//a passkey registered here leaves the caller a session that proved it (S-FIX-10)
+		const registered = await registerPasskeyOf(caller.userId, caller.sessionCookie);
+		let cookie = registered.cookie;
 		const own: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 			"session.revoke": { targetSessionId: await secondSessionOf(caller.userId) },
 			"identity.unlink": { identityId: await identityOf(caller.userId) },
-			"factor.webauthn.rename": { credentialId: await credentialOf(caller.userId) },
+			"factor.webauthn.rename": { credentialId: registered.credentialId },
 			"factor.webauthn.remove": { credentialId: await credentialOf(caller.userId) },
 		};
 		await mount.reseal(caller.userId);
@@ -156,11 +204,13 @@ describe("T-OWNER-8: a foreign identifier and an invented one are one answer (S-
 		for (const route of routesTakingAnId(mount.auth.routes)) {
 			const before = await rowsOf(caller.userId);
 			const answer = await mount.handler(
-				jsonPost(route.path, inputFor(route, own[route.name] ?? {}), caller.sessionCookie),
+				jsonPost(route.path, inputFor(route, own[route.name] ?? {}), cookie),
 			);
 			if (answer.status >= 300 || (await rowsOf(caller.userId)) === before) {
 				unchanged.push(`${route.name} answered ${answer.status}`);
 			}
+			//a removal replaces the session it was made in (S-FIX-9)
+			cookie = sessionCookieIn(answer) ?? cookie;
 		}
 
 		expect(unchanged).toStrictEqual([]);

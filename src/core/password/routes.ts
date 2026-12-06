@@ -1,6 +1,6 @@
 import type { SignInLookup } from "../auth/config.js";
 import type { SignInResult } from "../auth/results.js";
-import type { RouteServices } from "../auth/routes.js";
+import { addressAndEitherIdentifier, type RouteServices } from "../auth/routes.js";
 import { actorOfResolvedSession } from "../db/actor.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import { observedIn } from "../flows/environment.js";
@@ -8,6 +8,7 @@ import type { SetPasswordResult } from "../flows/results.js";
 import type { Session } from "../http/caller.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import { deferUntilAnswered } from "../http/pipeline.js";
+import { guardedByProofOfWork } from "../http/proof-of-work.js";
 import type { RateLimitRule } from "../http/rate-limit.js";
 import { defineRoute, type RequestContext, type ServerCallFields } from "../http/route.js";
 import { object, string } from "../http/validators.js";
@@ -32,7 +33,7 @@ import type { SessionResolution } from "../session/service.js";
 import { createPasswordCredentialRepository, type PasswordCredentialRow } from "./credential.js";
 import { createPasswordEnvironmentReader, type PasswordEnvironmentReader } from "./environment.js";
 import { storedMemoryCeilingKiB } from "./limits.js";
-import { acceptSubmittedPassword } from "./policy.js";
+import { acceptPresentedPassword } from "./policy.js";
 import { CREATED_SCHEME } from "./scheme.js";
 import { refuseIfCredentialExists, replacePasswordOfSession } from "./set-credential.js";
 import { checkPassword, type PasswordEnvironment, type SealedRehash } from "./verify.js";
@@ -262,11 +263,17 @@ export function passwordRoutes(services: RouteServices) {
 		method: "POST",
 		path: "/sign-in/password",
 		input: object({ ...signInLookupOf(services.identity), password: string() }),
-		errors: ["invalid_input", "invalid_credentials", "rate_limited", "origin_not_allowed"] as const,
+		errors: [
+			"invalid_input",
+			"invalid_credentials",
+			"rate_limited",
+			"origin_not_allowed",
+			"proof_of_work_required",
+		] as const,
 		caller: "anonymous",
 		freshness: "not_required",
 		originCheck: "checked",
-		rateLimit: addressAndAccount(services),
+		rateLimit: addressAndEitherIdentifier(services),
 		handler: async (input, context): Promise<SignInResult> => {
 			const identifier = lookupIn(input);
 			//the rate limit token is spent first so even the cheapest attempt costs something (E-1196)
@@ -274,7 +281,7 @@ export function passwordRoutes(services: RouteServices) {
 			await askBeforeSignIn(services.pluginRuntime.hooks, "password", observedIn(context));
 
 			//an unusable password resolves no account and runs no KDF either way (S-DOS-2)
-			if (acceptSubmittedPassword(input.password, services.password) === null) {
+			if (acceptPresentedPassword(input.password, services.password) === null) {
 				throw new ConcealedError("password_mismatch");
 			}
 
@@ -306,6 +313,12 @@ export function passwordRoutes(services: RouteServices) {
 			}
 			return signedIn(services, context, userId, check);
 		},
+	});
+	//every answer a wrong password gives counts, so an unknown account counts alike (S-RATE-11)
+	guardedByProofOfWork(signIn, {
+		when: "after_failures",
+		counters: "address_and_account",
+		failures: ["invalid_credentials"],
 	});
 
 	const set = defineRoute({

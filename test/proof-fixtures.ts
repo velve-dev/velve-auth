@@ -13,6 +13,7 @@ import {
 	oauthConfigFor,
 	type StubProvider,
 } from "./oauth-provider.js";
+import { resealDirectly } from "./security-state-fixtures.js";
 import { secretBytesOfBase32 } from "./totp-fixtures.js";
 
 export const PROOF_PASSWORD = "correct-horse-battery-staple";
@@ -71,6 +72,8 @@ export interface WidestMount {
 	readonly schema: string;
 	readonly provider: StubProvider;
 	readonly email: EmailOutbox;
+	/** seals an account again after a test changed its rows by SQL, as the library would have */
+	readonly reseal: (userId: string) => Promise<void>;
 }
 
 function recordingOutbox(): EmailOutbox {
@@ -104,11 +107,12 @@ export async function mountWidest(
 		claims: { sub: "widest-subject", email: "widest@example.com", email_verified: true },
 	});
 	const email = recordingOutbox();
+	const keys = testKeyProvider();
 	const auth = createVelveAuth<"username_email">({
 		identity: { mode: "username_email" },
 		database: connection,
 		schema,
-		keys: testKeyProvider(),
+		keys,
 		origins: [TEST_ORIGIN],
 		email: { send: email.send },
 		log: createLogSink().write,
@@ -127,7 +131,15 @@ export async function mountWidest(
 		},
 		recoveryCodes: { count: 10, groupSize: 5 },
 	});
-	return { auth, handler: toWebHandler(auth), connection, schema, provider, email };
+	return {
+		auth,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		connection,
+		schema,
+		provider,
+		email,
+		reseal: (userId) => resealDirectly(connection, schema, keys, userId),
+	};
 }
 
 interface StartedFlow {
@@ -181,23 +193,29 @@ export function totpCodeNow(secretBase32: string, clock: TestClock): string {
 	return totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now()));
 }
 
-/** The enrolment claims its own time step, so a verification after it steps past that window (S-REPLAY-4). */
+/**
+ * The enrolment claims its own time step, so a verification after it steps past that window
+ * (S-REPLAY-4), and it replaces the session it was finished in (S-FIX-9).
+ */
 export async function enrolTotp(
 	handler: (request: Request) => Promise<Response>,
 	clock: TestClock,
 	sessionToken: string,
-): Promise<string> {
+): Promise<{ secretBase32: string; sessionToken: string }> {
 	const withSession = { Cookie: sessionCookieHeader(sessionToken) };
 	const started = await handler(postTo("/factor/totp/enroll/start", {}, withSession));
 	const { secretBase32 } = (await started.json()) as { secretBase32: string };
 	const finished = await handler(
 		postTo("/factor/totp/enroll/finish", { code: totpCodeNow(secretBase32, clock) }, withSession),
 	);
-	if (started.status !== 200 || finished.status !== 204) {
+	if (started.status !== 200 || finished.status !== 200) {
 		throw new Error(`the enrolment answered ${started.status} and ${finished.status}`);
 	}
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
-	return secretBase32;
+	return {
+		secretBase32,
+		sessionToken: issuedCookieValue(finished, DEFAULT_COOKIE_NAMES.session) ?? "",
+	};
 }
 
 /** Every table of the schema with every row as text, so any write a call makes shows as a difference. */

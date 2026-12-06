@@ -24,6 +24,7 @@ export type {
 } from "./core/auth/config.js";
 export type {
 	AuthInternals,
+	OneTimeTokenNamespace,
 	PendingNamespace,
 	SessionNamespace,
 	UserNamespace,
@@ -92,6 +93,7 @@ export type {
 	WebAuthnNamespace,
 } from "./core/factor/routes.js";
 export type { TotpEnrollment } from "./core/factor/totp/index.js";
+export type { WebAuthnAttestationConfig } from "./core/factor/webauthn/config.js";
 export type { WebAuthnCredential } from "./core/factor/webauthn/credential-repository.js";
 export type {
 	WebAuthnAuthenticationChallenge,
@@ -116,17 +118,46 @@ export {
 	VelveError,
 	type VelveErrorCode,
 } from "./core/http/error-map.js";
+export type { ProofOfWorkSolution } from "./core/http/proof-of-work.js";
 export type { AnyRoute, CallerRequirement, OriginRequirement } from "./core/http/route.js";
 export type { UsernameRules } from "./core/identity/configuration.js";
 export { type KeyProvider, rootKeyProvider } from "./core/keys/index.js";
 export type * from "./core/oauth/index.js";
 export type * from "./core/plugin/index.js";
+export {
+	PROOF_OF_WORK_LIFETIME_IN_SECONDS,
+	type ProofOfWorkChallenge,
+} from "./core/pow/challenge.js";
+export {
+	FEWEST_SIGN_IN_FAILURES_BEFORE_PROOF,
+	HIGHEST_PROOF_OF_WORK_DIFFICULTY,
+	LOWEST_PROOF_OF_WORK_DIFFICULTY,
+	MOST_SIGN_IN_FAILURES_BEFORE_PROOF,
+	type ProofOfWorkConfig,
+	type ProofOfWorkContext,
+	type ProofOfWorkRoute,
+	type SignInFailureContext,
+	type SignInRouteGuardedAfterFailures,
+} from "./core/pow/config.js";
+export type { ProofOfWorkNamespace } from "./core/pow/routes.js";
+export type {
+	PasskeyRecoveryConfig,
+	PasskeyRecoveryContext,
+} from "./core/recovery/config.js";
+export { LONGEST_PASSKEY_RECOVERY_WAIT_IN_SECONDS } from "./core/recovery/config.js";
+export type {
+	FinishPasskeyRecoveryResult,
+	PendingPasskeyRecovery,
+} from "./core/recovery/flow.js";
+export type { PasskeyRecoveryNamespace } from "./core/recovery/routes.js";
 export type { SecurityStateAlarm } from "./core/security-state/alarm.js";
 export type { LimitsConfig } from "./core/security-state/limits.js";
 export type { SessionToken } from "./core/session/token.js";
+export type { OneTimeTokenPurpose } from "./core/token/purpose.js";
+export type { ResolvedOneTimeToken } from "./core/token/resolution.js";
 
 //this is the one place in the package where a clock is read (E-231)
-const SYSTEM_CLOCK: Clock = { now: () => new Date() };
+const SYSTEM_CLOCK: Clock = Object.freeze({ now: () => new Date() });
 
 type LogSink = NonNullable<VelveAuthConfig<IdentityMode>["log"]>;
 
@@ -140,4 +171,4 @@ export function createVelveAuth<M extends IdentityMode>(config: VelveAuthConfig<
 	return assembleVelveAuth(config, SYSTEM_CLOCK, warnOnTheConsole);
 }
 
-export const VELVE_AUTH_VERSION = "2.0.2";
+export const VELVE_AUTH_VERSION = "3.0.0";

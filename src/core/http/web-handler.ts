@@ -1,4 +1,7 @@
-import { resolveClientAddress } from "../limit/client-address.js";
+import { VelveStartupError } from "../auth/startup.js";
+import { resolveClientAddress, withoutPort } from "../limit/client-address.js";
+import { canonicalIpAddress } from "../net/ip-address.js";
+import { PROOF_OF_WORK_HEADER } from "../pow/work.js";
 import {
 	assertCookieNamesAreEnumerated,
 	type CookieInstruction,
@@ -7,17 +10,19 @@ import {
 } from "./cookies.js";
 import { cookiePolicyOf, type HttpEnvironment, type WebHandlerTarget } from "./environment.js";
 import { VelveError } from "./error-map.js";
+import { parseJsonBody } from "./json-body.js";
 import { type RouteCall, type RouteOutcome, runRoute, toLoggedFailure } from "./pipeline.js";
 import { readRedirectPath } from "./redirect.js";
+import { readBodyText } from "./request-body.js";
 import { bodilessResponse, errorResponse, jsonResponse, redirectResponse } from "./response.js";
-import type { RouteMetadata } from "./route.js";
+import { isContributedRoute, type RouteMetadata } from "./route.js";
 import { assertRouteTableIsUnambiguous, matchRoute, type RouteMatch } from "./router.js";
 import { isRecord } from "./validators.js";
 
 export interface WebHandlerOptions {
 	readonly basePath?: string;
-	/** the address the connection came from, which the adapter supplies as a `Request` lacks it */
-	readonly connectionAddress?: (request: Request) => string | null;
+	/** the client IP address as the platform gives it, which a `Request` lacks, and without which the handler refuses to start */
+	readonly connectionAddress: (request: Request) => string | null;
 }
 
 //a repeated query name must be rejected rather than one of its values chosen
@@ -69,7 +74,7 @@ function mergeSources(
 }
 
 async function readBody(request: Request, match: RouteMatch): Promise<Record<string, unknown>> {
-	const text = await request.text();
+	const text = await readBodyText(request);
 	//the form_post callback is posted by the provider, not by the application
 	if (match.route.requestBody === "form") {
 		return readForm(text);
@@ -77,12 +82,7 @@ async function readBody(request: Request, match: RouteMatch): Promise<Record<str
 	if (text === "") {
 		return {};
 	}
-	let body: unknown;
-	try {
-		body = JSON.parse(text);
-	} catch {
-		throw new VelveError("invalid_input");
-	}
+	const body = parseJsonBody(text);
 	if (!isRecord(body)) {
 		throw new VelveError("invalid_input");
 	}
@@ -119,6 +119,7 @@ function readRouteCall(
 		fetchSite: request.headers.get("sec-fetch-site"),
 		ipAddress: readClientAddress(request),
 		userAgent: request.headers.get("user-agent"),
+		proofOfWork: request.headers.get(PROOF_OF_WORK_HEADER),
 		readCallerTokens: () => {
 			const cookies = readCookies(request.headers.get("cookie"), cookiePolicyOf(environment).names);
 			//which route may see which cookie is decided in route.ts and nowhere else (E-335)
@@ -168,7 +169,9 @@ function toResponse(
 	outcome: RouteOutcome<unknown>,
 	environment: HttpEnvironment,
 ): Response {
-	const parts = moveTokensIntoCookies(outcome.output, environment);
+	const parts = isContributedRoute(route)
+		? { body: outcome.output, cookies: [] }
+		: moveTokensIntoCookies(outcome.output, environment);
 	const cookies = lastInstructionPerCookie(parts.cookies, outcome.cookies);
 	assertCookieNamesAreEnumerated(cookies, cookiePolicyOf(environment).names);
 	const redirectPath = readRedirectPath(route, parts.body);
@@ -181,21 +184,65 @@ function toResponse(
 		: jsonResponse(200, parts.body, cookies);
 }
 
-export function toWebHandler(
-	auth: WebHandlerTarget,
-	options: WebHandlerOptions = {},
-): (request: Request) => Promise<Response> {
-	const environment = auth.http;
-	assertRouteTableIsUnambiguous(environment.routes);
-	const basePath = options.basePath ?? "";
-	const readConnectionAddress = options.connectionAddress ?? (() => null);
-	//the forwarded header counts only where trustedProxies names who may write it (S-RATE-3)
-	const readClientAddress = (request: Request): string | null =>
-		resolveClientAddress(
-			readConnectionAddress(request),
+const ADDRESS_WARNINGS = {
+	unreadable:
+		"connectionAddress gave no address that reads as an IP address, so the request counts in one bucket per route that every such request shares",
+	port: "connectionAddress gave an address with a port or in brackets, which are ignored",
+} as const;
+
+//a logger that throws must not cost the caller its answer
+function warn(environment: HttpEnvironment, message: string): void {
+	try {
+		environment.log("warn", message);
+	} catch {
+		return;
+	}
+}
+
+//a request without a readable address shares one bucket per route with every other such request (E-3858)
+function clientAddressReader(
+	connectionAddress: (request: Request) => string | null,
+	environment: HttpEnvironment,
+): (request: Request) => string | null {
+	const reported = new Set<keyof typeof ADDRESS_WARNINGS>();
+	const reportOnce = (warning: keyof typeof ADDRESS_WARNINGS): void => {
+		if (!reported.has(warning)) {
+			reported.add(warning);
+			warn(environment, ADDRESS_WARNINGS[warning]);
+		}
+	};
+	return (request) => {
+		const given = connectionAddress(request);
+		const connection = given === null ? null : withoutPort(given);
+		if (connection !== given) {
+			reportOnce("port");
+		}
+		//the forwarded header counts only where trustedProxies names who may write it (S-RATE-3)
+		const address = resolveClientAddress(
+			connection,
 			request.headers.get("x-forwarded-for"),
 			environment.trustedProxies,
 		);
+		if (address === null || canonicalIpAddress(address) === null) {
+			reportOnce("unreadable");
+			return null;
+		}
+		return address;
+	};
+}
+
+export function toWebHandler(
+	auth: WebHandlerTarget,
+	options: WebHandlerOptions,
+): (request: Request) => Promise<Response> {
+	//a javascript caller can leave the option out, and every client would share one bucket (E-3858)
+	if (typeof options?.connectionAddress !== "function") {
+		throw new VelveStartupError("connection_address_missing");
+	}
+	const environment = auth.http;
+	assertRouteTableIsUnambiguous(environment.routes);
+	const basePath = options.basePath ?? "";
+	const readClientAddress = clientAddressReader(options.connectionAddress, environment);
 
 	return async (request) => {
 		const url = requestUrl(request);

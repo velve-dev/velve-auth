@@ -19,13 +19,13 @@ class ForeignTableError extends Error {
 
 //keywords are patterns as the static sql scan would read a keyword literal as sql
 const READABLE_STATEMENT = /^(?:select|insert|update|delete|with)$/;
-const OPENS_A_TABLE_LIST = /^(?:from|join|into|using)$/;
+const OPENS_A_TABLE_LIST = /^(?:from|join|into|using|table)$/;
 const WRITES_THROUGH_A_NAMED_TABLE = /^update$/;
 //the words that close a table list are not claimed complete (E-762)
 const CLOSES_A_TABLE_LIST =
 	/^(?:where|group|order|having|limit|offset|fetch|window|on|set|select|returning|union|intersect|except|values|for|as|with|do|and|or|not)$/;
 
-//a function that leaves the plugin role or runs sql text must be refused by its name (E-2454)
+//a function that leaves the plugin role, runs sql text or reads a relation it is named in text must be refused by its name (E-2454)
 const LEAVES_THE_ROLE_OR_RUNS_TEXT = new Set([
 	"set_config",
 	"query_to_xml",
@@ -33,16 +33,27 @@ const LEAVES_THE_ROLE_OR_RUNS_TEXT = new Set([
 	"query_to_xml_and_xmlschema",
 	"cursor_to_xml",
 	"cursor_to_xmlschema",
+	"table_to_xml",
+	"table_to_xmlschema",
+	"table_to_xml_and_xmlschema",
+	"schema_to_xml",
+	"schema_to_xmlschema",
+	"schema_to_xml_and_xmlschema",
+	"database_to_xml",
+	"database_to_xmlschema",
+	"database_to_xml_and_xmlschema",
 	"ts_stat",
 	"ts_rewrite",
-	"dblink",
-	"dblink_exec",
 ]);
+//every function of the dblink extension runs sql text or opens a connection that can
+const RUNS_TEXT_ON_ITS_OWN_CONNECTION = /^dblink/;
 
 const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const IDENTIFIER_OR_QUALIFIED = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?$/;
 const TOKEN = /[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*|\$\d+|\S/g;
 const NOT_A_PLACEHOLDER_DOLLAR = /\$(?!\d)/;
+//an e after a digit must count as the prefix of an escape string as postgresql 14 reads it so (E-3940)
+const CONTINUES_AN_IDENTIFIER = /[A-Za-z_$\u0080-\uffff]/;
 const LEADING_WORD = /^\s*([A-Za-z_][A-Za-z0-9_]*)/;
 
 interface ReadPiece {
@@ -86,9 +97,13 @@ function readQuotedName(sql: string, start: number): ReadPiece | null {
 	return null;
 }
 
+//a line comment ends at a carriage return as well as at a newline (E-3940)
+const ENDS_A_LINE = /[\n\r]/g;
+
 function readLineComment(sql: string, start: number): ReadPiece {
-	const newline = sql.indexOf("\n", start);
-	return { text: " ", next: newline === -1 ? sql.length : newline };
+	ENDS_A_LINE.lastIndex = start;
+	const end = ENDS_A_LINE.exec(sql);
+	return { text: " ", next: end === null ? sql.length : end.index };
 }
 
 function readBlockComment(sql: string, start: number): ReadPiece | null {
@@ -113,8 +128,21 @@ function readBlockComment(sql: string, start: number): ReadPiece | null {
 	return null;
 }
 
+//a quote after e or u& opens a form whose end depends on escapes and must be refused (E-3940)
+function opensAnEscapingForm(sql: string, quote: number): boolean {
+	const before = sql[quote - 1] ?? "";
+	const twoBefore = sql[quote - 2] ?? "";
+	if (before === "&") {
+		return twoBefore === "u" || twoBefore === "U";
+	}
+	return (before === "e" || before === "E") && !CONTINUES_AN_IDENTIFIER.test(twoBefore);
+}
+
 function pieceAt(sql: string, index: number): ReadPiece | null {
 	const character = sql[index] ?? "";
+	if ((character === "'" || character === '"') && opensAnEscapingForm(sql, index)) {
+		return null;
+	}
 	if (character === "'") {
 		return readStringLiteral(sql, index);
 	}
@@ -173,7 +201,10 @@ function namesAnEscapingFunction(token: string): boolean {
 	return token
 		.toLowerCase()
 		.split(".")
-		.some((part) => LEAVES_THE_ROLE_OR_RUNS_TEXT.has(part));
+		.some(
+			(part) =>
+				LEAVES_THE_ROLE_OR_RUNS_TEXT.has(part) || RUNS_TEXT_ON_ITS_OWN_CONNECTION.test(part),
+		);
 }
 
 function refuse(pluginId: string, schema: string, what: string): never {
@@ -239,10 +270,17 @@ function tableListAfter(tokens: readonly string[], position: number): readonly s
 	return targets;
 }
 
-function assertStatementIsWalkable(code: string, pluginId: string, schema: string): void {
-	if (code.includes(";")) {
-		refuse(pluginId, schema, "more than one statement");
+//plugin text must hold no semicolon as a statement without parameters may run as a simple query (E-3941)
+function assertTextCanHoldOneStatementOnly(sql: string, pluginId: string, schema: string): void {
+	if (sql.includes(";")) {
+		refuse(pluginId, schema, "a semicolon anywhere in its text, a literal or a comment included");
 	}
+	if (sql.includes("\\")) {
+		refuse(pluginId, schema, "a backslash, which an escape string reads as the escape of a quote");
+	}
+}
+
+function assertStatementIsWalkable(code: string, pluginId: string, schema: string): void {
 	if (NOT_A_PLACEHOLDER_DOLLAR.test(code)) {
 		refuse(pluginId, schema, "a dollar sign that is not a parameter placeholder");
 	}
@@ -292,9 +330,14 @@ function assertEveryTableCarriesThePluginPrefix(
 	schema: string,
 	coreTables: ReadonlySet<string>,
 ): void {
+	assertTextCanHoldOneStatementOnly(sql, pluginId, schema);
 	const code = readableCode(sql);
 	if (code === null) {
-		refuse(pluginId, schema, "a statement whose quoting does not close");
+		refuse(
+			pluginId,
+			schema,
+			"a statement whose quoting does not close or opens an escape or unicode escape string",
+		);
 	}
 	assertStatementIsWalkable(code, pluginId, schema);
 	assertEveryTokenIsTheirs(code.match(TOKEN) ?? [], pluginId, schema, coreTables);

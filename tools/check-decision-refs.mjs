@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chunksOf } from "./source-text.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
-const DECISIONS = "docs/decisions.md";
+const DECISIONS = "docs/decisions";
 
 /** Every identifier anywhere in a comment is checked, so nesting and line breaks hide none. */
 const IDENTIFIER = /\b(S-[A-Z]+-\d+|E-\d+|L-\d+)\b/g;
@@ -27,12 +27,28 @@ function canonical(identifier) {
 	return identifier.replace(/\d+$/, (number) => String(Number(number)));
 }
 
-function definedIdentifiers() {
+/** Every Markdown file of the folder is read, so an id moved from one file to another stays defined. */
+function decisionFiles() {
 	if (!existsSync(`${repositoryRoot}/${DECISIONS}`)) {
-		console.error(`Decision references cannot be checked: ${DECISIONS} does not exist.`);
+		console.error(`Decision references cannot be checked: ${DECISIONS}/ does not exist.`);
 		process.exit(1);
 	}
-	return new Set([...read(DECISIONS).matchAll(DEFINITION)].map((m) => canonical(m[1])));
+	const files = readdirSync(`${repositoryRoot}/${DECISIONS}`)
+		.filter((name) => name.endsWith(".md"))
+		.map((name) => `${DECISIONS}/${name}`);
+	if (files.length === 0) {
+		console.error(`Decision references cannot be checked: ${DECISIONS}/ holds no Markdown file.`);
+		process.exit(1);
+	}
+	return files;
+}
+
+function definedIdentifiers() {
+	return new Set(
+		decisionFiles().flatMap((path) =>
+			[...read(path).matchAll(DEFINITION)].map((m) => canonical(m[1])),
+		),
+	);
 }
 
 function sourceFiles() {
@@ -83,7 +99,9 @@ if (files.length === 0) {
 	process.exit(1);
 }
 if (defined.size === 0) {
-	console.error(`Decision references cannot be checked: ${DECISIONS} defines no identifier.`);
+	console.error(
+		`Decision references cannot be checked: no file in ${DECISIONS}/ defines an identifier.`,
+	);
 	process.exit(1);
 }
 
@@ -107,7 +125,7 @@ if (malformed.length > 0) {
 if (dead.length > 0) {
 	console.error("A comment cites an identifier that no document defines:");
 	for (const { path, line, identifier } of dead) console.error(`  ${path}:${line} — ${identifier}`);
-	console.error(`Every cited identifier needs a line in ${DECISIONS}.`);
+	console.error(`Every cited identifier needs a line in a file of ${DECISIONS}/.`);
 	process.exit(1);
 }
 

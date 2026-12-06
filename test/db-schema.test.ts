@@ -61,7 +61,7 @@ async function userOwnedTableNames(): Promise<string[]> {
 }
 
 describe("the shipped schema", () => {
-	it("creates the seventeen tables of architecture 3.17 and 3.18", async () => {
+	it("creates the nineteen tables of architecture 3.9, 3.17 and 3.18", async () => {
 		const rows = await connection.query<{ table_name: string }>(
 			"SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name",
 			[schema],
@@ -72,9 +72,11 @@ describe("the shipped schema", () => {
 			"import_mapping",
 			"oauth_flow",
 			"one_time_token",
+			"passkey_recovery",
 			"password_credential",
 			"password_reset_required",
 			"pending_authentication",
+			"proof_of_work_spent",
 			"rate_bucket",
 			"recovery_code",
 			"schema_migration",
@@ -251,7 +253,7 @@ describe("deleting a user (S-TOKEN-5)", () => {
 		);
 
 		const owned = await userOwnedTableNames();
-		expect(owned).toHaveLength(14);
+		expect(owned).toHaveLength(15);
 
 		await connection.query(`DELETE FROM ${schema}.user WHERE id = $1`, [userId]);
 
@@ -263,5 +265,41 @@ describe("deleting a user (S-TOKEN-5)", () => {
 			);
 			expect(`${table}:${count?.remaining}`).toBe(`${table}:0`);
 		}
+	});
+});
+
+describe("the pending binding of a WebAuthn challenge (E-3994)", () => {
+	async function challengeRow(row: {
+		purpose: string;
+		userId: string | null;
+		pendingSha256: Uint8Array | null;
+	}): Promise<string> {
+		return connection
+			.query(
+				`INSERT INTO ${schema}.webauthn_challenge
+				   (challenge_sha256, purpose, user_id, expires_at, token_mac, token_mac_key_version, pending_sha256)
+				 VALUES ($1, $2, $3, now() + interval '5 minutes', $4, 1, $5)`,
+				[randomBytes(32), row.purpose, row.userId, randomBytes(32), row.pendingSha256],
+			)
+			.then(
+				() => "stored",
+				(failure: unknown) =>
+					failure instanceof PostgresServerError ? "refused" : Promise.reject(failure),
+			);
+	}
+
+	it("is held by a second-factor challenge and by no other", async () => {
+		const userId = await createUser("challenge-binding@example.com");
+		const pending = randomBytes(32);
+
+		expect([
+			await challengeRow({ purpose: "authenticate", userId, pendingSha256: pending }),
+			await challengeRow({ purpose: "authenticate", userId, pendingSha256: null }),
+			await challengeRow({ purpose: "authenticate", userId: null, pendingSha256: null }),
+			await challengeRow({ purpose: "authenticate", userId: null, pendingSha256: pending }),
+			await challengeRow({ purpose: "register", userId, pendingSha256: pending }),
+			await challengeRow({ purpose: "recover", userId, pendingSha256: pending }),
+			await challengeRow({ purpose: "authenticate", userId, pendingSha256: randomBytes(31) }),
+		]).toStrictEqual(["stored", "stored", "stored", "refused", "refused", "refused", "refused"]);
 	});
 });

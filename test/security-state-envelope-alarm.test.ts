@@ -3,7 +3,7 @@ import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { secretBytesOfBase32 } from "./totp-fixtures.js";
@@ -47,6 +47,7 @@ function cookieIn(answer: Response, name: string): string | null {
 
 async function signUpWithTotp(email: string): Promise<{ userId: string; secret: string }> {
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const userId = ((await answer.json()) as { user: { id: string } }).user.id;
 	const cookie = {
 		Cookie: `${DEFAULT_COOKIE_NAMES.session}=${cookieIn(answer, DEFAULT_COOKIE_NAMES.session)}`,
@@ -55,7 +56,7 @@ async function signUpWithTotp(email: string): Promise<{ userId: string; secret: 
 	const { secretBase32 } = (await started.json()) as { secretBase32: string };
 	const code = totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now()));
 	const finished = await mounted.handler(postTo("/factor/totp/enroll/finish", { code }, cookie));
-	expect(finished.status).toBe(204);
+	expect(finished.status).toBe(200);
 	return { userId, secret: secretBase32 };
 }
 

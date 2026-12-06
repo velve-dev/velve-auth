@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PENDING_CALLER_ROUTES } from "../src/core/factor/pending/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { normalisedAnswer, postTo } from "./flows-fixtures.js";
 import {
@@ -42,7 +42,8 @@ async function signUpWithTotp(account: { email: string; username: string }): Pro
 		postTo("/sign-up", { ...account, password: PROOF_PASSWORD }),
 	);
 	const sessionToken = issuedCookieValue(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
-	return { sessionToken, secretBase32: await enrolTotp(mounted.handler, clock, sessionToken) };
+	await confirmAddressOf(mounted, account.email);
+	return enrolTotp(mounted.handler, clock, sessionToken);
 }
 
 /** A real intermediate state: the password was right and the account owes a second factor. */
@@ -264,6 +265,11 @@ async function observe(
  * whether two identical requests are byte-identical at all.
  */
 async function compare(route: Route, pendingToken: string): Promise<Comparison> {
+	//every sign-up that names a username draws the availability bucket (E-3991); each comparison starts with it full
+	await mounted.connection.query(
+		`DELETE FROM ${mounted.schema}.rate_bucket WHERE bucket_key LIKE 'ip|username.isAvailable|%'`,
+		[],
+	);
 	await mounted.handler(requestFor(route, null));
 	const withPending = await observe(route, pendingCookieHeader(pendingToken), pendingToken);
 	const withoutCookie = await observe(route, null, pendingToken);

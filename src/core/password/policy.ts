@@ -1,5 +1,9 @@
 import { VelveError } from "../http/error-map.js";
-import type { PasswordPolicy, ResolvedPasswordConfig } from "./config.js";
+import {
+	MINIMUM_LENGTH_FLOOR,
+	type PasswordPolicy,
+	type ResolvedPasswordConfig,
+} from "./config.js";
 
 export interface AcceptedPassword {
 	//bcryptjs takes a string and not bytes so the normalised text is kept too
@@ -30,6 +34,17 @@ export function acceptSubmittedPassword(
 	}
 
 	return { text, bytes };
+}
+
+//a presented password was chosen under whatever minimum held then, so only the floor applies to it (E-3985)
+export function acceptPresentedPassword(
+	plaintext: string,
+	policy: PasswordPolicy,
+): AcceptedPassword | null {
+	return acceptSubmittedPassword(plaintext, {
+		minimumLength: MINIMUM_LENGTH_FLOOR,
+		maximumLengthInBytes: policy.maximumLengthInBytes,
+	});
 }
 
 export async function acceptNewPassword(

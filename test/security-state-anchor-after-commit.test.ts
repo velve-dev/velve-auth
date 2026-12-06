@@ -99,7 +99,14 @@ function mount() {
 			},
 		}),
 	);
-	return { auth, handler: toWebHandler(auth), mode, seenAtRecord, messages, alarms };
+	return {
+		auth,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		mode,
+		seenAtRecord,
+		messages,
+		alarms,
+	};
 }
 
 async function settled(): Promise<void> {
@@ -111,6 +118,7 @@ describe("a reset redeemed inside the redemption's own transaction", () => {
 		const mounted = mount();
 		const email = `${randomBytes(6).toString("hex")}@example.com`;
 		const signedUp = await mounted.auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -137,6 +145,7 @@ describe("a reset redeemed inside the redemption's own transaction", () => {
 		const mounted = mount();
 		const email = `${randomBytes(6).toString("hex")}@example.com`;
 		const signedUp = await mounted.auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -152,7 +161,12 @@ describe("a reset redeemed inside the redemption's own transaction", () => {
 		let status: string;
 		try {
 			status = (
-				await mounted.auth.signIn.password({ email, password: PASSWORD, origin: TEST_ORIGIN })
+				await mounted.auth.signIn.password({
+					ipAddress: "192.0.2.1",
+					email,
+					password: PASSWORD,
+					origin: TEST_ORIGIN,
+				})
 			).status;
 		} catch (error) {
 			status = (error as { code?: string }).code ?? "thrown";
@@ -193,6 +207,7 @@ describe("an account an OAuth sign-in creates", () => {
 					},
 				}),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 		const started = await handler(postTo("/sign-in/oauth/start", { provider: "stubby" }));
 		const body = (await started.json()) as {
@@ -258,9 +273,10 @@ describe("the anchor's place on a consuming path: after the consumption, before 
 				},
 			}),
 		);
-		const handler = toWebHandler(auth);
+		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 		const email = `${randomBytes(6).toString("hex")}@example.com`;
 		const signedUp = await auth.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,

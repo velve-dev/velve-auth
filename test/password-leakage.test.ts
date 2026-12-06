@@ -323,7 +323,7 @@ describe("L-7 — the validate hook cannot run at sign-in", () => {
 	it("runs exactly once when a password is set, on the normalised form", async () => {
 		stored = stored ?? (await storedHashesFor(PASSWORD));
 		const harness = await createHarness(stored, { validate: async () => undefined });
-		const decomposed = "passworéword";
+		const decomposed = "passworéword-long-enough";
 
 		await setPassword(
 			{ actor: actorOfTestUser(USER_ID), plaintext: decomposed, setBySessionId: null },

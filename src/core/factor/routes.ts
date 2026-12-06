@@ -1,28 +1,42 @@
-import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { SignInResult } from "../auth/results.js";
 import {
 	accountRateLimitKeyOf,
+	additionGuardOf,
 	addressAndAccount,
 	addressOnly,
+	changeReplacingTheSession,
+	type ReplacedSession,
 	type RouteServices,
+	refuseAStartTheSessionMayNotMake,
 } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
+import { completeResetBySecondFactor } from "../flows/reset.js";
 import type { ResolvedPendingAuthentication, Session } from "../http/caller.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
+import { guardedByProofOfWork } from "../http/proof-of-work.js";
 import {
 	type AnyRoute,
 	defineRoute,
 	type RequestContext,
 	type ServerCallFields,
 } from "../http/route.js";
-import { object, string, unknownRecord } from "../http/validators.js";
+import { object, string } from "../http/validators.js";
 import {
 	askBeforeSignIn,
 	createSessionUnderHooks,
 	signInMethodOfFirstFactor,
 	tellAfterSignIn,
 } from "../plugin/sign-in.js";
-import { toPendingToken, verifyUnderPendingAttemptLimit } from "./pending/index.js";
+import {
+	activateDueRecoveryOfCredential,
+	type PasskeyRecoveryActivation,
+} from "../recovery/activation.js";
+import { type PasskeyRecoveryRouteTable, passkeyRecoveryRoutes } from "../recovery/routes.js";
+import {
+	type PendingResolution,
+	toPendingToken,
+	verifyUnderPendingAttemptLimit,
+} from "./pending/index.js";
 import {
 	createRecoveryCodeService,
 	type RecoveryCodeService,
@@ -36,6 +50,7 @@ import {
 } from "./totp/index.js";
 import type { CheckedSecondFactor } from "./totp/service.js";
 import type { WebAuthnCredential } from "./webauthn/credential-repository.js";
+import { authenticationResponse, passkeyLabel, registrationResponse } from "./webauthn/payload.js";
 import {
 	createWebAuthnService,
 	type WebAuthnAuthenticationChallenge,
@@ -49,10 +64,10 @@ export type AuthenticatorResponse = Record<string, unknown>;
 export interface TotpNamespace {
 	readonly enroll: {
 		start(input: ServerCallFields): Promise<TotpEnrollment>;
-		finish(input: { code: string } & ServerCallFields): Promise<void>;
+		finish(input: { code: string } & ServerCallFields): Promise<ReplacedSession>;
 	};
 	verify(input: { code: string } & ServerCallFields): Promise<SignInResult>;
-	remove(input: { code: string } & ServerCallFields): Promise<void>;
+	remove(input: { code: string } & ServerCallFields): Promise<ReplacedSession>;
 }
 
 export interface WebAuthnNamespace {
@@ -64,7 +79,7 @@ export interface WebAuthnNamespace {
 				response: AuthenticatorResponse;
 				label: string;
 			} & ServerCallFields,
-		): Promise<{ credential: WebAuthnCredential }>;
+		): Promise<{ credential: WebAuthnCredential } & ReplacedSession>;
 	};
 	readonly authenticate: {
 		start(input: ServerCallFields): Promise<WebAuthnAuthenticationChallenge>;
@@ -76,11 +91,11 @@ export interface WebAuthnNamespace {
 	rename(
 		input: { credentialId: string; label: string } & ServerCallFields,
 	): Promise<{ credential: WebAuthnCredential }>;
-	remove(input: { credentialId: string } & ServerCallFields): Promise<void>;
+	remove(input: { credentialId: string } & ServerCallFields): Promise<ReplacedSession>;
 }
 
 export interface RecoveryNamespace {
-	generate(input: ServerCallFields): Promise<{ codes: readonly string[] }>;
+	generate(input: ServerCallFields): Promise<{ codes: readonly string[] } & ReplacedSession>;
 	verify(input: { code: string } & ServerCallFields): Promise<SignInResult>;
 	remaining(input: ServerCallFields): Promise<{ remainingCount: number }>;
 }
@@ -155,6 +170,8 @@ const SESSION_ERRORS = [
 
 const FRESH_SESSION_ERRORS = [...SESSION_ERRORS, "freshness_required"] as const;
 
+const ADDING_ERRORS = [...FRESH_SESSION_ERRORS, "address_not_confirmed"] as const;
+
 //a get without fields cannot fail validation so it declares no invalid input
 const READING_SESSION_ERRORS = [
 	"session_required",
@@ -177,11 +194,24 @@ async function signedInBySecondFactor(
 	context: RequestContext,
 	spent: {
 		readonly held: HeldPendingState;
+		/** the resolution the factor check booked its attempt on, which says what the row completes */
+		readonly checked: PendingResolution;
 		readonly factor: "totp" | "webauthn" | "recovery";
 		readonly authorisedBy: CheckedSecondFactor["authorisedBy"];
 		readonly signCountRegressed?: boolean;
 	},
 ): Promise<SignInResult> {
+	//a held back reset writes its password with the session it issues and is no sign-in (S-FIX-8)
+	if (spent.checked.completesReset === true) {
+		return completeResetBySecondFactor({ services, semaphore: services.kdfSemaphore }, context, {
+			pendingToken: toPendingToken(spent.held.token),
+			factor: spent.factor,
+			authorisedBy: spent.authorisedBy,
+			...(spent.signCountRegressed === undefined
+				? {}
+				: { signCountRegressed: spent.signCountRegressed }),
+		});
+	}
 	const observed = { ipAddress: context.ipAddress, userAgent: context.userAgent };
 	const hooks = services.pluginRuntime.hooks;
 	const { userId, pending } = spent.held.resolution;
@@ -238,7 +268,7 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		method: "POST",
 		path: "/factor/totp/enroll/start",
 		input: object({}),
-		errors: [...FRESH_SESSION_ERRORS, "factor_already_enrolled"] as const,
+		errors: [...ADDING_ERRORS, "factor_already_enrolled"] as const,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
@@ -246,7 +276,11 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		//an unconfirmed row guards nothing so an abandoned enrolment is harmless
 		handler: async (_input, context): Promise<TotpEnrollment> => {
 			const actor = actorOf(services, context.session);
-			return totp.enroll.start({ actor, accountName: await accountNameOf(services, actor) });
+			return totp.enroll.start({
+				actor,
+				accountName: await accountNameOf(services, actor),
+				guard: additionGuardOf(services, context.session),
+			});
 		},
 	});
 
@@ -256,7 +290,7 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		path: "/factor/totp/enroll/finish",
 		input: object({ code: string() }),
 		errors: [
-			...FRESH_SESSION_ERRORS,
+			...ADDING_ERRORS,
 			"invalid_factor_code",
 			"factor_not_enrolled",
 			"factor_already_enrolled",
@@ -265,10 +299,21 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressAndAccount(services),
-		handler: async (input, context): Promise<void> => {
+		handler: async (input, context): Promise<ReplacedSession> => {
 			const actor = actorOf(services, context.session);
 			await spendAccountToken(services, context, actor);
-			await totp.enroll.finish({ actor, code: input.code });
+			const { replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: true,
+					proves: "totp",
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => totp.enroll.finish({ actor, code: input.code, change }),
+			);
+			return replaced;
 		},
 	});
 
@@ -291,6 +336,7 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 			});
 			return signedInBySecondFactor(services, context, {
 				held,
+				checked: checked.resolution,
 				factor: "totp",
 				authorisedBy: checked.authorisedBy,
 			});
@@ -308,10 +354,21 @@ function totpRoutes(services: RouteServices, totp: TotpService) {
 		originCheck: "checked",
 		rateLimit: addressAndAccount(services),
 		//removing the factor must require holding it
-		handler: async (input, context): Promise<void> => {
+		handler: async (input, context): Promise<ReplacedSession> => {
 			const actor = actorOf(services, context.session);
 			await spendAccountToken(services, context, actor);
-			await totp.remove({ actor, code: input.code });
+			const { replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: false,
+					proves: "totp",
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => totp.remove({ actor, code: input.code, change }),
+			);
+			return replaced;
 		},
 	});
 
@@ -324,14 +381,27 @@ function recoveryRoutes(services: RouteServices, recovery: RecoveryCodeService) 
 		method: "POST",
 		path: "/factor/recovery/generate",
 		input: object({}),
-		errors: FRESH_SESSION_ERRORS,
+		errors: ADDING_ERRORS,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//the plaintext codes must leave the process here and never again
-		handler: async (_input, context): Promise<{ codes: readonly string[] }> =>
-			recovery.generate({ actor: actorOf(services, context.session) }),
+		handler: async (_input, context): Promise<{ codes: readonly string[] } & ReplacedSession> => {
+			const actor = actorOf(services, context.session);
+			const { written, replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: true,
+					proves: "recovery",
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => recovery.generate({ actor, change }),
+			);
+			return { codes: written.codes, ...replaced };
+		},
 	});
 
 	const verify = defineRoute({
@@ -353,6 +423,7 @@ function recoveryRoutes(services: RouteServices, recovery: RecoveryCodeService) 
 			});
 			return signedInBySecondFactor(services, context, {
 				held,
+				checked: checked.resolution,
 				factor: "recovery",
 				authorisedBy: checked.authorisedBy,
 			});
@@ -383,13 +454,13 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		method: "POST",
 		path: "/factor/webauthn/register/start",
 		input: object({}),
-		errors: FRESH_SESSION_ERRORS,
+		errors: ADDING_ERRORS,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		handler: async (_input, context): Promise<WebAuthnRegistrationChallenge> => {
-			const actor = actorOf(services, context.session);
+			const actor = await refuseAStartTheSessionMayNotMake(services, context.session);
 			return webauthn.register.start({ actor, userName: await accountNameOf(services, actor) });
 		},
 	});
@@ -398,24 +469,48 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "factor.webauthn.register.finish",
 		method: "POST",
 		path: "/factor/webauthn/register/finish",
-		input: object({ challengeToken: string(), response: unknownRecord(), label: string() }),
+		input: object({
+			challengeToken: string(),
+			response: registrationResponse(),
+			label: passkeyLabel(),
+		}),
 		errors: [
-			...FRESH_SESSION_ERRORS,
+			...ADDING_ERRORS,
 			"webauthn_challenge_invalid",
 			"webauthn_credential_rejected",
+			"webauthn_credential_not_discoverable",
+			"authenticator_not_allowed",
 		] as const,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//a label is required so several credentials stay distinguishable
-		handler: async (input, context): Promise<{ credential: WebAuthnCredential }> =>
-			webauthn.register.finish({
-				actor: actorOf(services, context.session),
-				challengeToken: input.challengeToken,
-				response: input.response as unknown as RegistrationResponseJSON,
-				label: input.label,
-			}),
+		handler: async (
+			input,
+			context,
+		): Promise<{ credential: WebAuthnCredential } & ReplacedSession> => {
+			const actor = actorOf(services, context.session);
+			const { written, replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: true,
+					proves: "webauthn",
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) =>
+					webauthn.register.finish({
+						actor,
+						challengeToken: input.challengeToken,
+						response: input.response,
+						label: input.label,
+						change,
+					}),
+			);
+			return { credential: written.credential, ...replaced };
+		},
 	});
 
 	const authenticateStart = defineRoute({
@@ -435,14 +530,17 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		handler: async (_input, context): Promise<WebAuthnAuthenticationChallenge> =>
-			webauthn.authenticate.start({ pending: heldPendingState(context).resolution }),
+			webauthn.authenticate.start({
+				pending: heldPendingState(context).resolution,
+				pendingToken: toPendingToken(heldPendingState(context).token),
+			}),
 	});
 
 	const authenticateFinish = defineRoute({
 		name: "factor.webauthn.authenticate.finish",
 		method: "POST",
 		path: "/factor/webauthn/authenticate/finish",
-		input: object({ challengeToken: string(), response: unknownRecord() }),
+		input: object({ challengeToken: string(), response: authenticationResponse() }),
 		errors: [
 			...PENDING_ERRORS,
 			"webauthn_challenge_invalid",
@@ -459,15 +557,19 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 			const assertion = await verifyUnderPendingAttemptLimit(
 				services.pending,
 				toPendingToken(held.token),
-				(resolution) =>
-					webauthn.authenticate.finish({
+				async (resolution) => ({
+					checked: resolution,
+					...(await webauthn.authenticate.finish({
 						pending: resolution,
+						pendingToken: toPendingToken(held.token),
 						challengeToken: input.challengeToken,
-						response: input.response as unknown as AuthenticationResponseJSON,
-					}),
+						response: input.response,
+					})),
+				}),
 			);
 			return signedInBySecondFactor(services, context, {
 				held,
+				checked: assertion.checked,
 				factor: "webauthn",
 				authorisedBy: assertion.authorisedBy,
 				signCountRegressed: assertion.signCountRegressed,
@@ -493,7 +595,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "factor.webauthn.rename",
 		method: "POST",
 		path: "/factor/webauthn/rename",
-		input: object({ credentialId: string(), label: string() }),
+		input: object({ credentialId: string(), label: passkeyLabel() }),
 		errors: SESSION_ERRORS,
 		caller: "session",
 		freshness: "not_required",
@@ -512,17 +614,26 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		method: "POST",
 		path: "/factor/webauthn/remove",
 		input: object({ credentialId: string() }),
-		errors: [...FRESH_SESSION_ERRORS, "last_sign_in_method"] as const,
+		errors: [...FRESH_SESSION_ERRORS, "factor_not_enrolled", "last_sign_in_method"] as const,
 		caller: "session",
 		freshness: "required",
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		//another account's credential and an invented one must answer alike (S-OWNER-3)
-		handler: async (input, context): Promise<void> =>
-			webauthn.remove({
-				actor: actorOf(services, context.session),
-				credentialId: input.credentialId,
-			}),
+		handler: async (input, context): Promise<ReplacedSession> => {
+			const actor = actorOf(services, context.session);
+			const { replaced } = await changeReplacingTheSession(
+				services,
+				context,
+				{
+					adds: false,
+					completes: "factor_change",
+					reason: "factors_changed",
+				},
+				(change) => webauthn.remove({ actor, credentialId: input.credentialId, change }),
+			);
+			return replaced;
+		},
 	});
 
 	return [
@@ -555,13 +666,14 @@ function passkeyRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		name: "signIn.passkey.finish",
 		method: "POST",
 		path: "/sign-in/passkey/finish",
-		input: object({ challengeToken: string(), response: unknownRecord() }),
+		input: object({ challengeToken: string(), response: authenticationResponse() }),
 		errors: [
 			"invalid_input",
 			"webauthn_challenge_invalid",
 			"webauthn_credential_rejected",
 			"rate_limited",
 			"origin_not_allowed",
+			"proof_of_work_required",
 		] as const,
 		caller: "anonymous",
 		freshness: "not_required",
@@ -574,7 +686,7 @@ function passkeyRoutes(services: RouteServices, webauthn: WebAuthnService) {
 			await askBeforeSignIn(hooks, "passkey", observed);
 			const assertion = await webauthn.passkey.finish({
 				challengeToken: input.challengeToken,
-				response: input.response as unknown as AuthenticationResponseJSON,
+				response: input.response,
 			});
 			const user = await services.users.findUserById(assertion.userId);
 			//a disabled account answers a valid assertion as an invalid one
@@ -610,6 +722,12 @@ function passkeyRoutes(services: RouteServices, webauthn: WebAuthnService) {
 			};
 		},
 	});
+	//a discoverable passkey names no account before it verifies, so only the address counts (E-3666)
+	guardedByProofOfWork(finish, {
+		when: "after_failures",
+		counters: "address",
+		failures: ["webauthn_challenge_invalid", "webauthn_credential_rejected"],
+	});
 
 	return [start, finish] as const;
 }
@@ -620,7 +738,17 @@ export type FactorRouteTable = readonly [
 	...ReturnType<typeof recoveryRoutes>,
 	...ReturnType<typeof webAuthnRoutes>,
 	...ReturnType<typeof passkeyRoutes>,
+	...PasskeyRecoveryRouteTable,
 ];
+
+//the recovery needs an address to mail and a send callback, so mode username never mounts it (E-3761)
+function passkeyRecoveryActivationOf(services: RouteServices): PasskeyRecoveryActivation | null {
+	return services.webauthn?.recovery === undefined ||
+		services.email === undefined ||
+		services.identity.mode === "username"
+		? null
+		: { flow: { services, semaphore: services.kdfSemaphore }, email: services.email };
+}
 
 //without webauthn configured its routes do not exist (E-1242)
 export function factorRoutes(services: RouteServices): readonly AnyRoute[] {
@@ -646,6 +774,7 @@ export function factorRoutes(services: RouteServices): readonly AnyRoute[] {
 	if (services.webauthn === undefined) {
 		return alwaysMounted;
 	}
+	const activation = passkeyRecoveryActivationOf(services);
 	const webauthn: WebAuthnService = createWebAuthnService({
 		driver: services.driver,
 		schema: services.schema,
@@ -653,10 +782,17 @@ export function factorRoutes(services: RouteServices): readonly AnyRoute[] {
 		webauthn: services.webauthn,
 		securityState: services.securityState,
 		reportTokenBindingRefusal: services.reportTokenBindingRefusal,
+		...(activation === null
+			? {}
+			: {
+					activateDuePasskeyRecovery: (credentialId, proves) =>
+						activateDueRecoveryOfCredential(activation, credentialId, proves),
+				}),
 	});
 	return [
 		...alwaysMounted,
 		...webAuthnRoutes(services, webauthn),
 		...passkeyRoutes(services, webauthn),
+		...passkeyRecoveryRoutes(activation, { webauthn, config: services.webauthn.recovery }),
 	];
 }

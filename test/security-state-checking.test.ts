@@ -4,7 +4,13 @@ import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, requestTo, TEST_ORIGIN } from "./auth-fixtures.js";
+import {
+	confirmAddressOf,
+	type MountedAuth,
+	mountAuth,
+	requestTo,
+	TEST_ORIGIN,
+} from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { normalisedAnswer, postTo } from "./flows-fixtures.js";
 import {
@@ -81,13 +87,15 @@ const presentedSecrets: string[] = [PASSWORD];
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly session: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	session: string;
 }
 
 async function signUp(): Promise<Account> {
 	accounts += 1;
 	const email = `checking${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	expect(answer.status).toBe(200);
 	const userId = ((await answer.json()) as { user: { id: string } }).user.id;
 	const session = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";
@@ -114,7 +122,8 @@ function totpCodeNow(secretBase32: string, offset = 0): string {
 	return totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now()) + offset);
 }
 
-async function enrolTotp(session: string): Promise<string> {
+async function enrolTotp(account: Account): Promise<string> {
+	const { session } = account;
 	const started = await mounted.handler(
 		postTo("/factor/totp/enroll/start", {}, withSession(session)),
 	);
@@ -122,7 +131,8 @@ async function enrolTotp(session: string): Promise<string> {
 	const finished = await mounted.handler(
 		postTo("/factor/totp/enroll/finish", { code: totpCodeNow(secretBase32) }, withSession(session)),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.session = cookieIn(finished, DEFAULT_COOKIE_NAMES.session) ?? "";
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	return secretBase32;
 }
@@ -340,8 +350,8 @@ describe("T-INTEG-4: every path refuses a broken state with one alarm of its occ
 	it("refuses the TOTP check like a wrong code", async () => {
 		const victim = await signUp();
 		const intact = await signUp();
-		const secret = await enrolTotp(victim.session);
-		const intactSecret = await enrolTotp(intact.session);
+		const secret = await enrolTotp(victim);
+		const intactSecret = await enrolTotp(intact);
 		const pending = await pendingOf(victim.email);
 		const intactPending = await pendingOf(intact.email);
 		await breakTheStateOf(victim.userId);
@@ -386,7 +396,7 @@ describe("T-INTEG-4: every path refuses a broken state with one alarm of its occ
 		const victim = await signUp();
 		const intact = await signUp();
 		const codesOf = async (account: Account): Promise<readonly string[]> => {
-			await enrolTotp(account.session);
+			await enrolTotp(account);
 			const generated = await mounted.handler(
 				postTo("/factor/recovery/generate", {}, withSession(account.session)),
 			);

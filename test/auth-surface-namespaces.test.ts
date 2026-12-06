@@ -22,14 +22,14 @@ afterAll(async () => {
 /**
  * E-779: the list is a statement of 3.15 B and deliberately wider than the build, so it can only be
  * checked in one direction. That the surface never carries a namespace the list omits is checkable
- * here; that the list carries all nineteen of 3.15 B is checkable only by reading it against 3.15 B.
+ * here; that the list carries all twenty-two of 3.15 B is checkable only by reading it against 3.15 B.
  */
 describe("the namespaces a plugin may not take (3.11, 3.15 B)", () => {
 	it("names every namespace the built instance carries", () => {
 		const carried = Object.keys(mounted.auth as unknown as Record<string, unknown>);
 		const reserved = new Set(SURFACE_NAMESPACES);
 
-		expect(SURFACE_NAMESPACES).toHaveLength(19);
+		expect(SURFACE_NAMESPACES).toHaveLength(22);
 		expect(carried.length).toBeGreaterThan(5);
 		expect(carried.filter((name) => !reserved.has(name))).toStrictEqual([]);
 	});
@@ -64,12 +64,16 @@ describe("the namespaces a plugin may not take (3.11, 3.15 B)", () => {
 	 * of `password`, contributing `signIn.magicLink` to the namespace the two share, and
 	 * `factor-routes` builds `factor` (E-1242). The one left is `username`, and it is absent from
 	 * this mount because the mount is in mode `email` rather than because nothing built it — which
-	 * is why the case below names it separately.
+	 * is why the case below names it separately. `passkeyRecovery` is absent from this mount because
+	 * it configures no `webauthn.recovery`, which turns the recovery on (E-3761), and `proofOfWork`
+	 * because it configures no `rateLimit.proofOfWork` (E-3670).
 	 */
 	it("reserves more than the build carries, which is the point of it being a list", () => {
 		const carried = new Set(Object.keys(mounted.auth as unknown as Record<string, unknown>));
 
 		expect(SURFACE_NAMESPACES.filter((name) => !carried.has(name)).sort()).toStrictEqual([
+			"passkeyRecovery",
+			"proofOfWork",
 			"username",
 		]);
 	});
@@ -121,8 +125,8 @@ describe("a plugin may take neither a namespace nor a name the core owns (3.11, 
 			routes: [routeNamed("session.mine", "/x/demo/session-mine")],
 		} as VelvePlugin;
 
-		expect(codeOfRefusal(takingIdentity)).toBe("plugin_route_conflict");
-		expect(codeOfRefusal(takingSession)).toBe("plugin_route_conflict");
+		expect(codeOfRefusal(takingIdentity)).toBe("plugin_route_outside_its_namespace");
+		expect(codeOfRefusal(takingSession)).toBe("plugin_route_outside_its_namespace");
 	});
 
 	it("starts for a plugin that takes neither", () => {

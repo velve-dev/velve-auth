@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 import type { EmailMessage, VelveAuthConfig } from "../src/core/auth/config.js";
 import type { Driver } from "../src/core/db/driver.js";
 import type { IdentityMode } from "../src/core/db/migrations/identity-mode.js";
+import type { AdditionGuard, FactorChange } from "../src/core/factor/change.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { encodeBase64Url } from "../src/core/keys/base64url.js";
 import { rootKeyProvider } from "../src/core/keys/index.js";
+import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
 import { openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
@@ -148,7 +150,15 @@ export async function mountAuthInMode<M extends IdentityMode>(
 		...overrides,
 	} as VelveAuthConfig<M>);
 	const reseal = (userId: string) => resealDirectly(connection, schema, keys, userId);
-	return { auth, handler: toWebHandler(auth), connection, schema, log, email, reseal };
+	return {
+		auth,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		connection,
+		schema,
+		log,
+		email,
+		reseal,
+	};
 }
 
 export async function mountAuth(
@@ -170,7 +180,60 @@ export async function mountAuth(
 		}),
 	);
 	const reseal = (userId: string) => resealDirectly(connection, schema, keys, userId);
-	return { auth, handler: toWebHandler(auth), connection, schema, log, email, reseal };
+	return {
+		auth,
+		handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }),
+		connection,
+		schema,
+		log,
+		email,
+		reseal,
+	};
+}
+
+/** a guard that lets every addition through, for a test that drives a factor service without a session */
+export const ANY_ADDITION: AdditionGuard = () => Promise.resolve();
+
+/** a change that checks nothing and ends and replaces no session, for a test that drives a factor service without a session */
+export const ANY_CHANGE: FactorChange = {
+	guard: ANY_ADDITION,
+	replacementSessionId: "00000000-0000-4000-8000-000000000000",
+	endEverySession: () => Promise.resolve(),
+	replaceTheCaller: () => Promise.resolve(),
+};
+
+/**
+ * Setup only: sets the address confirmed by SQL and reseals, so a test can add a way in (S-LINK-10).
+ * It is not the library's first confirmation: it moves no epoch, ends no session, retires no link
+ * and removes nothing.
+ */
+export async function confirmAddressOf(
+	mount: Pick<MountedAuth<IdentityMode>, "connection" | "schema" | "reseal">,
+	email: string,
+): Promise<void> {
+	const [row] = await mount.connection.query<{ id: string }>(
+		`UPDATE ${mount.schema}.user SET email_verified_at = now() WHERE email = $1 RETURNING id`,
+		[email],
+	);
+	if (row === undefined) {
+		throw new Error(`no account for ${email}`);
+	}
+	await mount.reseal(row.id);
+}
+
+/** the same setup step for a test that builds its own instance and holds the keys it sealed under */
+export function confirmAddressUnder(
+	migrated: { readonly connection: TestConnection; readonly schema: string },
+	keys: KeyProvider,
+	email: string,
+): Promise<void> {
+	return confirmAddressOf(
+		{
+			...migrated,
+			reseal: (userId) => resealDirectly(migrated.connection, migrated.schema, keys, userId),
+		},
+		email,
+	);
 }
 
 export function requestTo(

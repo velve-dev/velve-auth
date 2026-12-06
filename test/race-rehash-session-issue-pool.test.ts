@@ -8,7 +8,7 @@ import { createPasswordCredentialRepository } from "../src/core/password/credent
 import { MAXIMUM_STORED_MEMORY_KIB } from "../src/core/password/limits.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
-import { configFor, createLogSink, testKeyProvider } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, createLogSink, testKeyProvider } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import {
 	actorOfTestUser,
@@ -104,7 +104,7 @@ beforeAll(async () => {
 			},
 		}),
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }, 60_000);
 
 afterAll(async () => {
@@ -200,6 +200,7 @@ async function signedUp(): Promise<{ email: string; userId: string; session: str
 	accounts += 1;
 	const email = `changed${accounts}@example.com`;
 	const answer = await handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressUnder(migrated, keys, email);
 	expect(answer.status).toBe(200);
 	return { email, userId: await userIdOf(email), session: sessionIn(answer) ?? "" };
 }
@@ -324,7 +325,7 @@ describe("a change of what signs the account in between a sign-in's check and it
 					withSession(account.session),
 				),
 			);
-			expect(finished.status).toBe(204);
+			expect(finished.status).toBe(200);
 		});
 		expect(held).toBe(VOIDED);
 	}, 60_000);
@@ -341,7 +342,7 @@ describe("a change of what signs the account in between a sign-in's check and it
 			const unlinked = await handler(
 				postTo("/identity/unlink", { identityId: identity?.id }, withSession(account.session)),
 			);
-			expect(unlinked.status).toBe(204);
+			expect(unlinked.status).toBe(200);
 		});
 		expect(held).toBe(VOIDED);
 	}, 60_000);
@@ -367,6 +368,7 @@ describe("a change of what signs the account in between a sign-in's check and it
 			await auth.maintenance.resealSecurityState({
 				userId: account.userId,
 				reason: "the account was disabled",
+				recoveryDisabled: false,
 			});
 		});
 		expect(held).toBe(VOIDED);

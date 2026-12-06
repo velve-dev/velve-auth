@@ -67,8 +67,8 @@ beforeAll(async () => {
 	firstConnection = await openTestConnection();
 	secondConnection = await openTestConnection();
 	held = new HeldDriver(firstConnection);
-	first = toWebHandler(authOn(held));
-	second = toWebHandler(authOn(secondConnection));
+	first = toWebHandler(authOn(held), { connectionAddress: () => "192.0.2.1" });
+	second = toWebHandler(authOn(secondConnection), { connectionAddress: () => "192.0.2.1" });
 	observing = authOn(observer);
 }, 120_000);
 

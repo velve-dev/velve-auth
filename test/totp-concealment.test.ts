@@ -9,6 +9,7 @@ import {
 } from "../src/core/factor/totp/index.js";
 import { toVisibleFailure } from "../src/core/http/error-map.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { resealDirectly, testSecurityState } from "./security-state-fixtures.js";
@@ -84,6 +85,7 @@ describe("the verify path tells nothing about whether the factor exists", () => 
 
 		const unconfirmedId = await createUser(connection, schema);
 		await totp.enroll.start({
+			guard: ANY_ADDITION,
 			actor: actorOfTestUser(unconfirmedId),
 			accountName: "unconfirmed@example.com",
 		});
@@ -91,12 +93,14 @@ describe("the verify path tells nothing about whether the factor exists", () => 
 		const enrolledId = await createUser(connection, schema);
 		const enrolledActor = actorOfTestUser(enrolledId);
 		const enrollment = await totp.enroll.start({
+			guard: ANY_ADDITION,
 			actor: enrolledActor,
 			accountName: "enrolled@example.com",
 		});
 		const secretBytes = secretBytesOfBase32(enrollment.secretBase32);
 		const enrolmentStep = timeStepAt(clock.now());
 		await totp.enroll.finish({
+			change: ANY_CHANGE,
 			actor: enrolledActor,
 			code: totpCodeForStep(secretBytes, enrolmentStep),
 		});
@@ -161,10 +165,12 @@ describe("the verify path tells nothing about whether the factor exists", () => 
 		const userId = await createUser(connection, schema);
 		const actor = actorOfTestUser(userId);
 		const enrollment = await underVersionOne.enroll.start({
+			guard: ANY_ADDITION,
 			actor,
 			accountName: "rotated@example.com",
 		});
 		await underVersionOne.enroll.finish({
+			change: ANY_CHANGE,
 			actor,
 			code: totpCodeForStep(secretBytesOfBase32(enrollment.secretBase32), timeStepAt(clock.now())),
 		});
@@ -204,16 +210,19 @@ describe("the verify path tells nothing about whether the factor exists", () => 
 
 		const confirmed = actorOfTestUser(await createUser(connection, schema));
 		const started = await underVersionOne.enroll.start({
+			guard: ANY_ADDITION,
 			actor: confirmed,
 			accountName: "removing@example.com",
 		});
 		await underVersionOne.enroll.finish({
+			change: ANY_CHANGE,
 			actor: confirmed,
 			code: totpCodeForStep(secretBytesOfBase32(started.secretBase32), timeStepAt(clock.now())),
 		});
 
 		const unconfirmed = actorOfTestUser(await createUser(connection, schema));
 		await underVersionOne.enroll.start({
+			guard: ANY_ADDITION,
 			actor: unconfirmed,
 			accountName: "confirming@example.com",
 		});
@@ -223,11 +232,11 @@ describe("the verify path tells nothing about whether the factor exists", () => 
 			await resealDirectly(connection, schema, ring.providerAt(2, [2]), actor);
 		}
 		const onRemove = await afterTheVersionWasDropped
-			.remove({ actor: confirmed, code: "000000" })
+			.remove({ change: ANY_CHANGE, actor: confirmed, code: "000000" })
 			.then(() => null)
 			.catch((failure: unknown) => toVisibleFailure(failure));
 		const onFinish = await afterTheVersionWasDropped.enroll
-			.finish({ actor: unconfirmed, code: "000000" })
+			.finish({ change: ANY_CHANGE, actor: unconfirmed, code: "000000" })
 			.then(() => null)
 			.catch((failure: unknown) => toVisibleFailure(failure));
 
@@ -241,10 +250,12 @@ describe("the verify path tells nothing about whether the factor exists", () => 
 	it("still names factor_not_enrolled where a session proves the account (3.15 B.6)", async () => {
 		const actor = actorOfTestUser(await createUser(connection, schema));
 
-		await expect(totp.remove({ actor, code: "000000" })).rejects.toMatchObject({
+		await expect(totp.remove({ change: ANY_CHANGE, actor, code: "000000" })).rejects.toMatchObject({
 			code: "factor_not_enrolled",
 		});
-		await expect(totp.enroll.finish({ actor, code: "000000" })).rejects.toMatchObject({
+		await expect(
+			totp.enroll.finish({ change: ANY_CHANGE, actor, code: "000000" }),
+		).rejects.toMatchObject({
 			code: "factor_not_enrolled",
 		});
 	});

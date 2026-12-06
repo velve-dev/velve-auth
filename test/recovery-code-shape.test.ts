@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { normaliseRecoveryCode } from "../src/core/factor/recovery/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
-import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 
@@ -48,6 +48,7 @@ async function generateASet(
 	accounts += 1;
 	const email = `shape${accounts}@example.com`;
 	const signedUp = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const headers = {
 		Cookie: `${DEFAULT_COOKIE_NAMES.session}=${cookieIn(signedUp, DEFAULT_COOKIE_NAMES.session)}`,
 	};
@@ -55,7 +56,11 @@ async function generateASet(
 	const body = (await generated.json()) as { codes: readonly string[] };
 
 	expect([signedUp.status, generated.status]).toStrictEqual([200, 200]);
-	return { email, codes: body.codes, headers };
+	//the generation replaced the session it was asked in (S-FIX-9)
+	const replaced = {
+		Cookie: `${DEFAULT_COOKIE_NAMES.session}=${cookieIn(generated, DEFAULT_COOKIE_NAMES.session)}`,
+	};
+	return { email, codes: body.codes, headers: replaced };
 }
 
 /**

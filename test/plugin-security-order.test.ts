@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RequestContext } from "../src/core/http/route.js";
+import type { PluginRequestContext } from "../src/core/http/route.js";
 import { object } from "../src/core/http/validators.js";
 import type { PluginRoute, VelvePlugin } from "../src/core/plugin/config.js";
 import { type MountedAuth, mountAuth, requestTo, TEST_ORIGIN } from "./auth-fixtures.js";
@@ -19,7 +19,7 @@ function probeRoute(name: string, path: string, capacity: number): PluginRoute<"
 		freshness: "not_required",
 		originCheck: "checked",
 		rateLimit: { perIpAddress: { capacity, refillPerSecond: 0 }, perAccount: "none" },
-		handler: (_input: unknown, context: RequestContext) => {
+		handler: (_input: unknown, context: PluginRequestContext) => {
 			reached.push(name);
 			frozenWhenReached = Object.isFrozen(context.plugin);
 			return Promise.resolve({ seen: true });
@@ -152,7 +152,9 @@ describe("the rate limiter lies in front of plugin code (S-CSRF-6)", () => {
 	it("counts the direct server call against the same bucket", async () => {
 		reached.length = 0;
 
-		await expect(serverMethodOf("demo.scarce")({ origin: TEST_ORIGIN })).rejects.toMatchObject({
+		await expect(
+			serverMethodOf("demo.scarce")({ origin: TEST_ORIGIN, ipAddress: "192.0.2.1" }),
+		).rejects.toMatchObject({
 			code: "rate_limited",
 		});
 

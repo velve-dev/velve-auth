@@ -6,7 +6,7 @@ import {
 	microsOf,
 	type SecurityStateSealing,
 } from "../db/repositories/session.js";
-import { pendingBinding } from "../factor/pending/binding.js";
+import { newPasswordOfColumns, pendingBinding } from "../factor/pending/binding.js";
 import type { KeyProvider } from "../keys/provider.js";
 import { sessionBinding } from "../session/binding.js";
 import {
@@ -55,8 +55,11 @@ interface StoredTokenRow {
 	readonly session_generation?: string | null;
 	readonly attempt_generation?: string | null;
 	readonly attempts?: number;
+	readonly new_password_phc?: Uint8Array | null;
+	readonly new_password_key_version?: number | null;
 	readonly purpose?: string;
 	readonly payload_text?: string | null;
+	readonly pending_sha256?: Uint8Array | null;
 }
 
 /** how one table stores what its MAC is taken over */
@@ -114,20 +117,24 @@ function pendingBindingOf(row: StoredTokenRow, tokenHash: Uint8Array): TokenBind
 	const names = namesOf(row.factor_names);
 	const sessionEpoch = exactIntegerOf(row.session_epoch);
 	const attemptGeneration = exactIntegerOf(row.attempt_generation);
+	const newPassword = newPasswordOfColumns(row.new_password_phc, row.new_password_key_version);
 	if (
 		row.user_id === null ||
 		names === null ||
 		row.attempts === undefined ||
 		sessionEpoch === null ||
-		attemptGeneration === null
+		attemptGeneration === null ||
+		newPassword === "malformed"
 	) {
 		return null;
 	}
-	return pendingBinding(row.user_id, tokenHash, names, {
-		attempts: row.attempts,
-		sessionEpoch,
-		attemptGeneration,
-	});
+	return pendingBinding(
+		row.user_id,
+		tokenHash,
+		names,
+		{ attempts: row.attempts, sessionEpoch, attemptGeneration },
+		newPassword,
+	);
 }
 
 function oneTimeBindingOf(row: StoredTokenRow, tokenHash: Uint8Array): TokenBinding | null {
@@ -151,7 +158,7 @@ function challengeBindingOf(row: StoredTokenRow, tokenHash: Uint8Array): TokenBi
 		purpose: "webauthn_challenge",
 		ownerId: row.user_id,
 		tokenSha256: tokenHash,
-		content: { ceremony: row.purpose },
+		content: { ceremony: row.purpose, pendingSha256: row.pending_sha256 ?? null },
 	};
 }
 
@@ -179,13 +186,13 @@ const SHAPES: Readonly<Record<TokenTable, TableShape>> = {
 	pending_authentication: {
 		hashColumn: "token_sha256",
 		contentColumns: () =>
-			"array_to_json(t.factors_completed)::text AS factor_names, t.attempts, t.session_epoch::text AS session_epoch, t.attempt_generation::text AS attempt_generation",
+			"array_to_json(t.factors_completed)::text AS factor_names, t.attempts, t.session_epoch::text AS session_epoch, t.attempt_generation::text AS attempt_generation, t.new_password_phc, t.new_password_key_version",
 		guardsAttempts: true,
 		bindingOf: pendingBindingOf,
 	},
 	webauthn_challenge: {
 		hashColumn: "challenge_sha256",
-		contentColumns: () => "t.purpose",
+		contentColumns: () => "t.purpose, t.pending_sha256",
 		guardsAttempts: false,
 		bindingOf: challengeBindingOf,
 	},

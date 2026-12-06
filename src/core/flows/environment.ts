@@ -3,9 +3,11 @@ import type { RouteServices } from "../auth/routes.js";
 import { createUserRepository, type User } from "../auth/user.js";
 import { type Actor, actorOfRedeemedOneTimeToken } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
+import type { AuthenticationFactor } from "../http/caller.js";
 import { ConcealedError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
 import type { KdfSemaphore } from "../password/semaphore.js";
+import { recoveryIsDisabledFor, type SecurityStateRead } from "../security-state/read.js";
 import { type AccountCheck, checkAccount, sealChange } from "../security-state/runtime.js";
 import { componentsAfter, type SealWritten } from "../security-state/sealing.js";
 import type { ObservedRequest } from "../session/service.js";
@@ -25,6 +27,11 @@ export interface FlowEnvironment {
 
 export function observedIn(context: RequestContext): ObservedRequest {
 	return { ipAddress: context.ipAddress, userAgent: context.userAgent };
+}
+
+/** the providers whose verified address counts as proof of the mailbox, none without OAuth */
+export function trustedProvidersOf(environment: FlowEnvironment): readonly string[] {
+	return environment.services.oauth?.trustedProviders ?? [];
 }
 
 export function mailerOf(environment: FlowEnvironment, email: EmailConfig): ArtefactMailer {
@@ -121,6 +128,13 @@ function spentOnADisabledAccount(
 	);
 }
 
+//a mailed link into an account that turned recovery off answers as an invented token does and spends nothing (S-ENUM-9)
+export function refuseALinkWhileRecoveryIsDisabled(read: SecurityStateRead): void {
+	if (recoveryIsDisabledFor(read)) {
+		throw new ConcealedError("recovery_disabled_on_token_redemption");
+	}
+}
+
 //a disabled account must answer a redemption as an invented token does
 export function refuseADisabledAccount(): never {
 	throw new ConcealedError("user_disabled_on_token_redemption");
@@ -142,6 +156,8 @@ export async function readAccountOfSession(
 export interface ConfirmingSession {
 	readonly sessionId: string;
 	readonly userId: string;
+	/** the factors the session was signed in with, which a session replacing it carries on */
+	readonly factors: readonly AuthenticationFactor[];
 }
 
 //an unresolvable session must count as a different session and fail closed (S-LINK-4)
@@ -155,5 +171,11 @@ export async function sessionOfCaller(
 	const resolved = await environment.services.sessions
 		.resolve(context.sessionToken)
 		.catch(() => null);
-	return resolved === null ? null : { sessionId: resolved.session.id, userId: resolved.userId };
+	return resolved === null
+		? null
+		: {
+				sessionId: resolved.session.id,
+				userId: resolved.userId,
+				factors: resolved.session.factors,
+			};
 }

@@ -44,7 +44,7 @@ describe("the instance and the isolation of the transactions it opens", () => {
 	it("states READ COMMITTED first in every transaction a sign-up opens", async () => {
 		const firsts: string[] = [];
 		const auth = createVelveAuth(configFor({ database: firstStatementRecorder(firsts), schema }));
-		const handler = toWebHandler(auth);
+		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 
 		const answer = await handler(
 			requestTo("/sign-up", {

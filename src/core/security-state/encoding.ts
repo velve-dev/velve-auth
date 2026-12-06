@@ -1,4 +1,4 @@
-import { ONE_TIME_TOKEN_PURPOSES, type OneTimeTokenPurpose } from "../token/purpose.js";
+import type { OneTimeTokenPurpose } from "../token/purpose.js";
 
 /** the password credential as the seal covers it */
 interface SealedPassword {
@@ -18,6 +18,8 @@ interface SealedTotp {
 interface SealedPasskey {
 	readonly credentialId: Uint8Array;
 	readonly publicKey: Uint8Array;
+	/** the AAGUID of a passkey whose attestation chain verified, absent or null for every other passkey */
+	readonly attestedAaguid?: string | null;
 }
 
 /** one identity as the seal covers it */
@@ -32,17 +34,33 @@ interface SealedRecoveryCode {
 	readonly codeHmac: Uint8Array;
 }
 
+/** the new passkey a recovery holds back until its activation time, as the seal covers it */
+interface SealedPasskeyRecovery {
+	/** `activates_at` in whole microseconds since the Unix epoch */
+	readonly activatesAtMicros: number;
+	readonly credentialId: Uint8Array;
+	readonly publicKey: Uint8Array;
+	/** the AAGUID of a held back passkey whose attestation chain verified, absent or null otherwise */
+	readonly attestedAaguid?: string | null;
+}
+
 /** every way into an account the seal covers, without the seal row's own version and epoch */
 export interface SealedComponents {
 	readonly email: string | null;
 	readonly emailVerified: boolean;
 	readonly disabled: boolean;
+	/** whether every way into the account that does not use one of its own credentials is turned off */
+	readonly recoveryDisabled: boolean;
 	readonly password: SealedPassword | null;
 	readonly passwordResetRequired: boolean;
 	readonly totp: SealedTotp | null;
 	readonly passkeys: readonly SealedPasskey[];
 	readonly identities: readonly SealedIdentity[];
 	readonly recoveryCodes: readonly SealedRecoveryCode[];
+	/** the recovery to a new passkey that waits for its activation time, or null while none does */
+	readonly passkeyRecovery: SealedPasskeyRecovery | null;
+	/** the AAGUIDs a passkey must be attested as to sign the account in, absent or null while no list is set */
+	readonly authenticatorAllowlist?: readonly string[] | null;
 }
 
 /** the token generation of each one-time token purpose, so a redemption leaves the links of the other purposes alone */
@@ -70,7 +88,13 @@ export const FIRST_GENERATIONS: SealedGenerations = {
 	sessionGeneration: 1,
 	attemptGeneration: 1,
 	attemptLast: null,
-	tokenGenerations: { email_verify: 1, password_reset: 1, email_change: 1, magic_link: 1 },
+	tokenGenerations: {
+		email_verify: 1,
+		password_reset: 1,
+		email_change: 1,
+		magic_link: 1,
+		passkey_recovery: 1,
+	},
 	tokenLast: null,
 };
 
@@ -206,6 +230,59 @@ function totpField(totp: SealedTotp | null): Uint8Array {
 			]);
 }
 
+//an account that never turned recovery off keeps the encoding and so the seal it had before migration 6 (E-3731)
+function recoveryDisabledField(recoveryDisabled: boolean): readonly Uint8Array[] {
+	return recoveryDisabled ? [booleanField(true)] : [];
+}
+
+//the purposes of 2.0.0 keep their place so a seal taken before migration 7 still verifies (E-3763)
+const PURPOSES_SEALED_IN_PLACE: readonly OneTimeTokenPurpose[] = [
+	"email_verify",
+	"password_reset",
+	"email_change",
+	"magic_link",
+];
+
+//a generation still at its first value is left out so an account no recovery link reached keeps its seal (E-3763)
+function passkeyRecoveryGenerationField(generation: number): readonly Uint8Array[] {
+	return generation === FIRST_GENERATIONS.tokenGenerations.passkey_recovery
+		? []
+		: [integerField(generation)];
+}
+
+//a passkey without a verified attestation keeps the record and so the seal it had before migration 8 (E-3846)
+function attestedAaguidField(attestedAaguid: string | null | undefined): readonly Uint8Array[] {
+	return attestedAaguid === null || attestedAaguid === undefined ? [] : [uuidField(attestedAaguid)];
+}
+
+function passkeyField(passkey: SealedPasskey): Uint8Array {
+	return recordField([
+		bytesField(passkey.credentialId),
+		bytesField(passkey.publicKey),
+		...attestedAaguidField(passkey.attestedAaguid),
+	]);
+}
+
+function passkeyRecoveryField(recovery: SealedPasskeyRecovery | null): readonly Uint8Array[] {
+	return recovery === null
+		? []
+		: [
+				recordField([
+					integerField(recovery.activatesAtMicros),
+					bytesField(recovery.credentialId),
+					bytesField(recovery.publicKey),
+					...attestedAaguidField(recovery.attestedAaguid),
+				]),
+			];
+}
+
+//an account without a list keeps the encoding and so the seal it had before migration 8 (E-3846)
+function authenticatorAllowlistField(
+	allowlist: readonly string[] | null | undefined,
+): readonly Uint8Array[] {
+	return allowlist === null || allowlist === undefined ? [] : [listField(allowlist.map(uuidField))];
+}
+
 //no two different states may share an encoding (S-INTEG-2)
 export function encodeSecurityState(state: SecurityState): Uint8Array<ArrayBuffer> {
 	return concatenated([
@@ -217,7 +294,7 @@ export function encodeSecurityState(state: SecurityState): Uint8Array<ArrayBuffe
 		integerField(state.sessionGeneration),
 		integerField(state.attemptGeneration),
 		state.attemptLast === null ? ABSENT_FIELD : digestField(state.attemptLast),
-		...ONE_TIME_TOKEN_PURPOSES.map((purpose) => integerField(state.tokenGenerations[purpose])),
+		...PURPOSES_SEALED_IN_PLACE.map((purpose) => integerField(state.tokenGenerations[purpose])),
 		state.tokenLast === null ? ABSENT_FIELD : digestField(state.tokenLast),
 		state.email === null ? ABSENT_FIELD : textField(state.email),
 		booleanField(state.emailVerified),
@@ -225,11 +302,7 @@ export function encodeSecurityState(state: SecurityState): Uint8Array<ArrayBuffe
 		passwordField(state.password),
 		booleanField(state.passwordResetRequired),
 		totpField(state.totp),
-		listField(
-			state.passkeys.map((passkey) =>
-				recordField([bytesField(passkey.credentialId), bytesField(passkey.publicKey)]),
-			),
-		),
+		listField(state.passkeys.map(passkeyField)),
 		listField(
 			state.identities.map((identity) =>
 				recordField([textField(identity.provider), textField(identity.subject)]),
@@ -240,5 +313,9 @@ export function encodeSecurityState(state: SecurityState): Uint8Array<ArrayBuffe
 				recordField([integerField(code.keyVersion), bytesField(code.codeHmac)]),
 			),
 		),
+		...recoveryDisabledField(state.recoveryDisabled),
+		...passkeyRecoveryGenerationField(state.tokenGenerations.passkey_recovery),
+		...passkeyRecoveryField(state.passkeyRecovery),
+		...authenticatorAllowlistField(state.authenticatorAllowlist),
 	]);
 }

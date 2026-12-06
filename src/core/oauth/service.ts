@@ -4,18 +4,20 @@ import type {
 	OAuthRedirect,
 	SignInResult,
 } from "../auth/results.js";
-import type { RouteServices } from "../auth/routes.js";
-import { createUserRepository, type User, type UserRepository } from "../auth/user.js";
+import { endEverySessionOf, lifetimeKeptFrom, type RouteServices } from "../auth/routes.js";
+import { createUserRepository, type User } from "../auth/user.js";
 import { type Actor, actorOfConsumedOAuthFlow, type ConsumedOAuthFlow } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
 import { lockAccountRow } from "../db/lock.js";
 import type { IssueAuthorisation } from "../db/repositories/session.js";
-import { PreviousSessionMissingError } from "../db/repositories/session.js";
+import type { FactorChange } from "../factor/change.js";
 import type { SecondFactor } from "../factor/pending/repository.js";
+import type { AuthenticationFactor, Session } from "../http/caller.js";
 import { type OAuthResponseDelivery, oauthStateCookieFor } from "../http/cookies.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
 import type { RedirectPath } from "../http/redirect.js";
 import { identityColumns } from "../identity/columns.js";
+import { normaliseEmailForLookup } from "../identity/normalise.js";
 import { removeSignInMethod } from "../identity/sign-in-methods.js";
 import {
 	decryptBound,
@@ -25,10 +27,8 @@ import {
 } from "../keys/envelope-binding.js";
 import { KeyError } from "../keys/index.js";
 import { hooksOnTheTransaction } from "../plugin/registry.js";
-import { announceEachRevocation } from "../plugin/revocation.js";
 import { askBeforeSignIn, createSessionUnderHooks, tellAfterSignIn } from "../plugin/sign-in.js";
 import { type AnchorReading, consultAnchors } from "../security-state/anchor.js";
-import { FIRST_GENERATIONS } from "../security-state/encoding.js";
 import { assertBelowCredentialLimit } from "../security-state/limits.js";
 import { type SecurityStateRead, sealedComponentsOf } from "../security-state/read.js";
 import {
@@ -68,7 +68,6 @@ import {
 	type IdentityFacts,
 	type OwnedIdentity,
 } from "./identity-repository.js";
-import { accountAnAutomaticLinkMayJoin } from "./linking.js";
 import type { OutboundFetch } from "./outbound.js";
 import type { ProviderTable, ResolvedProvider } from "./providers.js";
 import { acceptedRedirectPath, DEFAULT_REDIRECT_PATH } from "./redirect-path.js";
@@ -108,7 +107,11 @@ export interface OAuthService {
 	beginFlow(input: OAuthFlowStart): Promise<StartedFlow>;
 	completeFlow(input: OAuthCallbackArrival): Promise<OAuthCallbackOutcome>;
 	listIdentities(input: { readonly actor: Actor }): Promise<Identity[]>;
-	unlinkIdentity(input: { readonly actor: Actor; readonly identityId: string }): Promise<void>;
+	unlinkIdentity(input: {
+		readonly actor: Actor;
+		readonly identityId: string;
+		readonly change: FactorChange;
+	}): Promise<void>;
 }
 
 interface ResolvedAccount {
@@ -127,6 +130,12 @@ function sealedIdentityAfter(read: SecurityStateRead, provider: string, subject:
 	return { ...components, identities: [...components.identities, { provider, subject }] };
 }
 
+interface SignInAttempt {
+	readonly provider: ResolvedProvider;
+	readonly account: ProviderAccount;
+	readonly facts: IdentityFacts;
+}
+
 interface IdentityLinkWritten extends IssuedSession {
 	readonly identity: Identity;
 }
@@ -136,24 +145,28 @@ interface LinkedSession {
 	readonly previousSessionId: string;
 }
 
-//a flow whose session is gone or expired has no authority left to spend (E-961)
-function refuseAFlowWhoseSessionIsGone(cause: unknown): never {
-	if (cause instanceof PreviousSessionMissingError) {
-		throw new ConcealedError("link_session_gone");
-	}
-	throw cause;
-}
-
 const UNIQUE_VIOLATION = "23505";
 
-//an identifier another sign-up took after the check must end the flow as a taken one does (E-2874)
-function refuseAnIdentifierTakenMeanwhile(cause: unknown): never {
-	const fields = typeof cause === "object" && cause !== null ? cause : {};
-	const { code, sqlState } = fields as { readonly code?: unknown; readonly sqlState?: unknown };
-	if (code === UNIQUE_VIOLATION || sqlState === UNIQUE_VIOLATION) {
-		throw new VelveError("oauth_flow_invalid");
+class IdentifierTakenMeanwhile extends Error {
+	readonly email: string | null;
+
+	constructor(email: string | null) {
+		super("a concurrent sign-up took an identifier of the account being created");
+		this.name = "IdentifierTakenMeanwhile";
+		this.email = email;
 	}
-	throw cause;
+}
+
+//an identifier another sign-up took after the check must end the flow as a taken one does (E-2874)
+function markAnIdentifierTakenMeanwhile(email: string | null): (cause: unknown) => never {
+	return (cause) => {
+		const fields = typeof cause === "object" && cause !== null ? cause : {};
+		const { code, sqlState } = fields as { readonly code?: unknown; readonly sqlState?: unknown };
+		if (code === UNIQUE_VIOLATION || sqlState === UNIQUE_VIOLATION) {
+			throw new IdentifierTakenMeanwhile(email);
+		}
+		throw cause;
+	};
 }
 
 //a link flow writes both columns, so a row carrying one alone was not written by this library
@@ -167,7 +180,8 @@ function linkedSessionOf(flow: ConsumedOAuthFlowRow): LinkedSession | null {
 	return { account: flow.linkTo, previousSessionId: flow.linkFromSessionId };
 }
 
-const OAUTH_FACTORS = ["oauth"] as const;
+//a list every instance in the process shares must be frozen so no caller or plugin can add a factor (S-OWNER-12)
+const OAUTH_FACTORS = Object.freeze(["oauth"] as const);
 
 const utf8 = new TextEncoder();
 
@@ -310,11 +324,24 @@ export function createOAuthService(input: {
 		};
 	}
 
+	//an address another account holds is linked only from that account's session and nothing is asked first (S-LINK-2)
+	async function refuseAnAddressAnotherAccountHolds(
+		users: ReturnType<typeof createUserRepository>,
+		address: string | null,
+	): Promise<void> {
+		const normalised = address === null ? null : normaliseEmailForLookup(address);
+		if (normalised?.accepted === true && (await users.findUserByEmail(normalised.value)) !== null) {
+			throw new VelveError("identity_link_required");
+		}
+	}
+
 	async function createAccountFor(
 		transaction: Driver,
 		provider: ResolvedProvider,
 		account: ProviderAccount,
 	): Promise<User> {
+		const users = createUserRepository({ driver: transaction, schema });
+		await refuseAnAddressAnotherAccountHolds(users, account.email);
 		//the application names the username a provider cannot, and nothing is invented (E-1900)
 		const contributed = await services.oauth?.identifiersForNewAccount?.({
 			provider: provider.id,
@@ -330,14 +357,6 @@ export function createOAuthService(input: {
 				columns.rejection.identifier === "email" ? "oauth_provider_error" : "oauth_flow_invalid",
 			);
 		}
-		const users = createUserRepository({ driver: transaction, schema });
-		//an address that belongs to another account must end the flow before the insert (E-560)
-		if (
-			columns.value.email !== null &&
-			(await users.findUserByEmail(columns.value.email)) !== null
-		) {
-			throw new VelveError("oauth_flow_invalid");
-		}
 		//a hook must see the uncommitted account and not ask the pool for a connection (E-2797)
 		const hooks = hooksOnTheTransaction(services.pluginRuntime.hooks, transaction);
 		await hooks.beforeUserCreate({
@@ -349,17 +368,34 @@ export function createOAuthService(input: {
 				...columns.value,
 				//a provider claim verifies an address only where the operator trusts it (E-558)
 				emailVerifiedAt:
-					account.emailVerified && provider.trustedForAutomaticLinking
-						? services.clock.now()
-						: null,
+					account.emailVerified && provider.trustedToVerifyAddresses ? services.clock.now() : null,
 			})
-			.catch(refuseAnIdentifierTakenMeanwhile);
+			.catch(markAnIdentifierTakenMeanwhile(columns.value.email));
 		await hooks.afterUserCreate({
 			email: created.email,
 			username: created.username,
 			userId: created.id,
 		});
 		return created;
+	}
+
+	//a sign-up that lost a race must answer as the same sign-in without a race once the winner committed (E-3897)
+	async function answerAnIdentifierTakenMeanwhile(
+		cause: unknown,
+		retry: SignInAttempt,
+	): Promise<ResolvedAccount> {
+		if (!(cause instanceof IdentifierTakenMeanwhile)) {
+			throw cause;
+		}
+		//the identity the winning callback created signs its own account in (E-3900)
+		const identity = { provider: retry.provider.id, subject: retry.account.subject };
+		if ((await identities.findIdentityBySubject(identity)) !== null) {
+			return accountForSignIn(retry.provider, retry.account, retry.facts);
+		}
+		if (cause.email !== null && (await services.users.findUserByEmail(cause.email)) !== null) {
+			throw new VelveError("identity_link_required");
+		}
+		throw new VelveError("oauth_flow_invalid");
 	}
 
 	//every write to an account's provider tokens runs under the account lock (E-3222)
@@ -380,23 +416,6 @@ export function createOAuthService(input: {
 		) {
 			throw new ConcealedError("state_not_found");
 		}
-		return locked;
-	}
-
-	//an automatic link joins only the account that still qualifies once its lock is held (E-3227)
-	async function theJoinableAccountUnderItsLock(
-		transaction: Driver,
-		users: UserRepository,
-		joinable: User,
-		provider: ResolvedProvider,
-		account: ProviderAccount,
-	): Promise<User> {
-		await lockAccountRow(transaction, schema, joinable.id);
-		const locked = await accountAnAutomaticLinkMayJoin({ users, account, provider });
-		if (locked === null || locked.id !== joinable.id) {
-			throw new ConcealedError("state_not_found");
-		}
-		assertTheAccountIsEnabled(locked);
 		return locked;
 	}
 
@@ -438,29 +457,27 @@ export function createOAuthService(input: {
 		account: ProviderAccount,
 		facts: IdentityFacts,
 	): Promise<ResolvedAccount> {
-		return driver.transaction(async (transaction) => {
-			const owned = createOAuthIdentityRepository({ driver: transaction, schema, keys });
-			const users: UserRepository = createUserRepository({ driver: transaction, schema });
-			const existing = await owned.findIdentityBySubject({
-				provider: provider.id,
-				subject: account.subject,
-			});
+		return driver
+			.transaction(async (transaction) => {
+				const owned = createOAuthIdentityRepository({ driver: transaction, schema, keys });
+				const existing = await owned.findIdentityBySubject({
+					provider: provider.id,
+					subject: account.subject,
+				});
 
-			if (existing !== null) {
-				//the anchor is asked before the lock so no connection holds it while the application answers (S-INTEG-6)
-				const anchored = await consultAnchors(services.securityState.anchors, existing.userId);
-				const locked = await theIdentityUnderItsAccountLock(transaction, owned, existing);
-				const checked = await checkedIdentityOf(transaction, locked, anchored);
-				return {
-					userId: locked.userId,
-					identity: await owned.refreshIdentity({ existing: locked, ...facts }),
-					...checked,
-					toRecord: null,
-				};
-			}
+				if (existing !== null) {
+					//the anchor is asked before the lock so no connection holds it while the application answers (S-INTEG-6)
+					const anchored = await consultAnchors(services.securityState.anchors, existing.userId);
+					const locked = await theIdentityUnderItsAccountLock(transaction, owned, existing);
+					const checked = await checkedIdentityOf(transaction, locked, anchored);
+					return {
+						userId: locked.userId,
+						identity: await owned.refreshIdentity({ existing: locked, ...facts }),
+						...checked,
+						toRecord: null,
+					};
+				}
 
-			const joinable = await accountAnAutomaticLinkMayJoin({ users, account, provider });
-			if (joinable === null) {
 				const owner = await createAccountFor(transaction, provider, account);
 				const identity = refuseIfAlreadyLinked(
 					await owned.insertIdentityOfSignIn({ userId: owner.id, ...facts }),
@@ -474,50 +491,8 @@ export function createOAuthService(input: {
 					secondFactors: secondFactorsOf(sealed.read),
 					toRecord: sealed,
 				};
-			}
-			const anchored = await consultAnchors(services.securityState.anchors, joinable.id);
-			const joined = await theJoinableAccountUnderItsLock(
-				transaction,
-				users,
-				joinable,
-				provider,
-				account,
-			);
-			const sealed = await sealChange(
-				services.securityState,
-				{ unproven: joined.id },
-				{
-					epoch: "keep",
-					write: async (tx, read) => {
-						assertBelowCredentialLimit(read, "identity", services.securityState.limits);
-						return refuseIfAlreadyLinked(
-							await createOAuthIdentityRepository({
-								driver: tx,
-								schema,
-								keys,
-							}).insertIdentityOfSignIn({
-								userId: joined.id,
-								...facts,
-							}),
-						);
-					},
-					after: (read) => sealedIdentityAfter(read, provider.id, account.subject),
-				},
-				{
-					driver: transaction,
-					occasion: "sign_in",
-					refusal: "broken_state_on_oauth_sign_in",
-					anchorReading: anchored,
-				},
-			);
-			return {
-				userId: joined.id,
-				identity: sealed.written,
-				authorisedBy: issueAuthorisationOf(sealed),
-				secondFactors: secondFactorsOf(sealed.read),
-				toRecord: sealed,
-			};
-		});
+			})
+			.catch((cause) => answerAnIdentifierTakenMeanwhile(cause, { provider, account, facts }));
 	}
 
 	async function issueSessionAround(
@@ -571,54 +546,57 @@ export function createOAuthService(input: {
 		return { status: "signed_in", sessionToken: issued.token, session: issued.session, user };
 	}
 
-	//a session the account no longer owns is not announced as it will not be revoked (E-758)
-	async function announceTheReplacedSession(linked: LinkedSession): Promise<void> {
-		if (!services.pluginRuntime.listensTo("beforeSessionRevoke")) {
-			return;
-		}
-		const owned = await sessionRowsOn(services.sessions, driver).listEverySessionIdOwnedBy({
-			actor: actorOfConsumedOAuthFlow(linked.account),
-		});
-		await announceEachRevocation(services.pluginRuntime, {
-			userId: linked.account.userId,
-			sessionIds: owned.filter((sessionId) => sessionId === linked.previousSessionId),
-			reason: "identity_linked",
-		});
-	}
-
-	//a new identity replaces the session the link began in and no other session (E-588)
+	//a new identity ends every session of the account and replaces the one the link began in (S-FIX-9)
 	async function linkIdentityAndReissue(input: {
 		readonly linked: LinkedSession;
 		readonly account: ProviderAccount;
 		readonly facts: IdentityFacts;
 		readonly observed: ObservedRequest;
 	}): Promise<IdentityLinkWritten> {
-		const userId = input.linked.account.userId;
-		await announceTheReplacedSession(input.linked);
-		return createSessionUnderHooks(
-			services.pluginRuntime.hooks,
-			{ userId, factors: OAUTH_FACTORS },
-			() => linkInOneTransaction(input),
+		const actor = actorOfConsumedOAuthFlow(input.linked.account);
+		//the replacement holds what the session the link began in proved and the provider (E-3954)
+		const linking = await linkingSessionOf(services.driver, actor, input.linked);
+		const factors = [...new Set([...linking.factors, ...OAUTH_FACTORS])];
+		return createSessionUnderHooks(services.pluginRuntime.hooks, { userId: actor, factors }, () =>
+			linkInOneTransaction({ ...input, factors }),
 		);
+	}
+
+	//a flow whose session is gone or expired has no authority left to spend (E-961)
+	async function linkingSessionOf(
+		driver: Driver,
+		actor: Actor,
+		linked: LinkedSession,
+	): Promise<Session> {
+		const linking = (
+			await sessionRowsOn(services.sessions, driver).listSessionsOwnedBy({
+				actor,
+				currentSessionId: linked.previousSessionId,
+			})
+		).find((session) => session.id === linked.previousSessionId);
+		if (linking === undefined) {
+			throw new ConcealedError("link_session_gone");
+		}
+		return linking;
 	}
 
 	async function linkInOneTransaction(input: {
 		readonly linked: LinkedSession;
 		readonly facts: IdentityFacts;
 		readonly observed: ObservedRequest;
+		readonly factors: readonly AuthenticationFactor[];
 	}): Promise<IdentityLinkWritten> {
 		const actor = actorOfConsumedOAuthFlow(input.linked.account);
-		const outcome: { issued?: IssuedSession } = {};
+		const outcome: { linking?: Session; issued?: IssuedSession } = {};
 		//a link inserts the identity under the lock and reseals before the session is issued under it (S-INTEG-3)
-		//the session the link replaces is revoked on its own and moves the generation the others follow (E-3521)
 		const sealed = await sealChange(services.securityState, actor, {
-			epoch: "keep",
-			moves: () => ({ session: true }),
-			write: async (transaction, read, target) => {
+			epoch: "raise",
+			write: async (transaction, read) => {
 				if (read.disabled) {
 					throw new ConcealedError("user_disabled_on_oauth_flow");
 				}
 				assertBelowCredentialLimit(read, "identity", services.securityState.limits);
+				outcome.linking = await linkingSessionOf(transaction, actor, input.linked);
 				//a link only ever inserts and the unique pair refuses every existing identity (E-979)
 				const identity = refuseIfAlreadyLinked(
 					await createOAuthIdentityRepository({ driver: transaction, schema, keys }).insertIdentity(
@@ -628,29 +606,22 @@ export function createOAuthService(input: {
 						},
 					),
 				);
-				await sessionRowsOn(services.sessions, transaction).rebindToGeneration({
-					actor,
-					step: {
-						from: read.seal?.sessionGeneration ?? FIRST_GENERATIONS.sessionGeneration,
-						to: target.sessionGeneration,
-					},
-					excluding: [input.linked.previousSessionId],
-				});
+				await endEverySessionOf(services, transaction, { actor, reason: "identity_linked" });
 				return identity;
 			},
 			after: (read) => sealedIdentityAfter(read, input.facts.provider, input.facts.subject),
 			afterSeal: async (transaction, next) => {
-				outcome.issued = await services.sessions
-					.boundTo(transaction)
-					.reissueSessionOfUser({
-						completes: "oauth_link",
-						authorisedBy: next,
-						actor,
-						previousSessionId: input.linked.previousSessionId,
-						factors: OAUTH_FACTORS,
-						observed: input.observed,
-					})
-					.catch(refuseAFlowWhoseSessionIsGone);
+				if (outcome.linking === undefined) {
+					throw new ConcealedError("link_session_gone");
+				}
+				outcome.issued = await services.sessions.boundTo(transaction).issue({
+					completes: "oauth_link",
+					authorisedBy: next,
+					userId: actor,
+					factors: input.factors,
+					observed: input.observed,
+					inherits: lifetimeKeptFrom(outcome.linking),
+				});
 			},
 		});
 		if (outcome.issued === undefined) {
@@ -785,7 +756,7 @@ export function createOAuthService(input: {
 			}
 
 			const resolved = await accountForSignIn(provider, account, facts);
-			//the sign-up's first seal and an automatic link's seal reach the anchor once their transaction committed (S-INTEG-6)
+			//the sign-up's first seal reaches the anchor once its transaction committed (S-INTEG-6)
 			if (resolved.toRecord !== null) {
 				recordSealLater(services.securityState, resolved.toRecord, "sign_in");
 			}
@@ -803,20 +774,28 @@ export function createOAuthService(input: {
 		listIdentities: ({ actor }) => identities.listIdentitiesOwnedBy({ actor }),
 
 		//the count that refuses to remove the last way in is shared with core identity (E-460)
-		unlinkIdentity: async ({ actor, identityId }) => {
+		unlinkIdentity: async ({ actor, identityId, change }) => {
 			await sealChange(services.securityState, actor, {
-				epoch: "keep",
-				write: (tx) =>
-					removeSignInMethod({
+				epoch: "raise",
+				write: async (tx, read) => {
+					await change.guard(tx, read);
+					//another account's identity and an invented one are no identity of this account (E-3955)
+					if (!read.identities.some((identity) => identity.id === identityId)) {
+						throw new VelveError("factor_not_enrolled");
+					}
+					await removeSignInMethod({
 						driver: tx,
 						schema,
 						actor,
 						removing: { method: "linked_identity", identityId },
-					}),
+					});
+					await change.endEverySession(tx);
+				},
 				after: (read) =>
 					componentsAfter(read, {
 						identities: read.identities.filter((identity) => identity.id !== identityId),
 					}),
+				afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 			});
 		},
 	};

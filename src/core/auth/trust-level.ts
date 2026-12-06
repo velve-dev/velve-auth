@@ -1,4 +1,4 @@
-/** the eight events that issue a new token and leave no row of the old trust level standing */
+/** the nine events that issue a new token and leave no row of the old trust level standing */
 export const TRUST_LEVEL_EVENTS = [
 	"sign_in_password",
 	"sign_in_passkey",
@@ -8,6 +8,7 @@ export const TRUST_LEVEL_EVENTS = [
 	"password_change",
 	"password_reset",
 	"identity_linked",
+	"factor_change",
 ] as const;
 
 export type TrustLevelEvent = (typeof TRUST_LEVEL_EVENTS)[number];
@@ -22,5 +23,6 @@ export const TRUST_LEVEL_EVENT_REVOKES_OTHER_SESSIONS: Readonly<Record<TrustLeve
 		second_factor_recovery_code: false,
 		password_change: true,
 		password_reset: true,
-		identity_linked: false,
+		identity_linked: true,
+		factor_change: true,
 	};

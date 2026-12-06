@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
-import type { AnyRoute, RequestContext } from "../src/core/http/route.js";
+import type { AnyRoute, PluginRequestContext } from "../src/core/http/route.js";
 import { object } from "../src/core/http/validators.js";
 import type { PluginRoute, VelvePlugin } from "../src/core/plugin/config.js";
 import { toWebHandler } from "../src/http/index.js";
@@ -24,10 +24,11 @@ const ORIGIN_REJECTION = [
 	"cache-control: no-store",
 	"content-type: application/json",
 	"vary: Cookie",
+	"x-content-type-options: nosniff",
 	'{"error":{"code":"origin_not_allowed","message":"The request origin is not allowed."}}',
 ].join("\n");
 
-/** The seven reading routes of S-CSRF-4, which with the callback are every GET the core serves. */
+/** The nine reading routes of S-CSRF-4, which with the callback are every GET the core serves. */
 const READING_ROUTES = [
 	"session.read",
 	"session.list",
@@ -36,10 +37,13 @@ const READING_ROUTES = [
 	"factor.recovery.remaining",
 	"identity.list",
 	"pending.read",
+	"passkeyRecovery.pending",
+	"proofOfWork.challenge",
 ];
 
 const QUERY_BY_ROUTE: Readonly<Record<string, string>> = {
 	"username.isAvailable": "?username=someone",
+	"proofOfWork.challenge": "?route=signUp.withPassword",
 };
 
 function readFrom(
@@ -80,7 +84,10 @@ let userId: string;
 
 beforeAll(async () => {
 	mounted = await mountAuth("sameorigin");
-	handler = toWebHandler(mounted.auth, { basePath: BASE_PATH });
+	handler = toWebHandler(mounted.auth, {
+		connectionAddress: () => "192.0.2.1",
+		basePath: BASE_PATH,
+	});
 	const answer = await mounted.handler(
 		postTo("/sign-up", { email: "reader@example.com", password: "correct-horse-battery-staple" }),
 	);
@@ -153,7 +160,7 @@ describe("a reading GET from the application's own origin (S-CSRF-1, S-CSRF-4)",
 
 describe("every reading GET of the widest mount", () => {
 	const auth = widestVelveAuth();
-	const widest = toWebHandler(auth, { basePath: BASE_PATH });
+	const widest = toWebHandler(auth, { connectionAddress: () => "192.0.2.1", basePath: BASE_PATH });
 	const reading = auth.routes.filter(
 		(route) => route.method === "GET" && route.originCheck === "checked",
 	);
@@ -166,7 +173,7 @@ describe("every reading GET of the widest mount", () => {
 		return `${filled}${QUERY_BY_ROUTE[route.name] ?? ""}`;
 	}
 
-	it("is exactly the seven reading routes S-CSRF-4 names", () => {
+	it("is exactly the nine reading routes S-CSRF-4 names", () => {
 		expect(reading.map((route) => route.name).sort()).toStrictEqual([...READING_ROUTES].sort());
 	});
 
@@ -226,7 +233,7 @@ describe("a plugin's GET route, which nothing proves is reading (S-CSRF-1)", () 
 		freshness: "not_required",
 		originCheck: "checked",
 		rateLimit: { perIpAddress: { capacity: 1000, refillPerSecond: 10 }, perAccount: "none" },
-		handler: (_input: unknown, _context: RequestContext) => {
+		handler: (_input: unknown, _context: PluginRequestContext) => {
 			reached.push("demo.read");
 			return Promise.resolve({ seen: true });
 		},
@@ -237,7 +244,7 @@ describe("a plugin's GET route, which nothing proves is reading (S-CSRF-1)", () 
 			createVelveAuth(
 				configFor({ database: mounted.connection, schema: mounted.schema, plugins: [plugin] }),
 			),
-			{ basePath: BASE_PATH },
+			{ connectionAddress: () => "192.0.2.1", basePath: BASE_PATH },
 		)(request);
 
 	it("refuses the same-origin form without an Origin, before the handler", async () => {

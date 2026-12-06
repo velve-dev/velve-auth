@@ -343,6 +343,7 @@ const DOCUMENTED_WEAKENINGS: readonly (readonly [
 			},
 		},
 	],
+	["password", "a minimum length of eight", { password: { minimumLength: 8 } }],
 	["recoveryCodes", "nine codes", { recoveryCodes: { count: 9, groupSize: 5 } }],
 	["clock", "a settable clock", { clock: createTestClock() }],
 	["securityState", 'sealing "migrating"', { securityState: { sealing: "migrating" } }],
@@ -464,7 +465,7 @@ describe("the defaults the rows state are the defaults the code uses (S-DEFAULT-
 		}).toStrictEqual({
 			session: `idle ${session.idleTimeout}, absolute ${session.absoluteTimeout}, freshness ${session.freshnessWindow}, SameSite=Lax`,
 			rateLimit: `per address ${perIpAddress.capacity} @ 1 per 2 s, per account ${perAccount.capacity} @ 1 per 300 s`,
-			password: `argon2id m=${argon2id.memoryKiB}, t=${argon2id.iterations}, p=${argon2id.parallelism}`,
+			password: `argon2id m=${argon2id.memoryKiB}, t=${argon2id.iterations}, p=${argon2id.parallelism}, minimum length 15`,
 			sessionMetadata: SPECIFIED_DEFAULTS.sessionMetadata,
 			recoveryCodes: `${recoveryCodes.count} codes in groups of ${recoveryCodes.groupSize}`,
 			totp: `issuer required, tolerance ${SPECIFIED_DEFAULTS.totpToleranceInSteps} step`,
@@ -585,15 +586,15 @@ describe("the options that must not exist at all (S-DEFAULT-2, S-DEFAULT-3)", ()
 });
 
 describe("the events after which a session is re-issued (S-FIX-1, T-FIX-1)", () => {
-	it("names eight, and says of each whether it takes the other sessions with it", () => {
-		expect(TRUST_LEVEL_EVENTS).toHaveLength(8);
+	it("names nine, and says of each whether it takes the other sessions with it", () => {
+		expect(TRUST_LEVEL_EVENTS).toHaveLength(9);
 		expect(Object.keys(TRUST_LEVEL_EVENT_REVOKES_OTHER_SESSIONS).sort()).toStrictEqual(
 			[...TRUST_LEVEL_EVENTS].sort(),
 		);
-		// E-243: exactly the two credential changes revoke; the rest re-issue and leave the others.
+		//the credential changes, a link and a change of the factors revoke and the rest leave the others (E-243)
 		expect(
 			TRUST_LEVEL_EVENTS.filter((event) => TRUST_LEVEL_EVENT_REVOKES_OTHER_SESSIONS[event]),
-		).toStrictEqual(["password_change", "password_reset"]);
+		).toStrictEqual(["password_change", "password_reset", "identity_linked", "factor_change"]);
 	});
 });
 

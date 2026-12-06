@@ -2,6 +2,7 @@ import type { Actor } from "../src/core/db/actor.js";
 import {
 	createPendingAuthenticationService,
 	type PendingResolution,
+	type PendingToken,
 } from "../src/core/factor/pending/index.js";
 import type { WebAuthnConfig } from "../src/core/factor/webauthn/config.js";
 import {
@@ -10,7 +11,7 @@ import {
 	type WebAuthnServiceOptions,
 } from "../src/core/factor/webauthn/service.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
-import { testKeyProvider } from "./auth-fixtures.js";
+import { ANY_CHANGE, testKeyProvider } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -103,6 +104,7 @@ export async function enrol(
 	const started = await fixture.service.register.start({ actor, userName: "someone" });
 	const response = await device.attest({ challenge: started.challengeToken });
 	const { credential } = await fixture.service.register.finish({
+		change: ANY_CHANGE,
 		actor,
 		challengeToken: started.challengeToken,
 		response,
@@ -115,10 +117,16 @@ export async function enrol(
  * The second factor's subject is the intermediate state, not a session, so the cases build a real
  * `velve.pending_authentication` row and resolve it exactly as the flow will.
  */
+/** a pending sign-in as the second-factor routes hold it, the resolution with the token it was resolved from */
+interface HeldSecondFactor {
+	readonly pending: PendingResolution;
+	readonly pendingToken: PendingToken;
+}
+
 export async function beginSecondFactor(
 	fixture: WebAuthnFixture,
 	actor: Actor,
-): Promise<PendingResolution> {
+): Promise<HeldSecondFactor> {
 	const pendingAuthentications = createPendingAuthenticationService({
 		driver: fixture.connection,
 		keys: testKeyProvider(),
@@ -132,5 +140,5 @@ export async function beginSecondFactor(
 	if (resolved === null) {
 		throw new Error("the pending authentication did not resolve");
 	}
-	return resolved;
+	return { pending: resolved, pendingToken: token };
 }

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { createStubProvider, oauthConfigFor, type StubProvider } from "./oauth-provider.js";
@@ -45,7 +45,11 @@ function recording(handler: (request: Request) => Promise<Response>) {
 async function mountWithProvider(
 	prefix: string,
 	responseMode: "query" | "form_post",
-): Promise<{ handler: (request: Request) => Promise<Response>; provider: StubProvider }> {
+): Promise<{
+	handler: (request: Request) => Promise<Response>;
+	provider: StubProvider;
+	mounted: MountedAuth;
+}> {
 	const provider = await createStubProvider({
 		claims: { sub: `${prefix}-subject`, email: `${prefix}@example.com`, email_verified: true },
 	});
@@ -56,16 +60,17 @@ async function mountWithProvider(
 		fetch: provider.fetch,
 	});
 	mountedInstances.push(mounted);
-	return { handler: recording(mounted.handler), provider };
+	return { handler: recording(mounted.handler), provider, mounted };
 }
 
 let handler: (request: Request) => Promise<Response>;
 let formPostHandler: (request: Request) => Promise<Response>;
 let provider: StubProvider;
+let queryMount: MountedAuth;
 
 beforeAll(async () => {
 	clock = createTestClock(new Date());
-	({ handler, provider } = await mountWithProvider("cookieset", "query"));
+	({ handler, provider, mounted: queryMount } = await mountWithProvider("cookieset", "query"));
 	({ handler: formPostHandler } = await mountWithProvider("cookieform", "form_post"));
 });
 
@@ -91,10 +96,14 @@ async function passwordSignIn(address: string): Promise<string> {
 async function walkEveryCookieWritingFlow(): Promise<readonly number[]> {
 	const address = "every-cookie@example.com";
 	const signedUp = await handler(postTo("/sign-up", { email: address, password: PROOF_PASSWORD }));
+	await confirmAddressOf(queryMount, address);
 	const session = issuedCookieValue(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
-	const secretBase32 = await enrolTotp(handler, clock, session);
-	await handler(postTo("/session/refresh", {}, { Cookie: sessionCookieHeader(session) }));
-	await handler(postTo("/sign-out", {}, { Cookie: sessionCookieHeader(session) }));
+	const enrolled = await enrolTotp(handler, clock, session);
+	const { secretBase32 } = enrolled;
+	await handler(
+		postTo("/session/refresh", {}, { Cookie: sessionCookieHeader(enrolled.sessionToken) }),
+	);
+	await handler(postTo("/sign-out", {}, { Cookie: sessionCookieHeader(enrolled.sessionToken) }));
 
 	const cancelled = await passwordSignIn(address);
 	await handler(postTo("/pending/cancel", {}, { Cookie: pendingCookieHeader(cancelled) }));

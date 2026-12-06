@@ -3,7 +3,7 @@ import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, requestTo } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, requestTo } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import { secretBytesOfBase32 } from "./totp-fixtures.js";
@@ -70,6 +70,7 @@ async function signUp(): Promise<{ email: string; userId: string; sessionToken: 
 	accounts += 1;
 	const email = `replay${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const body = (await answer.json()) as { user: { id: string } };
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session);
 	if (answer.status !== 200 || sessionToken === null) {

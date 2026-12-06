@@ -4,7 +4,7 @@ import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { readsPendingCookie } from "../src/core/http/route.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
 import { widestVelveAuth } from "./client-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { difference, postTo } from "./flows-fixtures.js";
@@ -65,10 +65,17 @@ function withPending(token: string): Record<string, string> {
 
 let accounts = 0;
 
-async function signUp(): Promise<{ email: string; sessionToken: string }> {
+/** a change of the account's factors replaces its session, which the account then carries (S-FIX-9) */
+interface SignedUp {
+	readonly email: string;
+	sessionToken: string;
+}
+
+async function signUp(): Promise<SignedUp> {
 	accounts += 1;
 	const email = `factor${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	const sessionToken = sessionCookie(answer);
 	if (answer.status !== 200 || sessionToken === null) {
 		throw new Error(`the sign-up answered ${answer.status} without a session`);
@@ -90,7 +97,8 @@ function stepPastTheEnrolmentsWindow(): void {
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 }
 
-async function enrolTotp(sessionToken: string): Promise<string> {
+async function enrolTotp(account: SignedUp): Promise<string> {
+	const { sessionToken } = account;
 	const started = await mounted.handler(
 		postTo("/factor/totp/enroll/start", {}, withSession(sessionToken)),
 	);
@@ -102,7 +110,8 @@ async function enrolTotp(sessionToken: string): Promise<string> {
 			withSession(sessionToken),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = sessionCookie(finished) ?? "";
 	return secretBase32;
 }
 
@@ -134,7 +143,7 @@ async function signInToTheIntermediateState(email: string): Promise<SecondFactor
 describe("the second-factor handshake, end to end over HTTP (3.6)", () => {
 	it("carries a password sign-in through TOTP into a session", async () => {
 		const account = await signUp();
-		const secretBase32 = await enrolTotp(account.sessionToken);
+		const secretBase32 = await enrolTotp(account);
 
 		stepPastTheEnrolmentsWindow();
 		const offered = await signInToTheIntermediateState(account.email);
@@ -160,7 +169,7 @@ describe("the second-factor handshake, end to end over HTTP (3.6)", () => {
 
 	it("refuses to spend the same intermediate state twice", async () => {
 		const account = await signUp();
-		const secretBase32 = await enrolTotp(account.sessionToken);
+		const secretBase32 = await enrolTotp(account);
 		stepPastTheEnrolmentsWindow();
 		const offered = await signInToTheIntermediateState(account.email);
 
@@ -188,11 +197,12 @@ describe("the second-factor handshake, end to end over HTTP (3.6)", () => {
 describe("recovery codes are the way back the username mode depends on (3.6, S-DEFAULT-4)", () => {
 	it("generates a set, spends one on a sign-in, and counts one fewer", async () => {
 		const account = await signUp();
-		await enrolTotp(account.sessionToken);
+		await enrolTotp(account);
 
 		const generated = await mounted.handler(
 			postTo("/factor/recovery/generate", {}, withSession(account.sessionToken)),
 		);
+		account.sessionToken = sessionCookie(generated) ?? "";
 		const { codes } = (await generated.json()) as { codes: readonly string[] };
 		const offered = await signInToTheIntermediateState(account.email);
 
@@ -218,7 +228,7 @@ describe("recovery codes are the way back the username mode depends on (3.6, S-D
 
 	it("refuses a code that was already spent, and one that never existed, alike", async () => {
 		const account = await signUp();
-		await enrolTotp(account.sessionToken);
+		await enrolTotp(account);
 		const generated = await mounted.handler(
 			postTo("/factor/recovery/generate", {}, withSession(account.sessionToken)),
 		);

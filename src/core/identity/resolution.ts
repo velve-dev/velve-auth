@@ -1,7 +1,8 @@
 import type { Driver } from "../db/driver.js";
 import { qualifiedTableName } from "../db/identifier.js";
+import type { RateLimitRule } from "../http/rate-limit.js";
 import type { IdentityConfiguration, UsernameRules } from "./configuration.js";
-import { normaliseEmail, normaliseUsername, type UsernameRejection } from "./normalise.js";
+import { normaliseEmailForLookup, normaliseUsername, type UsernameRejection } from "./normalise.js";
 
 export interface ResolvedUserIdentity {
 	readonly id: string;
@@ -48,7 +49,7 @@ function emailPredicateValue(
 	if (configuration.mode === "username") {
 		return null;
 	}
-	const normalised = normaliseEmail(identifier);
+	const normalised = normaliseEmailForLookup(identifier);
 	return normalised.accepted ? normalised.value : MATCHES_NO_ACCOUNT;
 }
 
@@ -96,6 +97,14 @@ export async function findUserByIdentifier(
 }
 
 //usernames are enumerable by design and the rate limit belongs to the route (S-ENUM-8)
+/** the route that answers whether a name is free, whose address bucket every answer of a taken name draws */
+export const USERNAME_AVAILABILITY_ROUTE = "username.isAvailable";
+
+export const USERNAME_AVAILABILITY_LIMIT: RateLimitRule = {
+	perIpAddress: { capacity: 10, refillPerSecond: 10 / 60 },
+	perAccount: "none",
+};
+
 export async function usernameAvailability(lookup: UsernameLookup): Promise<UsernameAvailability> {
 	const normalised = normaliseUsername(lookup.candidate, lookup.rules);
 	if (!normalised.accepted) {

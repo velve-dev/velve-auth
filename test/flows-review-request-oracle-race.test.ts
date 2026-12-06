@@ -70,6 +70,7 @@ function handlerOn(connection: TestConnection) {
 			},
 			email: { send: () => Promise.resolve() },
 		} as VelveAuthConfig<"email">),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }
 

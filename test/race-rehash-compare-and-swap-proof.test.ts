@@ -89,7 +89,7 @@ async function startInstance(): Promise<Instance> {
 			},
 		}),
 	);
-	return { connection, handler: toWebHandler(auth), log };
+	return { connection, handler: toWebHandler(auth, { connectionAddress: () => "192.0.2.1" }), log };
 }
 
 beforeAll(async () => {

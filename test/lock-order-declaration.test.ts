@@ -10,7 +10,7 @@ import type { OAuthConfig } from "../src/core/oauth/config.js";
 import { sealPhc } from "../src/core/password/credential.js";
 import { createVelveAuth } from "../src/index.js";
 import { withoutComments } from "../tools/source-text.mjs";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN, testKeyProvider } from "./auth-fixtures.js";
 import {
 	actorOfTestUser,
 	dropSchema,
@@ -39,6 +39,8 @@ let connection: TestConnection;
 let schema: string;
 let owned: Set<string>;
 let provider: StubProvider;
+
+const keys = testKeyProvider();
 
 const coreDirectory = fileURLToPath(new URL("../src/core", import.meta.url));
 
@@ -82,6 +84,7 @@ function handlerOn(database: Driver): Handler {
 			configFor({
 				database,
 				schema,
+				keys,
 				// A bucket that refused the second request would be measuring itself.
 				rateLimit: {
 					perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
@@ -91,6 +94,7 @@ function handlerOn(database: Driver): Handler {
 				oauth: oauthConfig(),
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }
 
@@ -164,6 +168,7 @@ describe("every account lock outside the interleavings is declared before the ta
 	it("takes the account row before a link writes the identity and re-issues the session", async () => {
 		const { late, considered } = await auditOf(async (handler) => {
 			const cookie = await signUp(handler, "link@example.com");
+			await confirmAddressUnder({ connection, schema }, keys, "link@example.com");
 			const started = await post(handler, "/identity/link/start", { provider: PROVIDER }, cookie);
 			expect(started.status).toBe(200);
 			const body = (await started.json()) as {
@@ -259,7 +264,13 @@ describe("every account lock outside the interleavings is declared before the ta
 	 * count fell from thirteen to nine (E-3163). The administrator reseal takes it once more, outside
 	 * the sealing path, because it seals a state that path refuses, which makes ten (E-3177). A
 	 * revocation of a single session whose seal the sealing path refuses still removes its row under
-	 * the lock, without moving the session generation, which makes eleven (E-3520).
+	 * the lock, without moving the session generation, which makes eleven (E-3520). The automatic
+	 * link of E-3225 is gone with the link by address, which makes ten, four remain of the five the
+	 * audit skips (E-3895). A link asked for in a session takes it after minting its token, to keep
+	 * the link only while that session stands, and writes no table of the account under it, which
+	 * makes eleven (E-3953). The recovery-code reset no longer locks a stand-in account for an
+	 * unknown address, since a code no account holds is now refused before any lock, which makes
+	 * ten, and an eleventh site is now the one that reddens this (E-3979).
 	 */
 	it("counts the statements that take the account lock, so the reach cannot drift unnoticed", () => {
 		const CALL = /\blockAccountRow(?:Statement)?\s*\(/g;
@@ -288,6 +299,6 @@ describe("every account lock outside the interleavings is declared before the ta
 
 		expect(sites.length, listing).toBeGreaterThan(5);
 		//one of them issues a session and one seals every change under the account lock (E-3163)
-		expect(total, listing).toBe(11);
+		expect(total, listing).toBe(10);
 	});
 });

@@ -78,36 +78,52 @@ function routeNamed(name: string, path: string): PluginRoute<string> {
 const SHADOWING_ID = "cart";
 const SHADOWED_BY = "cartridge";
 
-describe("a route conflict names both contributors (S-OWNER-11, T-OWNER-11)", () => {
+describe("a namespace refusal names both contributors (S-OWNER-11)", () => {
 	it("names the plugin and the core when a plugin takes a core route's path", () => {
 		const refusal = refusalOf([
 			asJavaScriptPlugin({ id: "demo", routes: [routeNamed("demo.signOut", "/sign-out")] }),
 		]);
 
-		expect(refusal.code).toBe("plugin_route_conflict");
+		expect(refusal.code).toBe("plugin_route_outside_its_namespace");
 		expect(refusal.contributors).toEqual([THE_CORE, "demo"]);
 		expect(refusal.statedInTheMessage).toEqual([THE_CORE, "demo"]);
 		expect(refusal.claimedInTheMessage).toBe(refusal.claimed);
 		expect(refusal.claimed).toBe("POST /sign-out");
 	});
 
-	it("names both plugins when a second plugin collides with the first", () => {
+	it("names both plugins when a second plugin's route takes the first one's namespace", () => {
 		const refusal = refusalOf([
 			asJavaScriptPlugin({
 				id: SHADOWING_ID,
-				routes: [routeNamed("shared.x", `/x/${SHADOWING_ID}/x`)],
+				routes: [routeNamed(`${SHADOWING_ID}.x`, `/x/${SHADOWING_ID}/x`)],
 			}),
 			asJavaScriptPlugin({
 				id: SHADOWED_BY,
-				routes: [routeNamed("shared.x", `/x/${SHADOWED_BY}/x`)],
+				routes: [routeNamed(`${SHADOWING_ID}.x`, `/x/${SHADOWED_BY}/x`)],
 			}),
 		]);
 
-		expect(refusal.code).toBe("plugin_route_conflict");
+		expect(refusal.code).toBe("plugin_route_outside_its_namespace");
 		expect(refusal.contributors).toEqual([SHADOWING_ID, SHADOWED_BY]);
 		expect(refusal.statedInTheMessage).toEqual([SHADOWING_ID, SHADOWED_BY]);
 		expect(refusal.claimedInTheMessage).toBe(refusal.claimed);
-		expect(refusal.claimed).toBe("shared.x");
+		expect(refusal.claimed).toBe(`${SHADOWING_ID}.x`);
+	});
+
+	it("names the core for a path outside /x/ even where its second segment is a plugin id", () => {
+		const refusal = refusalOf([
+			asJavaScriptPlugin({
+				id: SHADOWING_ID,
+				routes: [routeNamed(`${SHADOWING_ID}.x`, `/x/${SHADOWING_ID}/x`)],
+			}),
+			asJavaScriptPlugin({
+				id: SHADOWED_BY,
+				routes: [routeNamed(`${SHADOWED_BY}.x`, `/y/${SHADOWING_ID}/x`)],
+			}),
+		]);
+
+		expect(refusal.code).toBe("plugin_route_outside_its_namespace");
+		expect(refusal.contributors).toEqual([THE_CORE, SHADOWED_BY]);
 	});
 
 	/**
@@ -122,11 +138,11 @@ describe("a route conflict names both contributors (S-OWNER-11, T-OWNER-11)", ()
 			refusalOf([
 				asJavaScriptPlugin({
 					id: SHADOWING_ID,
-					routes: [routeNamed("shared.x", `/x/${SHADOWING_ID}/x`)],
+					routes: [routeNamed(`${SHADOWING_ID}.x`, `/x/${SHADOWING_ID}/x`)],
 				}),
 				asJavaScriptPlugin({
 					id: SHADOWED_BY,
-					routes: [routeNamed("shared.x", `/x/${SHADOWED_BY}/x`)],
+					routes: [routeNamed(`${SHADOWING_ID}.x`, `/x/${SHADOWED_BY}/x`)],
 				}),
 			]),
 		]) {

@@ -1,10 +1,13 @@
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import { isUsableBucketRule } from "../http/rate-limit.js";
+import type { RouteMetadata } from "../http/route.js";
 import { KEY_PURPOSES, type KeyProvider, type KeyPurpose } from "../keys/index.js";
 import { isStorableKeyVersion } from "../keys/key-version.js";
-import { isKeyShaped, keyTakesMac, sameKeyFingerprintOf } from "../keys/mac.js";
-import { type IntegrityKeyPurpose, isIntegrityPurpose } from "../keys/purpose.js";
+import { hasFullKeyLength, isKeyShaped, keyTakesMac, sameKeyFingerprintOf } from "../keys/mac.js";
+import { type IntegrityKeyPurpose, isIntegrityPurpose, keyAlgorithmOf } from "../keys/purpose.js";
 import { type GenericProviderConfig, KNOWN_PROVIDERS } from "../oauth/config.js";
+import { isUsableProofOfWorkConfig } from "../pow/config.js";
+import { isUsablePasskeyRecoveryConfig } from "../recovery/config.js";
 import { resolveLimits } from "../security-state/limits.js";
 import type { BaseConfig } from "./config.js";
 import { isStartableSecurityState } from "./security-state.js";
@@ -17,11 +20,13 @@ type StartupErrorCode =
 	| "recovery_codes_required"
 	| "recovery_code_shape_unusable"
 	| "oauth_provider_incomplete"
+	| "oauth_provider_issuer_missing"
 	| "rate_limit_bucket_unusable"
 	| "plugin_id_duplicated"
 	| "plugin_dependency_missing"
 	| "plugin_dependency_cycle"
 	| "plugin_route_conflict"
+	| "plugin_route_outside_its_namespace"
 	| "plugin_field_unknown"
 	| "plugin_anchor_incomplete"
 	| "plugin_route_reads_a_core_cookie"
@@ -38,7 +43,10 @@ type StartupErrorCode =
 	| "route_namespace_conflict"
 	| "route_name_segment_reserved"
 	| "security_state_sealing_unknown"
-	| "limits_unusable";
+	| "limits_unusable"
+	| "passkey_recovery_unusable"
+	| "proof_of_work_unusable"
+	| "connection_address_missing";
 
 const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> = {
 	keys_missing: "keys is required: every purpose key is derived from a root key of 32 bytes",
@@ -53,6 +61,8 @@ const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> 
 		"recoveryCodes.count and recoveryCodes.groupSize must each be a positive whole number: a count of nothing is a set with no way back in, and a group of nothing never ends",
 	oauth_provider_incomplete:
 		"a provider id that is not one of the fourteen built in needs authorizationEndpoint, tokenEndpoint and subjectClaim",
+	oauth_provider_issuer_missing:
+		"a provider with a jwksUri needs an issuer: an ID token whose iss is compared with nothing may come from any issuer whose keys the set holds (OpenID Connect Core 3.1.3.7)",
 	rate_limit_bucket_unusable:
 		'rateLimit.perIpAddress and rateLimit.perAccount must each be a bucket of a finite capacity and refill rate of at least zero; "none" would take every core route out of that bucket, and S-DEFAULT-3 leaves no option that switches the rate limit off',
 	plugin_id_duplicated: "two plugins claim the same id, so neither owns its namespace",
@@ -60,21 +70,23 @@ const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> 
 		"a plugin declares a dependency on a plugin that is not configured, so nothing can order the two",
 	plugin_dependency_cycle: "the plugins depend on one another in a cycle, which has no order",
 	plugin_route_conflict:
-		"a plugin route collides with a core route or with another plugin's; 3.11 makes that a start error and not a warning",
+		"a plugin's id or one of its routes takes a core namespace, route name or path, which only the core may answer",
+	plugin_route_outside_its_namespace:
+		"a plugin route's name does not begin with its plugin's id and a dot, or its path does not lie below /x/<id>/; a plugin owns that namespace and no other, so the route would take a name or path of the core's or another plugin's (S-OWNER-11)",
 	plugin_field_unknown:
 		"a plugin carries a field the interface does not enumerate; the extension points are enumerated and the security middleware is not one of them (S-CSRF-6)",
 	plugin_anchor_incomplete:
 		"a plugin's securityStateAnchor is not an object carrying the functions recordSeal and minimumVersion, so it could not be asked for a floor and every check would be refused",
 	plugin_route_reads_a_core_cookie:
-		'a plugin route declares caller "pending", pendingCookie or oauthStateCookie; 3.6 names the four routes __Host-velve_pending authorises and the two that read it, and a plugin route is none of them',
+		'a plugin route declares caller "pending", pendingCookie or oauthStateCookie; those cookies authorise only the core routes that read them, and a plugin route is none of them',
 	plugin_route_exempts_the_origin_check:
 		'a plugin route declares an originCheck other than "checked"; S-CSRF-1 leaves the OAuth callback as the only route without it, and exempting one is how a plugin bypasses it (S-CSRF-6)',
 	plugin_route_without_address_rate_limit:
-		'a plugin route declares perIpAddress "none" or no usable address bucket; 3.11 puts the rate limit in front of every plugin route and S-DEFAULT-3 leaves no option that switches it off',
+		'a plugin route declares perIpAddress "none" or no usable address bucket; every plugin route is limited by address and S-DEFAULT-3 leaves no option that switches it off',
 	plugin_table_prefix_conflict:
 		"one plugin id is the table prefix of another, so a table would belong to both of them (S-DEFAULT-5)",
 	plugin_migration_table_not_prefixed:
-		"a plugin migration declares a table outside its own prefix; 3.11 gives a plugin the tables named <plugin-id>_ and no others",
+		"a plugin migration declares a table outside its own prefix; a plugin owns the tables named <plugin-id>_ and no others",
 	plugin_migration_table_not_an_identifier:
 		"a plugin migration declares a table name that is not a plain lowercase identifier of at most 63 bytes, so the name could not be read back as the one table it spells",
 	plugin_error_code_not_namespaced:
@@ -90,11 +102,17 @@ const MESSAGE_BY_STARTUP_ERROR_CODE: Readonly<Record<StartupErrorCode, string>> 
 	route_namespace_conflict:
 		"two route names fold onto the same object path, so one server method would shadow the other",
 	route_name_segment_reserved:
-		"a route name has a segment every object already carries — __proto__, constructor or prototype — and the object path it folds into is not the library's to give away",
+		"a route name has a segment every object or a promise already reads, such as __proto__, constructor, then or toString, and the object path it folds into is not the library's to give away",
 	security_state_sealing_unknown:
 		'securityState.sealing must be "required" or "migrating"; any other value leaves unsaid whether an account must carry a seal',
 	limits_unusable:
 		"limits.passkeysPerAccount and limits.identitiesPerAccount must each be a whole number of at least 1, since every check of the seal reads and encodes them all",
+	passkey_recovery_unusable:
+		'webauthn.recovery must be an object carrying the function waitingPeriodInSeconds, and it needs the identity mode "email" or "username_email", since the recovery begins at an address',
+	proof_of_work_unusable:
+		"rateLimit.proofOfWork must be an object carrying the functions difficulty and signInFailuresBeforeProof, since both are asked on every request they decide",
+	connection_address_missing:
+		"toWebHandler needs connectionAddress, a function that returns the client's IP address as your platform gives it, such as the socket's remote address; without it every client shares one rate bucket per route, and one client can get a route refused for all",
 };
 
 /** the two contributors a route conflict names in its start error */
@@ -254,6 +272,33 @@ export function assertConfigurationIsStartable<M extends IdentityMode>(
 	assertPluginSqlHasOneDestination(config);
 	assertSealingModeIsKnown(config.securityState);
 	assertLimitsAreUsable(config.limits);
+	assertPasskeyRecoveryIsUsable(config.identity.mode, config.webauthn);
+	assertProofOfWorkIsUsable(config.rateLimit);
+}
+
+//a proof of work the requests cannot ask must refuse the start rather than fail every guarded call (E-3662)
+function assertProofOfWorkIsUsable(rateLimit: unknown): void {
+	const proofOfWork =
+		typeof rateLimit === "object" && rateLimit !== null
+			? (rateLimit as { proofOfWork?: unknown }).proofOfWork
+			: undefined;
+	if (proofOfWork !== undefined && !isUsableProofOfWorkConfig(proofOfWork)) {
+		throw new VelveStartupError("proof_of_work_unusable");
+	}
+}
+
+//a recovery the start cannot run must refuse the start rather than mount routes that always fail (E-3761)
+function assertPasskeyRecoveryIsUsable(mode: IdentityMode, webauthn: unknown): void {
+	const recovery =
+		typeof webauthn === "object" && webauthn !== null
+			? (webauthn as { recovery?: unknown }).recovery
+			: undefined;
+	if (recovery === undefined) {
+		return;
+	}
+	if (mode === "username" || !isUsablePasskeyRecoveryConfig(recovery)) {
+		throw new VelveStartupError("passkey_recovery_unusable");
+	}
 }
 
 //a limit that is no count of at least one would refuse every registration or none (S-INTEG-10)
@@ -298,13 +343,60 @@ function keySharedByTwoPurposes(first: KeyPurpose, second: KeyPurpose): VelveSta
 	return refusal;
 }
 
+//a proof of work whose challenges cannot be signed would answer every guarded call with a 500 (E-3677)
+export async function assertCookieSigTakesMac(
+	keys: KeyProvider,
+	proofOfWork: object | undefined,
+): Promise<void> {
+	if (proofOfWork === undefined) {
+		return;
+	}
+	const current = await keys.current("cookie-sig").catch(() => null);
+	if (current === null || !(await keyTakesMac(current.key))) {
+		const refusal = new VelveStartupError("keys_unusable");
+		refusal.message =
+			"keys answered cookie-sig with a key that cannot take HMAC-SHA256, and rateLimit.proofOfWork expands its challenge key from it";
+		throw refusal;
+	}
+}
+
+//the call envelope reads the field while the proof of work is configured, so no route may also declare it (E-3677)
+export function assertNoRouteDeclaresTheSolutionField(
+	routes: readonly RouteMetadata[],
+	proofOfWork: object | undefined,
+): void {
+	if (proofOfWork === undefined) {
+		return;
+	}
+	for (const route of routes) {
+		if (inputFieldsOf(route).includes(PROOF_OF_WORK_CALL_FIELD)) {
+			const refusal = new VelveStartupError("proof_of_work_unusable");
+			refusal.message = `route ${route.name} declares an input field ${PROOF_OF_WORK_CALL_FIELD}, which a server call carries the solution in while rateLimit.proofOfWork is configured`;
+			throw refusal;
+		}
+	}
+}
+
+const PROOF_OF_WORK_CALL_FIELD = "proofOfWork";
+
+//every route defineRoute built carries its validator, which the metadata type leaves out
+function inputFieldsOf(route: RouteMetadata): readonly string[] {
+	const input = (route as { readonly input?: { readonly fields?: unknown } }).input;
+	return Array.isArray(input?.fields) ? (input.fields as readonly string[]) : [];
+}
+
 //a key provider that answers for no purpose protects nothing and must refuse the start
 export async function assertKeysAnswerForEveryPurpose(keys: KeyProvider): Promise<void> {
 	const purposeByFingerprint = new Map<string, KeyPurpose>();
 	for (const purpose of KEY_PURPOSES) {
 		const current = await keys.current(purpose).catch(() => null);
 		//a version no key_version column holds would refuse every write under it (E-3329)
-		if (current === null || !isStorableKeyVersion(current.version) || !isKeyShaped(current.key)) {
+		if (
+			current === null ||
+			!isStorableKeyVersion(current.version) ||
+			!isKeyShaped(current.key) ||
+			!hasFullKeyLength(current.key, keyAlgorithmOf(purpose))
+		) {
 			throw new VelveStartupError("keys_unusable");
 		}
 		if (isIntegrityPurpose(purpose) && !(await keyTakesMac(current.key))) {

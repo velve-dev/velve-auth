@@ -187,17 +187,20 @@ describe("the release workflow", () => {
 	/** No registry credential exists to be named: publish.yml authenticates with GitHub's OIDC
 	 * token through trusted publishing, and a reference left in any workflow is a secret somebody
 	 * would recreate to make it work (E-2760, E-3540). The OIDC token is asked for in one job of one
-	 * file, and is read below the job heading so that a grant anywhere else stays a finding. */
+	 * file and the write to contents in one other, each read below its job heading so that a grant
+	 * anywhere else stays a finding. */
 	it.each(readdirSync(`${repositoryRoot}.github/workflows`))(
-		"names no registry credential, and asks for an OIDC token only in the publish job, in %s",
+		"names no registry credential, and grants the OIDC token and a write only to their own jobs, in %s",
 		(name) => {
 			const source = workflow(name);
-			const outsideThePublishJob =
-				name === "publish.yml" ? source.replace(job("publish", publishJobs), "") : source;
+			const outsideBothJobs =
+				name === "publish.yml"
+					? source.replace(job("publish", publishJobs), "").replace(job("tag", publishJobs), "")
+					: source;
 
 			expect(source).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN|_authToken|registry-url/);
 			expect(source).not.toMatch(/secrets\./);
-			expect(withoutYamlComments(outsideThePublishJob)).not.toMatch(/id-token|: write$/m);
+			expect(withoutYamlComments(outsideBothJobs)).not.toMatch(/id-token|: write$/m);
 		},
 	);
 
@@ -360,9 +363,17 @@ describe("the publish workflow", () => {
 	});
 
 	it("declares exactly the jobs a publish is made of, each waiting for the one before", () => {
-		expect([...publishJobs.keys()]).toStrictEqual(["decide", "verify", "publish"]);
+		expect([...publishJobs.keys()]).toStrictEqual([
+			"decide",
+			"verify",
+			"publish",
+			"tag",
+			"registry",
+		]);
 		expect(needsOf(job("verify", publishJobs))).toStrictEqual(["decide"]);
 		expect(needsOf(job("publish", publishJobs))).toStrictEqual(["decide", "verify"]);
+		expect(needsOf(job("tag", publishJobs))).toStrictEqual(["decide", "publish"]);
+		expect(needsOf(job("registry", publishJobs))).toStrictEqual(["decide", "publish"]);
 	});
 
 	/** A second push waits rather than cancelling a publish halfway, and then finds its version on
@@ -381,7 +392,9 @@ describe("the publish workflow", () => {
 
 		expect(job("decide", publishJobs)).toContain('npm view "$NAME@$VERSION" version');
 		expect(job("verify", publishJobs)).toContain(unpublished);
-		expect(job("publish", publishJobs)).toContain(unpublished);
+		expect(job("publish", publishJobs)).toContain(
+			"    if: github.ref == 'refs/heads/main' && needs.decide.outputs.published == 'false'\n",
+		);
 	});
 
 	/** The whole gate and the release tier on the commit before it is published (E-3542). */
@@ -397,7 +410,7 @@ describe("the publish workflow", () => {
 
 	it("publishes with provenance, publicly, under the dist-tag the version decides", () => {
 		expect(publishCommands.filter((command) => command.startsWith("npm publish"))).toStrictEqual([
-			'npm publish --provenance --access public --tag "$DIST_TAG"',
+			'npm publish "$RUNNER_TEMP/package/velve-auth-$VERSION.tgz" --ignore-scripts --provenance --access public --tag "$DIST_TAG"',
 		]);
 		expect(commands(job("decide", publishJobs))).toContain("pnpm run release-dist-tag");
 	});
@@ -413,56 +426,58 @@ describe("the publish workflow", () => {
 		expect(elsewhere).toStrictEqual([]);
 	});
 
-	/** Trusted publishing needs npm 11.5.1 or newer (E-3543). */
-	it("installs an npm that supports trusted publishing before it publishes", () => {
-		const install = publishCommands.findIndex((command) =>
-			command.startsWith("npm install --global npm@"),
-		);
-		const [major = 0, minor = 0, patch = 0] = (
-			/npm@(\d+)\.(\d+)\.(\d+)$/.exec(publishCommands[install] ?? "") ?? []
-		)
-			.slice(1)
-			.map(Number);
+	/** Trusted publishing needs npm 11.5.1 or newer. The job installs nothing, so it uses the npm
+	 * the Node in .node-version bundles and refuses to publish with an older one. */
+	it("refuses to publish with an npm older than trusted publishing needs", () => {
+		const guard = publishCommands.findIndex((command) => command.includes("11005001"));
 
-		expect(install).toBeGreaterThanOrEqual(0);
-		expect(install).toBeLessThan(
+		expect(guard).toBeGreaterThanOrEqual(0);
+		expect(publishCommands[guard]).toContain('"$(npm --version)"');
+		expect(guard).toBeLessThan(
 			publishCommands.findIndex((command) => command.startsWith("npm publish")),
 		);
-		expect(major * 1e6 + minor * 1e3 + patch).toBeGreaterThanOrEqual(11_005_001);
+		expect(publishCommands.filter((command) => command.startsWith("npm install"))).toStrictEqual(
+			[],
+		);
 	});
 
-	it("grants the publish job an OIDC token and write access to contents, and nothing more", () => {
-		expect(jobPermissions(job("publish", publishJobs))).toStrictEqual({
-			"id-token": "write",
-			contents: "write",
-		});
+	it("grants the publish job an OIDC token and the tag job a write to contents, and nothing more", () => {
+		expect(jobPermissions(job("publish", publishJobs))).toStrictEqual({ "id-token": "write" });
+		expect(jobPermissions(job("tag", publishJobs))).toStrictEqual({ contents: "write" });
+		expect(jobPermissions(job("registry", publishJobs))).toStrictEqual({});
 		expect(publish).toContain("\npermissions:\n  contents: read\n\n");
 	});
 
-	/** The tag is cut where a refusal costs nothing and pushed once the version is on the registry,
-	 * and the registry check reads what the publish made (E-2765, E-3543). */
-	it("cuts the tag before the publish, pushes it after, and then checks the registry", () => {
+	/** The registry check and the tag each wait for the publish and not for each other, so a slow
+	 * check never leaves a published version untagged; the publish job itself writes no tag. */
+	it("tags the published commit and checks the registry in two jobs after the publish", () => {
 		const region = job("publish", publishJobs);
-		const order = [
-			'git tag --annotate "v$VERSION"',
-			"npm publish ",
-			'git push origin "refs/tags/v$VERSION"',
-			'pnpm check:published-version "$DIST_TAG"',
-		].map((text) => region.indexOf(text));
+		const tag = job("tag", publishJobs);
 
-		expect(order.every((position) => position > 0)).toBe(true);
-		expect([...order].sort((a, b) => a - b)).toStrictEqual(order);
+		expect(region).toContain("npm publish ");
+		expect(region).not.toMatch(/git (?:tag|push)|check-published-version/);
+		expect(job("registry", publishJobs)).toContain(
+			'node tools/check-published-version.mjs "$DIST_TAG"',
+		);
+		expect(tag).toContain('-f tag="v$VERSION"');
+		expect(tag).toContain('-f object="$GITHUB_SHA"');
+		expect(tag).toContain('-f ref="refs/tags/v$VERSION"');
 	});
 
-	/** npm was still processing 2.0.0 when the registry check's default 180 s ran out (E-3574). */
+	/** npm was still processing 2.0.0 when the registry check's default 180 s ran out (E-3574). The
+	 * job that publishes installs no pnpm, so it runs the script `check:published-version` names
+	 * with node, and the script has to stay exactly that command. */
 	it("gives the registry check after the publish fifteen minutes", () => {
-		const region = withoutYamlComments(job("publish", publishJobs));
+		const region = withoutYamlComments(job("registry", publishJobs));
 		const step = region.slice(
-			region.lastIndexOf("\n      - ", region.indexOf("check:published-version")),
+			region.lastIndexOf("\n      - ", region.indexOf("check-published-version")),
 		);
 
 		expect(step).toMatch(
-			/^\n {6}- name: .+\n {8}env:\n {10}VELVE_REGISTRY_DEADLINE_MS: "900000"\n {8}run: pnpm check:published-version "\$DIST_TAG"\n/,
+			/^\n {6}- name: .+\n {8}env:\n {10}VELVE_REGISTRY_DEADLINE_MS: "900000"\n {8}run: node tools\/check-published-version\.mjs "\$DIST_TAG"\n/,
+		);
+		expect(manifest.scripts["check:published-version"]).toBe(
+			"node tools/check-published-version.mjs",
 		);
 	});
 });

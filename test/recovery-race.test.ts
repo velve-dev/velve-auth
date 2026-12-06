@@ -8,6 +8,7 @@ import {
 	type RecoveryCodeService,
 } from "../src/core/factor/recovery/index.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
+import { ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -74,7 +75,7 @@ interface RoundOutcome {
 async function raceOneCode(): Promise<RoundOutcome> {
 	const first = connections[0] as TestConnection;
 	const userId = await createUser(first, schema);
-	const { codes } = await issuer.generate({ actor: actorOfTestUser(userId) });
+	const { codes } = await issuer.generate({ change: ANY_CHANGE, actor: actorOfTestUser(userId) });
 	const code = codes[0] ?? "";
 
 	const issued = await Promise.all(

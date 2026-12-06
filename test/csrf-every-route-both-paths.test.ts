@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { solveProofOfWork } from "../src/client/proof-of-work-solver.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { AnyRoute } from "../src/core/http/route.js";
 import { createServerMethodOfAnyRoute } from "../src/core/http/server-method.js";
+import { PROOF_OF_WORK_HEADER, writtenSolution } from "../src/core/pow/work.js";
 import { rowsServedUnder } from "./architecture-route-table.js";
 import { type MountedAuth, mountAuthInMode, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
@@ -25,6 +27,7 @@ const ORIGIN_REJECTION = [
 	"cache-control: no-store",
 	"content-type: application/json",
 	"vary: Cookie",
+	"x-content-type-options: nosniff",
 	'{"error":{"code":"origin_not_allowed","message":"The request origin is not allowed."}}',
 ].join("\n");
 
@@ -36,6 +39,8 @@ const READING_ROUTES = [
 	"factor.recovery.remaining",
 	"identity.list",
 	"pending.read",
+	"passkeyRecovery.pending",
+	"proofOfWork.challenge",
 ];
 
 const EXEMPT_ROUTES = ["signIn.oauth.callback", "signIn.oauth.callbackFormPost"];
@@ -44,6 +49,7 @@ const SITE_FORMS = ["same-origin", "same-site", "cross-site", "none", null] as c
 
 const QUERY_BY_ROUTE: Readonly<Record<string, string>> = {
 	"username.isAvailable": "?username=someone",
+	"proofOfWork.challenge": "?route=signUp.withPassword",
 };
 
 let mounted: MountedAuth<"username_email">;
@@ -64,12 +70,30 @@ beforeAll(async () => {
 				relyingPartyName: "Velve Auth tests",
 				origins: [TEST_ORIGIN],
 				userVerification: "required",
+				//the five recovery rows are served only where webauthn.recovery is configured (E-3761)
+				recovery: { waitingPeriodInSeconds: () => 0 },
+			},
+			//the challenge row is served only where the proof of work is configured (E-3670)
+			rateLimit: {
+				proofOfWork: { difficulty: () => 0, signInFailuresBeforeProof: () => 100 },
 			},
 		},
 	);
-	const signedUp = await mounted.handler(
-		postTo("/sign-up", { email: "holder@example.com", username: "holder", password: PASSWORD }),
+	const signUp = postTo("/sign-up", {
+		email: "holder@example.com",
+		username: "holder",
+		password: PASSWORD,
+	});
+	const issued = await mounted.auth.proofOfWork.challenge({
+		ipAddress: "192.0.2.1",
+		route: "signUp.withPassword",
+		origin: TEST_ORIGIN,
+	});
+	signUp.headers.set(
+		PROOF_OF_WORK_HEADER,
+		writtenSolution(issued.challenge, await solveProofOfWork(issued)),
 	);
+	const signedUp = await mounted.handler(signUp);
 	expect(signedUp.status, await signedUp.clone().text()).toBe(200);
 	sessionToken = sessionTokenOf(signedUp);
 }, 120_000);
@@ -122,9 +146,27 @@ async function serialised(response: Response): Promise<string> {
 	return `${response.status}\n${headers}\n${await response.text()}`;
 }
 
+/**
+ * Two challenges are never equal: each carries 32 fresh random bytes and the MAC over them (3.9),
+ * and two calls a second apart carry two expiries. Only those three fields are masked, so the
+ * status, the headers, the key version and the difficulty of the two answers are still compared
+ * byte for byte (E-3670).
+ */
+function withoutFreshRandomness(answer: string): string {
+	return answer
+		.replace(
+			/("challenge":"\d+\.\d+)\.\d+\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}"/,
+			'$1.<expiry>.<value>.<mac>"',
+		)
+		.replace(/("expiresAt":")[^"]+"/, '$1<expiry>"');
+}
+
 async function codeOfServerCall(route: AnyRoute, origin: string | null): Promise<string> {
 	try {
-		await createServerMethodOfAnyRoute(route, mounted.auth.http)({ origin, sessionToken });
+		await createServerMethodOfAnyRoute(
+			route,
+			mounted.auth.http,
+		)({ ipAddress: "192.0.2.1", origin, sessionToken });
 		return "answered";
 	} catch (cause) {
 		const code = (cause as { code?: unknown }).code;
@@ -191,7 +233,12 @@ describe("T-CSRF-1 over every row of 3.15 D.3, on both paths", () => {
 		const exempt = mounted.auth.routes.filter((route) => route.originCheck !== "checked");
 
 		expect(mounted.auth.routes).toHaveLength(
-			rowsServedUnder({ mode: "username_email", webauthn: true }).length,
+			rowsServedUnder({
+				mode: "username_email",
+				webauthn: true,
+				passkeyRecovery: true,
+				proofOfWork: true,
+			}).length,
 		);
 		expect(exempt.map((route) => route.name).sort()).toStrictEqual([...EXEMPT_ROUTES].sort());
 	});
@@ -217,11 +264,13 @@ describe("T-CSRF-1 over every row of 3.15 D.3, on both paths", () => {
 		const reading = mounted.auth.routes.filter((route) => READING_ROUTES.includes(route.name));
 		const pairs: string[][] = [];
 		for (const route of reading) {
-			const sameOrigin = await serialised(
-				await mounted.handler(requestTo(route, { "Sec-Fetch-Site": "same-origin" })),
+			const sameOrigin = withoutFreshRandomness(
+				await serialised(
+					await mounted.handler(requestTo(route, { "Sec-Fetch-Site": "same-origin" })),
+				),
 			);
-			const allowed = await serialised(
-				await mounted.handler(requestTo(route, { Origin: TEST_ORIGIN })),
+			const allowed = withoutFreshRandomness(
+				await serialised(await mounted.handler(requestTo(route, { Origin: TEST_ORIGIN }))),
 			);
 			pairs.push([route.name, sameOrigin, allowed]);
 		}

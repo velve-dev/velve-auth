@@ -1,5 +1,10 @@
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { SignInResult, SignUpResult } from "../core/auth/results.js";
-import type { ResolvedSessionView, UsernameAvailabilityAnswer } from "../core/auth/routes.js";
+import type {
+	ReplacedSession,
+	ResolvedSessionView,
+	UsernameAvailabilityAnswer,
+} from "../core/auth/routes.js";
 import type { User } from "../core/auth/user.js";
 import type { TotpEnrollment } from "../core/factor/totp/secret.js";
 import type { WebAuthnCredential } from "../core/factor/webauthn/credential-repository.js";
@@ -7,10 +12,13 @@ import type {
 	WebAuthnAuthenticationChallenge,
 	WebAuthnRegistrationChallenge,
 } from "../core/factor/webauthn/service.js";
-import type { ChangedUser, SetPasswordResult } from "../core/flows/results.js";
+import type { ChangedUser, RedeemResetResult, SetPasswordResult } from "../core/flows/results.js";
 import type { PendingAuthentication, Session } from "../core/http/caller.js";
 import type { AnyRoute, HttpMethod, Route } from "../core/http/route.js";
 import type { OAuthRouteTable } from "../core/oauth/routes.js";
+import type { ProofOfWorkChallenge } from "../core/pow/challenge.js";
+import type { ProofOfWorkRoute } from "../core/pow/config.js";
+import type { FinishPasskeyRecoveryResult, PendingPasskeyRecovery } from "../core/recovery/flow.js";
 
 //the table names its routes and never the services that build them, which stay off the declarations (E-3488)
 /** every route the library declares, whatever one instance's mode or configuration serves */
@@ -138,6 +146,7 @@ export type VelveRouteTable = readonly [
 		| "password_unacceptable"
 		| "username_taken"
 		| "username_invalid"
+		| "proof_of_work_required"
 	>,
 	Route<
 		"signUp.withoutPassword",
@@ -147,7 +156,12 @@ export type VelveRouteTable = readonly [
 			email: string;
 		} & {},
 		SignUpResult,
-		"invalid_input" | "rate_limited" | "origin_not_allowed" | "username_taken" | "username_invalid"
+		| "invalid_input"
+		| "rate_limited"
+		| "origin_not_allowed"
+		| "username_taken"
+		| "username_invalid"
+		| "proof_of_work_required"
 	>,
 	Route<
 		"password.redeemResetWithRecoveryCode",
@@ -159,7 +173,7 @@ export type VelveRouteTable = readonly [
 			recoveryCode: string;
 			newPassword: string;
 		} & {},
-		SetPasswordResult,
+		RedeemResetResult,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -173,7 +187,7 @@ export type VelveRouteTable = readonly [
 			email: string;
 		} & {},
 		void,
-		"invalid_input" | "rate_limited" | "origin_not_allowed"
+		"invalid_input" | "rate_limited" | "origin_not_allowed" | "proof_of_work_required"
 	>,
 	Route<
 		"signIn.magicLink.redeem",
@@ -194,6 +208,7 @@ export type VelveRouteTable = readonly [
 		| "origin_not_allowed"
 		| "account_disabled"
 		| "session_required"
+		| "address_not_mailable"
 	>,
 	Route<
 		"email.redeemVerification",
@@ -234,7 +249,7 @@ export type VelveRouteTable = readonly [
 			email: string;
 		} & {},
 		void,
-		"invalid_input" | "rate_limited" | "origin_not_allowed"
+		"invalid_input" | "rate_limited" | "origin_not_allowed" | "proof_of_work_required"
 	>,
 	Route<
 		"password.redeemReset",
@@ -243,7 +258,7 @@ export type VelveRouteTable = readonly [
 			newPassword: string;
 			token: string;
 		} & {},
-		SetPasswordResult,
+		RedeemResetResult,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -260,7 +275,11 @@ export type VelveRouteTable = readonly [
 			emailOrUsername: string;
 		} & {},
 		SignInResult,
-		"invalid_input" | "rate_limited" | "origin_not_allowed" | "invalid_credentials"
+		| "invalid_input"
+		| "rate_limited"
+		| "origin_not_allowed"
+		| "invalid_credentials"
+		| "proof_of_work_required"
 	>,
 	Route<
 		"password.set",
@@ -307,6 +326,7 @@ export type VelveRouteTable = readonly [
 		| "session_required"
 		| "freshness_required"
 		| "factor_already_enrolled"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.totp.enroll.finish",
@@ -314,7 +334,7 @@ export type VelveRouteTable = readonly [
 		{
 			code: string;
 		} & {},
-		void,
+		ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -324,6 +344,7 @@ export type VelveRouteTable = readonly [
 		| "invalid_factor_code"
 		| "factor_not_enrolled"
 		| "factor_already_enrolled"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.totp.verify",
@@ -345,7 +366,7 @@ export type VelveRouteTable = readonly [
 		{
 			code: string;
 		} & {},
-		void,
+		ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -361,13 +382,14 @@ export type VelveRouteTable = readonly [
 		{} & {},
 		{
 			codes: readonly string[];
-		},
+		} & ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
 		| "account_disabled"
 		| "session_required"
 		| "freshness_required"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.recovery.verify",
@@ -403,18 +425,19 @@ export type VelveRouteTable = readonly [
 		| "account_disabled"
 		| "session_required"
 		| "freshness_required"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.webauthn.register.finish",
 		"/factor/webauthn/register/finish",
 		{
 			challengeToken: string;
-			response: Record<string, unknown>;
+			response: RegistrationResponseJSON;
 			label: string;
 		} & {},
 		{
 			credential: WebAuthnCredential;
-		},
+		} & ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
@@ -423,6 +446,9 @@ export type VelveRouteTable = readonly [
 		| "freshness_required"
 		| "webauthn_challenge_invalid"
 		| "webauthn_credential_rejected"
+		| "webauthn_credential_not_discoverable"
+		| "authenticator_not_allowed"
+		| "address_not_confirmed"
 	>,
 	Route<
 		"factor.webauthn.authenticate.start",
@@ -440,7 +466,7 @@ export type VelveRouteTable = readonly [
 		"/factor/webauthn/authenticate/finish",
 		{
 			challengeToken: string;
-			response: Record<string, unknown>;
+			response: AuthenticationResponseJSON;
 		} & {},
 		SignInResult,
 		| "invalid_input"
@@ -480,13 +506,14 @@ export type VelveRouteTable = readonly [
 		{
 			credentialId: string;
 		} & {},
-		void,
+		ReplacedSession,
 		| "invalid_input"
 		| "rate_limited"
 		| "origin_not_allowed"
 		| "account_disabled"
 		| "session_required"
 		| "freshness_required"
+		| "factor_not_enrolled"
 		| "last_sign_in_method"
 	>,
 	Route<
@@ -501,7 +528,7 @@ export type VelveRouteTable = readonly [
 		"/sign-in/passkey/finish",
 		{
 			challengeToken: string;
-			response: Record<string, unknown>;
+			response: AuthenticationResponseJSON;
 		} & {},
 		SignInResult,
 		| "invalid_input"
@@ -509,6 +536,60 @@ export type VelveRouteTable = readonly [
 		| "origin_not_allowed"
 		| "webauthn_challenge_invalid"
 		| "webauthn_credential_rejected"
+		| "proof_of_work_required"
+	>,
+	Route<
+		"passkeyRecovery.request",
+		"/passkey-recovery/request",
+		{
+			email: string;
+		} & {},
+		void,
+		"invalid_input" | "rate_limited" | "origin_not_allowed" | "proof_of_work_required"
+	>,
+	Route<
+		"passkeyRecovery.start",
+		"/passkey-recovery/start",
+		{
+			token: string;
+			recoveryCode: string;
+		} & {},
+		WebAuthnRegistrationChallenge,
+		"invalid_input" | "rate_limited" | "origin_not_allowed" | "passkey_recovery_failed"
+	>,
+	Route<
+		"passkeyRecovery.finish",
+		"/passkey-recovery/finish",
+		{
+			challengeToken: string;
+			response: RegistrationResponseJSON;
+			label: string;
+		} & {},
+		FinishPasskeyRecoveryResult,
+		"invalid_input" | "rate_limited" | "origin_not_allowed" | "passkey_recovery_failed"
+	>,
+	Route<
+		"passkeyRecovery.pending",
+		"/passkey-recovery",
+		{} & {},
+		PendingPasskeyRecovery | null,
+		"rate_limited" | "origin_not_allowed" | "account_disabled" | "session_required"
+	>,
+	Route<
+		"passkeyRecovery.cancel",
+		"/passkey-recovery/cancel",
+		{} & {},
+		void,
+		"rate_limited" | "origin_not_allowed" | "account_disabled" | "session_required"
+	>,
+	Route<
+		"proofOfWork.challenge",
+		"/proof-of-work/challenge",
+		{
+			route: ProofOfWorkRoute;
+		} & {},
+		ProofOfWorkChallenge,
+		"invalid_input" | "rate_limited" | "origin_not_allowed"
 	>,
 ];
 
@@ -603,4 +684,10 @@ export const VELVE_CLIENT_ROUTES = [
 	{ name: "factor.webauthn.remove", method: "POST", path: "/factor/webauthn/remove" },
 	{ name: "signIn.passkey.start", method: "POST", path: "/sign-in/passkey/start" },
 	{ name: "signIn.passkey.finish", method: "POST", path: "/sign-in/passkey/finish" },
+	{ name: "passkeyRecovery.request", method: "POST", path: "/passkey-recovery/request" },
+	{ name: "passkeyRecovery.start", method: "POST", path: "/passkey-recovery/start" },
+	{ name: "passkeyRecovery.finish", method: "POST", path: "/passkey-recovery/finish" },
+	{ name: "passkeyRecovery.pending", method: "GET", path: "/passkey-recovery" },
+	{ name: "passkeyRecovery.cancel", method: "POST", path: "/passkey-recovery/cancel" },
+	{ name: "proofOfWork.challenge", method: "GET", path: "/proof-of-work/challenge" },
 ] as const satisfies ClientRoutesOf<VelveRouteTable>;

@@ -1,5 +1,6 @@
 import type { Driver } from "../db/driver.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
+import type { WebAuthnAttestationConfig } from "../factor/webauthn/config.js";
 import type { Clock } from "../http/environment.js";
 import type { BucketRule } from "../http/rate-limit.js";
 import type { IdentityConfigurationInput } from "../identity/configuration.js";
@@ -7,6 +8,8 @@ import type { KeyProvider } from "../keys/provider.js";
 import type { OAuthConfig } from "../oauth/config.js";
 import type { PasswordConfig } from "../password/config.js";
 import type { VelvePlugin } from "../plugin/config.js";
+import type { ProofOfWorkConfig } from "../pow/config.js";
+import type { PasskeyRecoveryConfig } from "../recovery/config.js";
 import type { SecurityStateAlarm } from "../security-state/alarm.js";
 import type { LimitsConfig } from "../security-state/limits.js";
 import type { SessionConfig } from "../session/config.js";
@@ -57,9 +60,15 @@ export interface WebAuthnConfig {
 	readonly relyingPartyName: string;
 	readonly origins: readonly string[];
 	readonly userVerification: "required" | "preferred";
+	/** refuses every registration whose client does not report a discoverable credential, and is off while absent */
+	readonly requireDiscoverableCredential?: boolean;
+	/** the roots an attestation chain must end in, which turn verified attestation and the authenticator allowlist on */
+	readonly attestation?: WebAuthnAttestationConfig;
+	/** turns the recovery to a new passkey on, which is off while this is absent */
+	readonly recovery?: PasskeyRecoveryConfig;
 }
 
-/** four kinds answer the four one-time-token purposes and the last two are the enumeration cover */
+/** five kinds answer the five one-time-token purposes, two are the enumeration cover and three tell an address what happened to its account */
 export type EmailMessage =
 	| { kind: "email_verification"; to: string; userId: string; token: string; expiresAt: Date }
 	| { kind: "password_reset"; to: string; userId: string; token: string; expiresAt: Date }
@@ -72,8 +81,16 @@ export type EmailMessage =
 			previousEmail: string;
 	  }
 	| { kind: "magic_link"; to: string; userId: string; token: string; expiresAt: Date }
+	| { kind: "passkey_recovery"; to: string; userId: string; token: string; expiresAt: Date }
 	| { kind: "sign_up_attempt_on_existing_account"; to: string; userId: string }
-	| { kind: "request_for_unknown_address"; to: string; requested: "password_reset" | "magic_link" };
+	| {
+			kind: "request_for_unknown_address";
+			to: string;
+			requested: "password_reset" | "magic_link" | "passkey_recovery";
+	  }
+	| { kind: "email_change_notice"; to: string; userId: string }
+	| { kind: "passkey_recovery_started"; to: string; userId: string; activatesAt: Date }
+	| { kind: "passkey_recovery_completed"; to: string; userId: string };
 
 export interface EmailConfig {
 	send: (message: EmailMessage) => Promise<void>;
@@ -92,6 +109,8 @@ export interface RateLimitConfig {
 		readonly alertThresholdPerMinute: number;
 		readonly onAlert: (alert: RateAlert) => void;
 	};
+	/** asks the request routes and repeatedly failing sign-ins for a solved challenge, and is off while absent */
+	readonly proofOfWork?: ProofOfWorkConfig;
 }
 
 /** whether every account must carry a seal, or the estate is still being sealed, and who hears of a broken one */

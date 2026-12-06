@@ -6,7 +6,7 @@ import { toWebHandler } from "../src/core/http/web-handler.js";
 import { encryptWithPurposeKey } from "../src/core/keys/envelope.js";
 import { decryptBound } from "../src/core/keys/envelope-binding.js";
 import { createVelveAuth } from "../src/index.js";
-import { configFor, requestTo } from "./auth-fixtures.js";
+import { ANY_ADDITION, ANY_CHANGE, configFor, requestTo } from "./auth-fixtures.js";
 import { actorOfTestUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { resealDirectly, testSecurityState } from "./security-state-fixtures.js";
@@ -37,6 +37,7 @@ describe("the seal-row half of S-INTEG-1", () => {
 			createVelveAuth(
 				configFor({ database: connection, schema, keys, securityState: { sealing: "migrating" } }),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 		const email = `sealed-${randomBytes(4).toString("hex")}@example.com`;
 		expect(
@@ -80,6 +81,7 @@ describe("the seal-row half of S-INTEG-1", () => {
 			createVelveAuth(
 				configFor({ database: connection, schema, keys, securityState: { sealing: "migrating" } }),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 		const email = `totp-sealed-${randomBytes(4).toString("hex")}@example.com`;
 		expect(
@@ -100,9 +102,13 @@ describe("the seal-row half of S-INTEG-1", () => {
 			issuer: "Velve",
 			clock: { now: () => new Date() },
 		});
-		const enrolment = await totp.enroll.start({ actor, accountName: email });
+		const enrolment = await totp.enroll.start({ guard: ANY_ADDITION, actor, accountName: email });
 		const secret = secretBytesOfBase32(enrolment.secretBase32);
-		await totp.enroll.finish({ actor, code: totpCodeForStep(secret, timeStepAt(new Date()) - 1) });
+		await totp.enroll.finish({
+			change: ANY_CHANGE,
+			actor,
+			code: totpCodeForStep(secret, timeStepAt(new Date()) - 1),
+		});
 		const unbound = await encryptWithPurposeKey(keys, "totp-enc", secret);
 		await connection.query(
 			`UPDATE ${schema}.totp_credential SET secret_enc = $2, key_version = $3 WHERE user_id = $1`,

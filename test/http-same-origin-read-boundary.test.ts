@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type AnyRoute, defineRoute, type RequestContext } from "../src/core/http/route.js";
+import { type AnyRoute, defineRoute, type PluginRequestContext } from "../src/core/http/route.js";
 import { object } from "../src/core/http/validators.js";
 import type { PluginRoute, VelvePlugin } from "../src/core/plugin/config.js";
 import { toWebHandler } from "../src/http/index.js";
@@ -21,6 +21,7 @@ const ORIGIN_REJECTION = [
 	"cache-control: no-store",
 	"content-type: application/json",
 	"vary: Cookie",
+	"x-content-type-options: nosniff",
 	'{"error":{"code":"origin_not_allowed","message":"The request origin is not allowed."}}',
 ].join("\n");
 
@@ -32,6 +33,8 @@ const READING_ROUTES = [
 	"factor.recovery.remaining",
 	"identity.list",
 	"pending.read",
+	"passkeyRecovery.pending",
+	"proofOfWork.challenge",
 ];
 
 const EXEMPT_ROUTES = ["signIn.oauth.callback", "signIn.oauth.callbackFormPost"];
@@ -72,7 +75,7 @@ function filledPath(route: AnyRoute): string {
 
 describe("T-CSRF-1 without an Origin, every route of the widest mount", () => {
 	const auth = widestVelveAuth();
-	const handler = toWebHandler(auth, { basePath: BASE_PATH });
+	const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1", basePath: BASE_PATH });
 
 	it("refuses every Sec-Fetch-Site form, and its absence, on every checked route that is not reading", async () => {
 		const others = auth.routes.filter(
@@ -125,7 +128,7 @@ function recordingRoute<Id extends string>(id: Id, reached: string[]): PluginRou
 		freshness: "not_required",
 		originCheck: "checked",
 		rateLimit: { perIpAddress: { capacity: 1000, refillPerSecond: 10 }, perAccount: "none" },
-		handler: (_input: unknown, _context: RequestContext) => {
+		handler: (_input: unknown, _context: PluginRequestContext) => {
 			reached.push(`${id}.read`);
 			return Promise.resolve({ seen: true });
 		},
@@ -162,7 +165,7 @@ describe("a plugin GET route is never reading (S-CSRF-6)", () => {
 						plugins: order.map((id) => pluginOf(id, reached)),
 					}),
 				),
-				{ basePath: BASE_PATH },
+				{ connectionAddress: () => "192.0.2.1", basePath: BASE_PATH },
 			);
 
 			for (const id of order) {
@@ -186,7 +189,10 @@ describe("a plugin GET route is never reading (S-CSRF-6)", () => {
 		const auth = createVelveAuth(
 			configFor({ database: database.connection, schema: database.schema }),
 		);
-		const handler = toWebHandler(auth, { basePath: BASE_PATH });
+		const handler = toWebHandler(auth, {
+			connectionAddress: () => "192.0.2.1",
+			basePath: BASE_PATH,
+		});
 		const late = defineRoute({
 			...recordingRoute("late", reached),
 			name: "late.read",

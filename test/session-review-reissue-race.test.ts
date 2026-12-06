@@ -4,7 +4,6 @@ import type { Actor } from "../src/core/db/actor.js";
 import type { Driver } from "../src/core/db/driver.js";
 import {
 	createSessionRepository,
-	SessionOwnerMismatchError,
 	type SessionRepository,
 } from "../src/core/db/repositories/session.js";
 import { createSessionService, type SessionService } from "../src/core/session/service.js";
@@ -17,7 +16,6 @@ import {
 	type MigratedSchema,
 	openMigratedSchema,
 } from "./db-fixtures.js";
-import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { SESSION_FIXTURE_KEYS, sessionInsertFor } from "./session-fixtures.js";
 
 const TOKEN_KEYS = testKeyProvider();
@@ -71,15 +69,6 @@ let sessions: SessionRepository;
 let userId: string;
 let owner: Actor;
 let strangerId: string;
-
-async function liveSessionsOf(user: string): Promise<number> {
-	const [row] = await migrated.connection.query<{ total: number }>(
-		`SELECT count(*)::int AS total FROM ${migrated.schema}.session
-		 WHERE user_id = $1 AND idle_expires_at > now() AND absolute_expires_at > now()`,
-		[user],
-	);
-	return row?.total ?? -1;
-}
 
 async function rowsWithTokenHash(token: string): Promise<number> {
 	const [row] = await migrated.connection.query<{ total: number }>(
@@ -162,25 +151,6 @@ describe("E-23, S-FIX-1: a re-issue is an INSERT and a DELETE in one transaction
 		expect(await sessions.findSessionByTokenHash(previous.tokenHash)).not.toBeNull();
 	});
 
-	it("refuses a replacement whose owner differs, and keeps the row it was about to remove", async () => {
-		const previous = createSessionToken();
-		const named = await sessions.insertSession(
-			sessionInsertFor(userId, { tokenHash: previous.tokenHash }),
-		);
-		const before = await liveSessionsOf(strangerId);
-
-		await expect(
-			sessions.replaceSessionOwnedBy({
-				actor: owner,
-				previousSessionId: named.id,
-				insert: sessionInsertFor(strangerId),
-			}),
-		).rejects.toBeInstanceOf(SessionOwnerMismatchError);
-
-		expect(await sessions.findSessionByTokenHash(previous.tokenHash)).not.toBeNull();
-		expect(await liveSessionsOf(strangerId)).toBe(before);
-	});
-
 	it("leaves the previous token addressing nothing afterwards (S-FIX-3)", async () => {
 		const previous = await service.issue({
 			authorisedBy: "unsealed",
@@ -257,41 +227,7 @@ describe("S-FIX-2: the trigger is the second lock, and the code does not lean on
 		await quiet
 			.replacePresentedSession({ presentedTokenHash: insert.tokenHash, insert })
 			.catch(() => {});
-		await quiet
-			.replaceSessionOwnedBy({ actor: owner, previousSessionId: randomUUID(), insert })
-			.catch(() => {});
 
 		expect(assigning).toEqual([]);
-	});
-});
-
-describe("two re-issues of one session at the same moment", () => {
-	it("leaves one live session behind, not two", async () => {
-		const second: TestConnection = await openTestConnection();
-		const other = createSessionRepository({
-			keys: SESSION_FIXTURE_KEYS,
-			sealing: "migrating",
-			driver: second,
-			schema: migrated.schema,
-		});
-		await sessions.deleteEverySessionOwnedBy({ actor: owner });
-		const previous = await sessions.insertSession(sessionInsertFor(userId));
-
-		await Promise.allSettled([
-			sessions.replaceSessionOwnedBy({
-				actor: owner,
-				previousSessionId: previous.id,
-				insert: sessionInsertFor(userId),
-			}),
-			other.replaceSessionOwnedBy({
-				actor: owner,
-				previousSessionId: previous.id,
-				insert: sessionInsertFor(userId),
-			}),
-		]);
-		const live = await liveSessionsOf(userId);
-		await second.close();
-
-		expect(live).toBe(1);
 	});
 });

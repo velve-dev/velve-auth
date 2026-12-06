@@ -1,11 +1,13 @@
 {
 	"name": "@velve/auth",
-	"version": "2.0.2",
+	"version": "3.0.0",
 	"description": "Authentication for TypeScript and PostgreSQL that answers one question: who is signed in.",
 	"license": "Apache-2.0",
 	"author": "Julius Grimm <me@juliusgrimm.dev>",
 	"type": "module",
-	"sideEffects": false,
+	"sideEffects": [
+		"./dist/client/proof-of-work-worker.mjs"
+	],
 	"packageManager": "pnpm@10.7.1",
 	"engines": {
 		"node": ">=20.19"
@@ -48,6 +50,10 @@
 		"./client": {
 			"types": "./dist/client.d.mts",
 			"default": "./dist/client.mjs"
+		},
+		"./client/proof-of-work-worker": {
+			"types": "./dist/client/proof-of-work-worker.d.mts",
+			"default": "./dist/client/proof-of-work-worker.mjs"
 		},
 		"./pg": {
 			"types": "./dist/pg.d.mts",
@@ -113,12 +119,12 @@
 		"@arethetypeswrong/cli": "^0.18.2",
 		"@biomejs/biome": "^2.3.0",
 		"@types/node": "^26.0.0",
-		"@vitest/coverage-v8": "^4.1.11",
+		"@vitest/coverage-v8": "^4.1.12",
 		"knip": "^5.64.0",
 		"publint": "^0.3.14",
 		"tsdown": "^0.15.6",
 		"typescript": "^5.9.2",
-		"vitest": "^4.1.11"
+		"vitest": "^4.1.12"
 	},
 	"pnpm": {
 		"auditConfig": {

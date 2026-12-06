@@ -12,7 +12,7 @@ import {
 	verifyAuthenticationResponse,
 	verifyRegistrationResponse,
 } from "@simplewebauthn/server";
-import type { Actor } from "../../db/actor.js";
+import type { Actor, ConsumedRecoveryChallenge } from "../../db/actor.js";
 import type { Driver } from "../../db/driver.js";
 import type { IssueAuthorisation } from "../../db/repositories/session.js";
 import { isRowIdentifier } from "../../db/row-identifier.js";
@@ -22,7 +22,11 @@ import { decodeBase64Url, encodeBase64Url } from "../../keys/base64url.js";
 import { equalsInConstantTime } from "../../keys/constant-time.js";
 import type { KeyProvider } from "../../keys/provider.js";
 import { assertBelowCredentialLimit } from "../../security-state/limits.js";
-import { type SecurityStateRead, sealedComponentsOf } from "../../security-state/read.js";
+import {
+	type SecurityStateRead,
+	satisfiesTheAllowlist,
+	sealedComponentsOf,
+} from "../../security-state/read.js";
 import {
 	checkAccount,
 	type SecurityStateRuntime,
@@ -30,13 +34,21 @@ import {
 } from "../../security-state/runtime.js";
 import { componentsAfter } from "../../security-state/sealing.js";
 import type { TokenBindingRefusalReport } from "../../token/binding.js";
+import type { FactorChange } from "../change.js";
 import type { PendingResolution } from "../pending/index.js";
+import { hashPendingToken, type PendingToken } from "../pending/token.js";
+import { attestationObjectToVerify, attestedAaguidOf } from "./attestation.js";
 import {
 	createWebAuthnChallenges,
 	WEBAUTHN_CHALLENGE_LIFETIME_SECONDS,
 	type WebAuthnChallenges,
 } from "./challenge.js";
-import { type WebAuthnConfig, type WebAuthnSettings, webAuthnSettingsOf } from "./config.js";
+import {
+	type RegistrationUserVerification,
+	type WebAuthnConfig,
+	type WebAuthnSettings,
+	webAuthnSettingsOf,
+} from "./config.js";
 import {
 	type CredentialOwner,
 	createWebAuthnCredentialRepository,
@@ -47,6 +59,7 @@ import {
 } from "./credential-repository.js";
 import { isKnownTransport } from "./payload.js";
 import {
+	assertClientReportsADiscoverableCredential,
 	assertOriginIsExpected,
 	assertRelyingPartyIsExpected,
 	assertUserWasVerified,
@@ -62,6 +75,26 @@ export interface WebAuthnRegistrationChallenge {
 export interface WebAuthnAuthenticationChallenge {
 	readonly publicKeyOptions: PublicKeyCredentialRequestOptionsJSON;
 	readonly challengeToken: string;
+}
+
+/** a credential a registration ceremony verified, before any row holds it */
+export interface RegisteredWebAuthnCredential {
+	readonly credentialId: Uint8Array<ArrayBuffer>;
+	readonly publicKey: Uint8Array<ArrayBuffer>;
+	readonly signCount: number;
+	readonly transports: readonly string[];
+	readonly aaguid: string | null;
+	readonly isBackupEligible: boolean;
+	readonly isCurrentlyBackedUp: boolean;
+	readonly wasUserVerifiedAtRegistration: boolean;
+	/** whether the attestation chain verified against the configured roots, which only a credential with an aaguid can */
+	readonly attestationVerified: boolean;
+}
+
+/** the account a recovery registration's challenge named and the credential the ceremony verified for it */
+export interface RecoveredWebAuthnCredential {
+	readonly owner: ConsumedRecoveryChallenge;
+	readonly credential: RegisteredWebAuthnCredential;
 }
 
 export interface VerifiedWebAuthnAssertion {
@@ -86,13 +119,18 @@ export interface WebAuthnService {
 			challengeToken: string;
 			response: RegistrationResponseJSON;
 			label: string;
+			change: FactorChange;
 		}): Promise<{ credential: WebAuthnCredential }>;
 	};
 	/** the second factor after a password, acting on the intermediate state and not a session */
 	authenticate: {
-		start(input: { pending: PendingResolution }): Promise<WebAuthnAuthenticationChallenge>;
+		start(input: {
+			pending: PendingResolution;
+			pendingToken: PendingToken;
+		}): Promise<WebAuthnAuthenticationChallenge>;
 		finish(input: {
 			pending: PendingResolution;
+			pendingToken: PendingToken;
 			challengeToken: string;
 			response: AuthenticationResponseJSON;
 		}): Promise<VerifiedWebAuthnAssertion>;
@@ -104,13 +142,34 @@ export interface WebAuthnService {
 			response: AuthenticationResponseJSON;
 		}): Promise<VerifiedWebAuthnAssertion>;
 	};
+	/** the registration that ends a recovery to a new passkey, bound to the recovery and to no session */
+	recovery: {
+		start(input: {
+			transaction: Driver;
+			actor: Actor;
+			userName: string;
+			authenticatorAllowlist: readonly string[] | null;
+		}): Promise<WebAuthnRegistrationChallenge>;
+		finish(input: {
+			transaction: Driver;
+			challengeToken: string;
+			response: RegistrationResponseJSON;
+		}): Promise<RecoveredWebAuthnCredential>;
+		withdraw(input: { transaction: Driver; actor: Actor }): Promise<void>;
+	};
 	list(input: { actor: Actor }): Promise<WebAuthnCredential[]>;
 	rename(input: {
 		actor: Actor;
 		credentialId: string;
 		label: string;
 	}): Promise<{ credential: WebAuthnCredential }>;
-	remove(input: { actor: Actor; credentialId: string }): Promise<void>;
+	remove(input: { actor: Actor; credentialId: string; change: FactorChange }): Promise<void>;
+}
+
+/** the held back passkey of a due recovery, as the verified read under the account lock holds it */
+interface HeldPasskey {
+	readonly credentialId: Uint8Array<ArrayBuffer>;
+	readonly publicKey: Uint8Array<ArrayBuffer>;
 }
 
 export interface WebAuthnServiceOptions {
@@ -121,20 +180,63 @@ export interface WebAuthnServiceOptions {
 	readonly webauthn: WebAuthnConfig;
 	/** the seal a registration reseals and every assertion checks first */
 	readonly securityState: SecurityStateRuntime;
+	/** activates a recovery whose waiting period has ended and whose new passkey a sign-in presents, once the assertion verified against it */
+	readonly activateDuePasskeyRecovery?: (
+		credentialId: Uint8Array<ArrayBuffer>,
+		proves: (held: HeldPasskey) => Promise<void>,
+	) => Promise<void>;
 }
 
 //the passkey an assertion is verified against must be one of the passkeys the seal covers (S-INTEG-4)
 function passkeyOfTheRead(
 	read: SecurityStateRead,
 	stored: StoredWebAuthnCredential,
-): StoredWebAuthnCredential | null {
+): (StoredWebAuthnCredential & { readonly attestedAaguid: string | null }) | null {
 	const sealed = read.passkeys.find(
 		(passkey) =>
 			passkey.id === stored.id &&
 			equalsInConstantTime(passkey.credentialId, stored.credentialId) &&
 			equalsInConstantTime(passkey.publicKey, stored.publicKey),
 	);
-	return sealed === undefined ? null : { ...stored, publicKey: sealed.publicKey };
+	return sealed === undefined
+		? null
+		: { ...stored, publicKey: sealed.publicKey, attestedAaguid: sealed.attestedAaguid };
+}
+
+/** the AAGUID a registered credential is attested as, or null where its chain did not verify */
+export function attestedAaguidOfRegistered(
+	credential: RegisteredWebAuthnCredential,
+): string | null {
+	return credential.attestationVerified ? credential.aaguid : null;
+}
+
+//an authenticator whose chain did not verify must never satisfy a list whatever aaguid it names (S-INTEG-13)
+export function refuseAnAuthenticatorOutsideTheList(
+	read: SecurityStateRead,
+	credential: RegisteredWebAuthnCredential,
+): void {
+	if (!satisfiesTheAllowlist(read.authenticatorAllowlist, attestedAaguidOfRegistered(credential))) {
+		throw new ConcealedError("authenticator_not_allowed");
+	}
+}
+
+//no sign-in method the list leaves usable may be removed last (E-3850)
+function refuseRemovingTheLastUsablePasskey(read: SecurityStateRead, removedId: string): void {
+	const allowlist = read.authenticatorAllowlist;
+	if (allowlist === null) {
+		return;
+	}
+	const usable = read.passkeys.filter((passkey) =>
+		satisfiesTheAllowlist(allowlist, passkey.attestedAaguid),
+	);
+	const removesAUsableOne = usable.some((passkey) => passkey.id === removedId);
+	const othersRemain =
+		read.password !== null ||
+		read.identities.length > 0 ||
+		usable.some((passkey) => passkey.id !== removedId);
+	if (removesAUsableOne && !othersRemain) {
+		throw new VelveError("last_sign_in_method");
+	}
 }
 
 const DEFAULT_SCHEMA = "velve";
@@ -195,14 +297,16 @@ async function verifiedOrRejected<T>(verify: () => Promise<T>): Promise<T> {
 export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthnService {
 	const settings = webAuthnSettingsOf(options.webauthn);
 	const schema = options.schema ?? DEFAULT_SCHEMA;
-	const challenges: WebAuthnChallenges = createWebAuthnChallenges({
-		driver: options.driver,
-		schema,
-		keys: options.keys,
-		...(options.reportTokenBindingRefusal === undefined
-			? {}
-			: { reportTokenBindingRefusal: options.reportTokenBindingRefusal }),
-	});
+	const challengesOn = (driver: Driver): WebAuthnChallenges =>
+		createWebAuthnChallenges({
+			driver,
+			schema,
+			keys: options.keys,
+			...(options.reportTokenBindingRefusal === undefined
+				? {}
+				: { reportTokenBindingRefusal: options.reportTokenBindingRefusal }),
+		});
+	const challenges = challengesOn(options.driver);
 	const credentials: WebAuthnCredentialRepository = createWebAuthnCredentialRepository({
 		driver: options.driver,
 		schema,
@@ -212,19 +316,41 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 		challengeToken: string;
 		purpose: "register" | "authenticate";
 		userId: string | null;
+		pendingSha256?: Uint8Array;
 	}): Promise<void> {
 		if (!(await challenges.consume(input))) {
 			throw new ConcealedError("challenge_not_found");
 		}
 	}
 
+	//a passkey still held by a recovery whose waiting period ended becomes usable at its first sign-in (E-3768)
+	async function findOrActivateCredential(assertion: {
+		readonly credentialId: Uint8Array<ArrayBuffer>;
+		readonly challengeToken: string;
+		readonly response: AuthenticationResponseJSON;
+	}): Promise<StoredWebAuthnCredential | null> {
+		const { credentialId } = assertion;
+		const stored = await credentials.findCredentialByCredentialId({ credentialId });
+		if (stored !== null || options.activateDuePasskeyRecovery === undefined) {
+			return stored;
+		}
+		await options.activateDuePasskeyRecovery(credentialId, async (held) => {
+			if (!equalsInConstantTime(held.credentialId, credentialId)) {
+				throw new ConcealedError("credential_unknown");
+			}
+			await verifiedSignature({ ...assertion, publicKey: held.publicKey });
+		});
+		return credentials.findCredentialByCredentialId({ credentialId });
+	}
+
 	async function issueAuthenticationChallenge(
-		subject: string | null,
+		subject: { userId: string; pendingSha256: Uint8Array } | null,
 		allowCredentials: CredentialDescriptor[] | undefined,
 	): Promise<WebAuthnAuthenticationChallenge> {
 		const { challengeToken, challengeBytes } = await challenges.issue({
 			purpose: "authenticate",
-			userId: subject,
+			userId: subject?.userId ?? null,
+			...(subject === null ? {} : { pendingSha256: subject.pendingSha256 }),
 		});
 		const publicKeyOptions = await generateAuthenticationOptions({
 			rpID: settings.relyingPartyId,
@@ -235,6 +361,107 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 			...(allowCredentials === undefined ? {} : { allowCredentials }),
 		});
 		return { publicKeyOptions, challengeToken };
+	}
+
+	//an account without a list must be asked for no attestation unless the application asks for every account (E-3841)
+	function attestationRequestedFor(allowlist: readonly string[] | null): "direct" | "none" {
+		const attestation = settings.attestation;
+		return attestation !== null && (attestation.requestForEveryAccount || allowlist !== null)
+			? "direct"
+			: "none";
+	}
+
+	//the list a registration in a session asks attestation for is read from the verified state (S-INTEG-4)
+	async function allowlistToRequestFor(actor: Actor): Promise<readonly string[] | null> {
+		if (settings.attestation === null || settings.attestation.requestForEveryAccount) {
+			return null;
+		}
+		const check = await checkAccount(options.securityState, actor, "change");
+		return check.kind === "usable" ? check.read.authenticatorAllowlist : null;
+	}
+
+	//every registration ceremony asks the authenticator through this one place (E-3766)
+	function registrationOptionsFor(input: {
+		readonly actor: Actor;
+		readonly userName: string;
+		readonly userDisplayName?: string;
+		readonly challengeBytes: Uint8Array<ArrayBuffer>;
+		readonly enrolled: readonly StoredWebAuthnCredential[];
+		readonly userVerification: RegistrationUserVerification;
+		readonly authenticatorAllowlist: readonly string[] | null;
+	}): Promise<PublicKeyCredentialCreationOptionsJSON> {
+		return generateRegistrationOptions({
+			rpID: settings.relyingPartyId,
+			rpName: settings.relyingPartyName,
+			userName: input.userName,
+			userID: utf8ToBytes(input.actor),
+			challenge: input.challengeBytes,
+			timeout: CEREMONY_TIMEOUT_MS,
+			attestationType: attestationRequestedFor(input.authenticatorAllowlist),
+			excludeCredentials: input.enrolled.map(descriptorOf),
+			authenticatorSelection: {
+				//this is the only enrolment ceremony so it must require a resident key (E-483)
+				residentKey: "required",
+				userVerification: input.userVerification,
+			},
+			//the request names credProps itself and does not rest on a dependency default (E-3815)
+			extensions: { credProps: true },
+			...(input.userDisplayName === undefined ? {} : { userDisplayName: input.userDisplayName }),
+		});
+	}
+
+	//every registration ceremony is verified through this one place (E-3766)
+	async function verifiedRegistration(input: {
+		readonly challengeToken: string;
+		readonly response: RegistrationResponseJSON;
+		readonly userVerification: RegistrationUserVerification;
+	}): Promise<RegisteredWebAuthnCredential> {
+		assertOriginIsExpected(input.response.response.clientDataJSON, settings.origins);
+		const objectToVerify = attestationObjectToVerify(input.response.response.attestationObject);
+		const verification = await verifiedOrRejected(() =>
+			verifyRegistrationResponse({
+				response: {
+					...input.response,
+					response: { ...input.response.response, attestationObject: objectToVerify },
+				},
+				expectedChallenge: input.challengeToken,
+				expectedOrigin: [...settings.origins],
+				expectedRPID: settings.relyingPartyId,
+				requireUserPresence: true,
+				requireUserVerification: input.userVerification === "required",
+			}),
+		);
+		if (!verification.verified) {
+			throw new ConcealedError("signature_invalid");
+		}
+		//only a ceremony that verified is told it made no discoverable credential (E-3814)
+		if (settings.requireDiscoverableCredential) {
+			assertClientReportsADiscoverableCredential(input.response);
+		}
+		const {
+			credential,
+			aaguid,
+			userVerified,
+			credentialBackedUp,
+			credentialDeviceType,
+			fmt,
+			attestationObject,
+		} = verification.registrationInfo;
+		const attestedAaguid = await attestedAaguidOf(
+			{ fmt, aaguid: aaguidOf(aaguid), attestationObject },
+			settings.attestation?.trustedRoots ?? null,
+		);
+		return {
+			credentialId: credentialIdBytes(credential.id),
+			publicKey: credential.publicKey,
+			signCount: credential.counter,
+			transports: transportsSentWith(input.response),
+			aaguid: aaguidOf(aaguid),
+			isBackupEligible: credentialDeviceType === "multiDevice",
+			isCurrentlyBackedUp: credentialBackedUp,
+			wasUserVerifiedAtRegistration: userVerified,
+			attestationVerified: attestedAaguid !== null,
+		};
 	}
 
 	async function enrolledDescriptorsOf(owner: CredentialOwner): Promise<CredentialDescriptor[]> {
@@ -266,15 +493,20 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 			});
 			throw new ConcealedError(input.refusal);
 		}
+		//a refusal for the list must come before the signature check and move no counter (S-INTEG-13)
+		if (!satisfiesTheAllowlist(check.read.authenticatorAllowlist, sealed.attestedAaguid)) {
+			throw new ConcealedError("authenticator_not_allowed_on_assertion");
+		}
 		const verified = await verifyAssertion({ ...input, stored: sealed });
 		return { ...verified, authorisedBy: check.authorisedBy };
 	}
 
-	async function verifyAssertion(input: {
-		challengeToken: string;
-		response: AuthenticationResponseJSON;
-		stored: StoredWebAuthnCredential;
-	}): Promise<Omit<VerifiedWebAuthnAssertion, "authorisedBy">> {
+	async function verifiedSignature(input: {
+		readonly challengeToken: string;
+		readonly response: AuthenticationResponseJSON;
+		readonly credentialId: Uint8Array<ArrayBuffer>;
+		readonly publicKey: Uint8Array<ArrayBuffer>;
+	}) {
 		assertOriginIsExpected(input.response.response.clientDataJSON, settings.origins);
 		assertRelyingPartyIsExpected(
 			input.response.response.authenticatorData,
@@ -290,8 +522,8 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 				expectedRPID: settings.relyingPartyId,
 				requireUserVerification: true,
 				credential: {
-					id: encodeBase64Url(input.stored.credentialId),
-					publicKey: input.stored.publicKey,
+					id: encodeBase64Url(input.credentialId),
+					publicKey: input.publicKey,
 					//the verifier is told no counter so a regression becomes a field (E-458)
 					counter: 0,
 				},
@@ -300,13 +532,27 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 		if (!verification.verified) {
 			throw new ConcealedError("signature_invalid");
 		}
+		return verification.authenticationInfo;
+	}
 
-		const { newCounter, credentialBackedUp, credentialDeviceType } =
-			verification.authenticationInfo;
+	async function verifyAssertion(input: {
+		challengeToken: string;
+		response: AuthenticationResponseJSON;
+		stored: StoredWebAuthnCredential;
+	}): Promise<Omit<VerifiedWebAuthnAssertion, "authorisedBy">> {
+		const { newCounter, credentialBackedUp, credentialDeviceType } = await verifiedSignature({
+			challengeToken: input.challengeToken,
+			response: input.response,
+			credentialId: input.stored.credentialId,
+			publicKey: input.stored.publicKey,
+		});
+		//backup eligibility is fixed when a credential is created, so an assertion that reports another is refused (E-3977)
+		if ((credentialDeviceType === "multiDevice") !== input.stored.presented.isBackupEligible) {
+			throw new ConcealedError("backup_eligibility_changed");
+		}
 		const recorded = await credentials.recordAssertion({
 			verified: input.stored,
 			signCount: newCounter,
-			isBackupEligible: credentialDeviceType === "multiDevice",
 			isCurrentlyBackedUp: credentialBackedUp,
 		});
 		if (recorded === null) {
@@ -333,92 +579,121 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 					purpose: "register",
 					userId: actor,
 				});
-				const publicKeyOptions = await generateRegistrationOptions({
-					rpID: settings.relyingPartyId,
-					rpName: settings.relyingPartyName,
+				const publicKeyOptions = await registrationOptionsFor({
+					actor,
 					userName,
-					userID: utf8ToBytes(actor),
-					challenge: challengeBytes,
-					timeout: CEREMONY_TIMEOUT_MS,
-					attestationType: "none",
-					excludeCredentials: enrolled.map(descriptorOf),
-					authenticatorSelection: {
-						//this is the only enrolment ceremony so it must require a resident key (E-483)
-						residentKey: "required",
-						userVerification: settings.registrationUserVerification,
-					},
+					challengeBytes,
+					enrolled,
+					userVerification: settings.registrationUserVerification,
+					authenticatorAllowlist: await allowlistToRequestFor(actor),
 					...(userDisplayName === undefined ? {} : { userDisplayName }),
 				});
 				return { publicKeyOptions, challengeToken };
 			},
 
-			async finish({ actor, challengeToken, response, label }) {
+			async finish({ actor, challengeToken, response, label, change }) {
 				await consumeChallengeOrReject({ challengeToken, purpose: "register", userId: actor });
-				assertOriginIsExpected(response.response.clientDataJSON, settings.origins);
-				const verification = await verifiedOrRejected(() =>
-					verifyRegistrationResponse({
-						response,
-						expectedChallenge: challengeToken,
-						expectedOrigin: [...settings.origins],
-						expectedRPID: settings.relyingPartyId,
-						requireUserPresence: true,
-						requireUserVerification: settings.registrationUserVerification === "required",
-					}),
-				);
-				if (!verification.verified) {
-					throw new ConcealedError("signature_invalid");
-				}
-
-				const { credential, aaguid, userVerified, credentialBackedUp, credentialDeviceType } =
-					verification.registrationInfo;
-				const credentialId = credentialIdBytes(credential.id);
+				const registered = await verifiedRegistration({
+					challengeToken,
+					response,
+					userVerification: settings.registrationUserVerification,
+				});
 				//a registration counts the passkeys of the read under the lock and reseals with the new one (S-INTEG-10)
 				const sealed = await sealChange(options.securityState, actor, {
-					epoch: "keep",
-					write: (tx, read) => {
+					epoch: "raise",
+					write: async (tx, read) => {
+						await change.guard(tx, read);
 						assertBelowCredentialLimit(read, "passkey", options.securityState.limits);
-						return createWebAuthnCredentialRepository({ driver: tx, schema })
-							.insertCredential({
-								actor,
-								credentialId,
-								publicKey: credential.publicKey,
-								signCount: credential.counter,
-								transports: transportsSentWith(response),
-								aaguid: aaguidOf(aaguid),
-								isBackupEligible: credentialDeviceType === "multiDevice",
-								isCurrentlyBackedUp: credentialBackedUp,
-								wasUserVerifiedAtRegistration: userVerified,
-								label,
-							})
+						refuseAnAuthenticatorOutsideTheList(read, registered);
+						const inserted = await createWebAuthnCredentialRepository({ driver: tx, schema })
+							.insertCredential({ actor, ...registered, label })
 							.catch((cause: unknown) => {
 								if (cause instanceof DuplicateWebAuthnCredentialError) {
 									throw new VelveError("webauthn_credential_rejected");
 								}
 								throw cause;
 							});
+						await change.endEverySession(tx);
+						return inserted;
 					},
 					after: (read) => {
 						const components = sealedComponentsOf(read);
 						return {
 							...components,
-							passkeys: [...components.passkeys, { credentialId, publicKey: credential.publicKey }],
+							passkeys: [
+								...components.passkeys,
+								{
+									credentialId: registered.credentialId,
+									publicKey: registered.publicKey,
+									attestedAaguid: attestedAaguidOfRegistered(registered),
+								},
+							],
 						};
 					},
+					afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 				});
 				return { credential: sealed.written };
 			},
 		},
 
-		authenticate: {
-			async start({ pending }) {
-				return issueAuthenticationChallenge(pending.userId, await enrolledDescriptorsOf(pending));
+		recovery: {
+			//the passkeys the account holds are excluded so the authenticator keeps one that still works (E-3766)
+			async start({ transaction, actor, userName, authenticatorAllowlist }) {
+				const enrolled = await createWebAuthnCredentialRepository({
+					driver: transaction,
+					schema,
+				}).listDescriptorsOwnedBy({ owner: actor });
+				const { challengeToken, challengeBytes } = await challengesOn(transaction).issue({
+					purpose: "recover",
+					userId: actor,
+				});
+				const publicKeyOptions = await registrationOptionsFor({
+					actor,
+					userName,
+					challengeBytes,
+					enrolled,
+					userVerification: "required",
+					authenticatorAllowlist,
+				});
+				return { publicKeyOptions, challengeToken };
 			},
 
-			async finish({ pending, challengeToken, response }) {
+			//a passkey that replaces every other way in is registered with user verification whatever the setting (E-3766)
+			async finish({ transaction, challengeToken, response }) {
+				const owner = await challengesOn(transaction).consumeNamingItsOwner({
+					purpose: "recover",
+					challengeToken,
+				});
+				if (owner === null) {
+					throw new ConcealedError("challenge_not_found");
+				}
+				const credential = await verifiedRegistration({
+					challengeToken,
+					response,
+					userVerification: "required",
+				});
+				return { owner, credential };
+			},
+
+			withdraw: ({ transaction, actor }) =>
+				challengesOn(transaction).withdrawEveryChallengeOf({ actor, purpose: "recover" }),
+		},
+
+		authenticate: {
+			//the challenge is bound to the pending sign-in that starts it, not to the whole account (E-3994)
+			async start({ pending, pendingToken }) {
+				return issueAuthenticationChallenge(
+					{ userId: pending.userId, pendingSha256: hashPendingToken(pendingToken) },
+					await enrolledDescriptorsOf(pending),
+				);
+			},
+
+			async finish({ pending, pendingToken, challengeToken, response }) {
 				await consumeChallengeOrReject({
 					challengeToken,
 					purpose: "authenticate",
 					userId: pending.userId,
+					pendingSha256: hashPendingToken(pendingToken),
 				});
 				const stored = await credentials.findOwnedCredentialByCredentialId({
 					credentialId: credentialIdBytes(response.id),
@@ -447,8 +722,10 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 					purpose: "authenticate",
 					userId: null,
 				});
-				const stored = await credentials.findCredentialByCredentialId({
+				const stored = await findOrActivateCredential({
 					credentialId: credentialIdBytes(response.id),
+					challengeToken,
+					response,
 				});
 				if (stored === null) {
 					throw new ConcealedError("credential_unknown");
@@ -477,21 +754,30 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 			return { credential };
 		},
 
-		async remove({ actor, credentialId }) {
+		async remove({ actor, credentialId, change }) {
 			//deletion goes through the one path that counts what is left first (E-460)
 			await sealChange(options.securityState, actor, {
-				epoch: "keep",
-				write: (tx) =>
-					removeSignInMethod({
+				epoch: "raise",
+				write: async (tx, read) => {
+					await change.guard(tx, read);
+					//another account's passkey and an invented one are no passkey of this account (E-3955)
+					if (!read.passkeys.some((passkey) => passkey.id === credentialId)) {
+						throw new VelveError("factor_not_enrolled");
+					}
+					refuseRemovingTheLastUsablePasskey(read, credentialId);
+					await removeSignInMethod({
 						driver: tx,
 						schema,
 						actor,
 						removing: { method: "webauthn_credential", credentialId },
-					}),
+					});
+					await change.endEverySession(tx);
+				},
 				after: (read) =>
 					componentsAfter(read, {
 						passkeys: read.passkeys.filter((passkey) => passkey.id !== credentialId),
 					}),
+				afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 			});
 		},
 	};

@@ -42,10 +42,10 @@ async function storedCounterOf(actor: Actor): Promise<number> {
 }
 
 async function signInWith(account: Actor, authenticator: VirtualAuthenticator, signCount: number) {
-	const pending = await beginSecondFactor(fixture, account);
-	const started = await fixture.service.authenticate.start({ pending });
+	const held = await beginSecondFactor(fixture, account);
+	const started = await fixture.service.authenticate.start(held);
 	return fixture.service.authenticate.finish({
-		pending,
+		...held,
 		challengeToken: started.challengeToken,
 		response: await authenticator.assert({ challenge: started.challengeToken, signCount }),
 	});
@@ -68,13 +68,11 @@ describe("the stored signature counter under assertions that read the same row",
 		await repository.recordAssertion({
 			verified: readByBoth,
 			signCount: 40,
-			isBackupEligible: false,
 			isCurrentlyBackedUp: false,
 		});
 		const second = await repository.recordAssertion({
 			verified: readByBoth,
 			signCount: 3,
-			isBackupEligible: false,
 			isCurrentlyBackedUp: false,
 		});
 
@@ -111,7 +109,6 @@ describe("the stored signature counter under assertions that read the same row",
 			}).recordAssertion({
 				verified: readByOriginal,
 				signCount: 12,
-				isBackupEligible: false,
 				isCurrentlyBackedUp: false,
 			});
 			originalHasWritten();

@@ -1,10 +1,12 @@
 import type {
+	AuthenticationExtensionsClientOutputs,
 	AuthenticationResponseJSON,
 	AuthenticatorAssertionResponseJSON,
 	AuthenticatorAttestationResponseJSON,
 	AuthenticatorTransportFuture,
 	RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { VelveError } from "../../http/error-map.js";
 import {
 	arrayOf,
 	isRecord,
@@ -13,8 +15,8 @@ import {
 	oneOf,
 	optional,
 	string,
-	unknownRecord,
 } from "../../http/validators.js";
+import { codePointCount } from "../../identity/fold.js";
 
 interface Validator<T> {
 	parse(raw: unknown): T;
@@ -83,12 +85,19 @@ const assertionResponseShape = {
 	userHandle: optional(string()),
 } satisfies DeclaresEveryFieldOf<AuthenticatorAssertionResponseJSON>;
 
+//extension output is unsigned and passes through as sent, since credProps is judged where it is read (E-3812)
+const reportedAsSent: Validator<unknown> = { parse: (raw) => raw };
+
+function extensionResultsAsSent(results: unknown): AuthenticationExtensionsClientOutputs {
+	return results as AuthenticationExtensionsClientOutputs;
+}
+
 const registrationShape = {
 	id: string(),
 	rawId: string(),
 	response: openObject(attestationResponseShape),
 	authenticatorAttachment: optional(string()),
-	clientExtensionResults: unknownRecord(),
+	clientExtensionResults: reportedAsSent,
 	type: oneOf("public-key"),
 } satisfies DeclaresEveryFieldOf<RegistrationResponseJSON>;
 
@@ -97,7 +106,7 @@ const authenticationShape = {
 	rawId: string(),
 	response: openObject(assertionResponseShape),
 	authenticatorAttachment: optional(string()),
-	clientExtensionResults: unknownRecord(),
+	clientExtensionResults: reportedAsSent,
 	type: oneOf("public-key"),
 } satisfies DeclaresEveryFieldOf<AuthenticationResponseJSON>;
 
@@ -114,7 +123,7 @@ export function registrationResponse(): Validator<RegistrationResponseJSON> {
 			return withoutInheritance({
 				id: parsed.id,
 				rawId: parsed.rawId,
-				clientExtensionResults: parsed.clientExtensionResults,
+				clientExtensionResults: extensionResultsAsSent(parsed.clientExtensionResults),
 				type: parsed.type,
 				response: withoutInheritance(known === undefined ? rest : { ...rest, transports: known }),
 			});
@@ -129,10 +138,40 @@ export function authenticationResponse(): Validator<AuthenticationResponseJSON> 
 			return withoutInheritance({
 				id: parsed.id,
 				rawId: parsed.rawId,
-				clientExtensionResults: parsed.clientExtensionResults,
+				clientExtensionResults: extensionResultsAsSent(parsed.clientExtensionResults),
 				type: parsed.type,
 				response: withoutInheritance(parsed.response),
 			});
+		},
+	};
+}
+
+//authenticators keep at least 64 characters of a name, and a label is stored and listed back (E-3964)
+const MAXIMUM_LABEL_CHARACTERS = 64;
+//a label is shown in a list, so nothing in it reorders, hides or breaks the text around it (E-3964)
+const INVISIBLE_OR_BREAKING = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+
+function isAcceptableLabel(label: string): boolean {
+	const characters = codePointCount(label);
+	return (
+		characters <= MAXIMUM_LABEL_CHARACTERS &&
+		!INVISIBLE_OR_BREAKING.test(label) &&
+		VISIBLE.test(label)
+	);
+}
+
+/** a passkey's name: one to 64 characters, at least one of them visible and none a control, format or line-breaking one */
+export function passkeyLabel(): Validator<string> {
+	const text = string();
+	return {
+		parse: (raw) => {
+			const label = text.parse(raw);
+			if (!isAcceptableLabel(label)) {
+				throw new VelveError("invalid_input");
+			}
+			return label;
 		},
 	};
 }

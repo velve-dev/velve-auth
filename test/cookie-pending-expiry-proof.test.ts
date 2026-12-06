@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
@@ -60,9 +60,10 @@ describe("the pending-state cookie (S-COOKIE-3, T-COOKIE-3)", () => {
 		const signedUp = await mounted.handler(
 			postTo("/sign-up", { email: "pending-expiry@example.com", password: PROOF_PASSWORD }),
 		);
+		await confirmAddressOf(mounted, "pending-expiry@example.com");
 		const sessionCookie = setCookieNamed(signedUp, DEFAULT_COOKIE_NAMES.session);
 		const { user } = (await signedUp.json()) as { user: { id: string } };
-		const secretBase32 = await enrolTotp(mounted.handler, clock, sessionCookie?.value ?? "");
+		const { secretBase32 } = await enrolTotp(mounted.handler, clock, sessionCookie?.value ?? "");
 
 		const firstFactor = await mounted.handler(
 			postTo("/sign-in/password", {

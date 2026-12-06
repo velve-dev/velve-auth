@@ -99,6 +99,8 @@ interface Purpose {
 	/** Signs an account up and mints one token of this purpose for it. */
 	readonly issue: (label: string) => Promise<{ userId: string; token: string }>;
 	readonly redeem: (token: string) => Request;
+	/** a link into the account is retired by user.disable and stays stored, refused, until it expires (E-3975) */
+	readonly retiredByDisable: boolean;
 }
 
 const PURPOSES: readonly Purpose[] = [
@@ -112,6 +114,7 @@ const PURPOSES: readonly Purpose[] = [
 			return { userId, token: lastToken("magic_link") };
 		},
 		redeem: (token) => postTo("/sign-in/magic-link/redeem", { token }),
+		retiredByDisable: true,
 	},
 	{
 		purpose: "email_verify",
@@ -124,6 +127,7 @@ const PURPOSES: readonly Purpose[] = [
 			return { userId, token: lastToken("email_verification") };
 		},
 		redeem: (token) => postTo("/email/redeem-verification", { token }),
+		retiredByDisable: false,
 	},
 	{
 		purpose: "email_change",
@@ -140,36 +144,40 @@ const PURPOSES: readonly Purpose[] = [
 			return { userId, token: lastToken("email_change") };
 		},
 		redeem: (token) => postTo("/email/redeem-change", { token }),
+		retiredByDisable: false,
 	},
 ];
 
-describe.each(PURPOSES)("a $purpose token on a disabled account", ({ purpose, issue, redeem }) => {
-	it("is spent, so it does nothing once the account is enabled", async () => {
-		const { userId, token } = await issue("spent");
-		const before = await accountRowOf(userId);
-		expect(await standingTokensOf(userId, purpose)).toBe(1);
+describe.each(PURPOSES)(
+	"a $purpose token on a disabled account",
+	({ purpose, issue, redeem, retiredByDisable }) => {
+		it("is refused while disabled and after the enable, so it does nothing", async () => {
+			const { userId, token } = await issue("spent");
+			const before = await accountRowOf(userId);
+			expect(await standingTokensOf(userId, purpose)).toBe(1);
 
-		await mounted.auth.user.disable({ userId, reason: "the test disables it" });
-		const whileDisabled = await mounted.handler(redeem(token));
+			await mounted.auth.user.disable({ userId, reason: "the test disables it" });
+			const whileDisabled = await mounted.handler(redeem(token));
 
-		expect(whileDisabled.status).toBe(400);
-		expect(await standingTokensOf(userId, purpose)).toBe(0);
+			expect(whileDisabled.status).toBe(400);
+			expect(await standingTokensOf(userId, purpose)).toBe(retiredByDisable ? 1 : 0);
 
-		await mounted.auth.user.enable({ userId });
-		const afterEnable = await mounted.handler(redeem(token));
+			await mounted.auth.user.enable({ userId });
+			const afterEnable = await mounted.handler(redeem(token));
 
-		expect(afterEnable.status).toBe(400);
-		expect(afterEnable.headers.getSetCookie()).toStrictEqual([]);
-		expect(await accountRowOf(userId)).toStrictEqual(before);
-	});
+			expect(afterEnable.status).toBe(400);
+			expect(afterEnable.headers.getSetCookie()).toStrictEqual([]);
+			expect(await accountRowOf(userId)).toStrictEqual(before);
+		});
 
-	it("answers byte for byte as an invented token", async () => {
-		const { userId, token } = await issue("bytes");
+		it("answers byte for byte as an invented token", async () => {
+			const { userId, token } = await issue("bytes");
 
-		await mounted.auth.user.disable({ userId, reason: "the test disables it" });
-		const whileDisabled = await rawAnswer(await mounted.handler(redeem(token)));
-		const invented = await rawAnswer(await mounted.handler(redeem(AN_INVENTED_TOKEN)));
+			await mounted.auth.user.disable({ userId, reason: "the test disables it" });
+			const whileDisabled = await rawAnswer(await mounted.handler(redeem(token)));
+			const invented = await rawAnswer(await mounted.handler(redeem(AN_INVENTED_TOKEN)));
 
-		expect(whileDisabled).toBe(invented);
-	});
-});
+			expect(whileDisabled).toBe(invented);
+		});
+	},
+);

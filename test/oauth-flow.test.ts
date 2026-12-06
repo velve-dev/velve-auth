@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Driver } from "../src/core/db/driver.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { ID_TOKEN_SIGNATURE_ALGORITHMS } from "../src/core/oauth/id-token.js";
-import { automaticLinkIsAllowed } from "../src/core/oauth/linking.js";
 import type { VelvePlugin } from "../src/core/plugin/config.js";
 import type { SessionConfig } from "../src/core/session/config.js";
 import { createVelveAuth, registerPluginErrorCodes, VelveError } from "../src/index.js";
@@ -52,7 +51,6 @@ async function mountWith(input: {
 	readonly trusted?: boolean;
 	readonly storeTokens?: boolean;
 	readonly responseMode?: "query" | "form_post";
-	readonly omitIssuer?: boolean;
 	readonly plugins?: readonly VelvePlugin[];
 	readonly session?: Partial<SessionConfig>;
 }): Promise<Mounted> {
@@ -67,7 +65,6 @@ async function mountWith(input: {
 			...(input.trusted === undefined ? {} : { trusted: input.trusted }),
 			...(input.storeTokens === undefined ? {} : { storeTokens: input.storeTokens }),
 			...(input.responseMode === undefined ? {} : { responseMode: input.responseMode }),
-			...(input.omitIssuer === undefined ? {} : { omitIssuer: input.omitIssuer }),
 		}),
 		fetch: provider.fetch,
 		...(input.plugins === undefined ? {} : { plugins: input.plugins }),
@@ -278,67 +275,42 @@ describe("S-CSRF-5: the pointer cookie is half of the check", () => {
 	});
 });
 
-describe("S-LINK-2: all three conditions, and never two of them", () => {
-	it("allows the link only where every condition holds", () => {
-		const cases = [false, true].flatMap((first) =>
-			[false, true].flatMap((second) =>
-				[false, true].map((third) => ({
-					providerReportsTheAddressVerified: first,
-					localAccountHasEmailVerifiedAt: second,
-					providerIsTrusted: third,
-				})),
-			),
-		);
-
-		expect(cases).toHaveLength(8);
-		expect(cases.filter(automaticLinkIsAllowed)).toStrictEqual([
-			{
-				providerReportsTheAddressVerified: true,
-				localAccountHasEmailVerifiedAt: true,
-				providerIsTrusted: true,
-			},
-		]);
-	});
-
-	it("does not join an unverified local account even from a trusted provider", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
+describe("S-LINK-2: a new identity never joins an existing account by its address", () => {
+	/**
+	 * The automatic link of the three conditions is gone (E-3895): whatever the local account's
+	 * verification state and whether or not the provider is trusted, a sign-in through a subject
+	 * nobody linked answers identity_link_required and writes neither identity nor session.
+	 */
+	it.each([
+		{ localVerified: false, trusted: false },
+		{ localVerified: false, trusted: true },
+		{ localVerified: true, trusted: false },
+		{ localVerified: true, trusted: true },
+	])("refuses with identity_link_required for %o", async ({ localVerified, trusted }) => {
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted });
 		await mounted.auth.connection.query(
-			`INSERT INTO ${mounted.auth.schema}.user (email) VALUES ($1)`,
+			`INSERT INTO ${mounted.auth.schema}.user (email, email_verified_at) VALUES ($1, ${localVerified ? "now()" : "NULL"})`,
 			["signed.in@example.com"],
 		);
 		await resealEveryAccount(mounted);
 		const refused = await mounted.auth.handler(callbackRequest(await start(mounted)));
 
-		expect(refused.status).toBe(400);
+		expect(refused.status).toBe(409);
+		expect(await refused.json()).toMatchObject({ error: { code: "identity_link_required" } });
+		expect(sessionCookieOf(refused)).toBeNull();
 		expect(await countRows(mounted, "identity")).toBe(0);
+		expect(await countRows(mounted, "session")).toBe(0);
 		expect(await countRows(mounted, "user")).toBe(1);
 	});
 
-	it("joins a verified local account from a trusted provider", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
-		await mounted.auth.connection.query(
-			`INSERT INTO ${mounted.auth.schema}.user (email, email_verified_at) VALUES ($1, now())`,
-			["signed.in@example.com"],
+	it("contains no code that joins an existing account by address", () => {
+		const service = readFileSync(
+			fileURLToPath(new URL("../src/core/oauth/service.ts", import.meta.url)),
+			"utf8",
 		);
-		await resealEveryAccount(mounted);
-		const response = await mounted.auth.handler(callbackRequest(await start(mounted)));
 
-		expect(response.status).toBe(302);
-		expect(await countRows(mounted, "user")).toBe(1);
-		expect(await countRows(mounted, "identity")).toBe(1);
-	});
-
-	it("refuses to join a verified local account from a provider that is not trusted", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
-		await mounted.auth.connection.query(
-			`INSERT INTO ${mounted.auth.schema}.user (email, email_verified_at) VALUES ($1, now())`,
-			["signed.in@example.com"],
-		);
-		await resealEveryAccount(mounted);
-		const refused = await mounted.auth.handler(callbackRequest(await start(mounted)));
-
-		expect(refused.status).toBe(400);
-		expect(await countRows(mounted, "identity")).toBe(0);
+		expect(service).not.toMatch(/AutomaticLink|theJoinableAccount/);
+		expect(service).toContain('throw new VelveError("identity_link_required")');
 	});
 });
 
@@ -391,11 +363,12 @@ describe("S-LINK-5: no address is invented", () => {
 	});
 });
 
-describe("S-LINK-2, condition one: the verified flag is a boolean", () => {
+describe("E-558: the verified flag is a boolean", () => {
 	/**
 	 * `"true"` and `1` were accepted once, from memory of provider payloads rather than from any
-	 * clause; OpenID Connect Core §5.1 makes the claim a boolean. It is the first of the three
-	 * conditions, so the wide reading was the condition read widely (E-579).
+	 * clause; OpenID Connect Core §5.1 makes the claim a boolean. It was the first of the three
+	 * conditions of the automatic link E-3895 removed, and it still decides whether a trusted
+	 * provider verifies the address of the account it signs up (E-579, E-558).
 	 */
 	it("stores the flag as false when the provider spells it as a string", async () => {
 		const mounted = await mountWith({
@@ -416,21 +389,24 @@ describe("S-LINK-2, condition one: the verified flag is a boolean", () => {
 		expect(user?.email_verified_at).toBeNull();
 	});
 
-	it("joins no verified account when the provider spells the flag as a number", async () => {
+	it("verifies no address when the provider spells the flag as a number", async () => {
 		const mounted = await mountWith({
 			claims: { sub: "number-flag", email: "number.flag@example.com", email_verified: 1 },
 			trusted: true,
 		});
-		await mounted.auth.connection.query(
-			`INSERT INTO ${mounted.auth.schema}.user (email, email_verified_at) VALUES ($1, now())`,
-			["number.flag@example.com"],
+		const answered = await mounted.auth.handler(callbackRequest(await start(mounted)));
+		const [identity] = await mounted.auth.connection.query<{ provider_email_verified: boolean }>(
+			`SELECT provider_email_verified FROM ${mounted.auth.schema}.identity`,
+			[],
 		);
-		await resealEveryAccount(mounted);
-		const refused = await mounted.auth.handler(callbackRequest(await start(mounted)));
+		const [user] = await mounted.auth.connection.query<{ email_verified_at: Date | null }>(
+			`SELECT email_verified_at FROM ${mounted.auth.schema}.user`,
+			[],
+		);
 
-		expect(refused.status).toBe(400);
-		expect(await countRows(mounted, "identity")).toBe(0);
-		expect(await countRows(mounted, "user")).toBe(1);
+		expect(answered.status).toBe(302);
+		expect(identity?.provider_email_verified).toBe(false);
+		expect(user?.email_verified_at).toBeNull();
 	});
 });
 
@@ -549,46 +525,10 @@ describe("S-KEY-7: the ID token is verified against the JWKS", () => {
 	});
 });
 
-describe("RFC 9207 where the issuer is the tenant's (section 1 C60)", () => {
-	function callbackCarrying(flow: StartedFlow, iss: string): Request {
-		return requestTo(
-			`/sign-in/oauth/callback/stubby?code=${codeCarrying(flow.nonce)}&state=${encodeURIComponent(flow.state)}&iss=${encodeURIComponent(iss)}`,
-			{ method: "GET", cookie: `__Host-velve_oauth_state=${flow.pointer}` },
-		);
-	}
-
-	it("lets the signed token answer for the `iss` a provider without one cannot", async () => {
-		const mounted = await mountWith({
-			claims: VERIFIED_CLAIMS,
-			openIdConnect: true,
-			omitIssuer: true,
-		});
-		const answered = await mounted.auth.handler(
-			callbackCarrying(await start(mounted), "https://provider.example"),
-		);
-
-		expect(answered.status).toBe(302);
-		expect(await countRows(mounted, "identity")).toBe(1);
-	});
-
-	it("refuses an `iss` the signed token does not carry", async () => {
-		const mounted = await mountWith({
-			claims: VERIFIED_CLAIMS,
-			openIdConnect: true,
-			omitIssuer: true,
-		});
-		const refused = await mounted.auth.handler(
-			callbackCarrying(await start(mounted), "https://another-tenant.example"),
-		);
-
-		expect(refused.status).toBe(400);
-		expect(await countRows(mounted, "identity")).toBe(0);
-	});
-});
-
+//an account adds an identity only once its address is confirmed, which a trusted provider does at once (S-LINK-10)
 describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	it("links the identity and re-issues the session", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const firstSession = sessionCookieOf(signedIn) ?? "";
 
@@ -610,7 +550,11 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	 * replaced therefore comes from the flow row, not from the callback's cookie (E-582).
 	 */
 	it("replaces the session when the linking callback carries no session cookie", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, responseMode: "form_post" });
+		const mounted = await mountWith({
+			claims: VERIFIED_CLAIMS,
+			trusted: true,
+			responseMode: "form_post",
+		});
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const firstSession = sessionCookieOf(signedIn) ?? "";
 
@@ -639,7 +583,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 
 	/** The same hole in a `sessionSameSite: "strict"` installation, where even the GET carries no cookie. */
 	it("replaces the session when the redirect callback carries no session cookie", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const firstSession = sessionCookieOf(signedIn) ?? "";
 
@@ -654,13 +598,13 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 
 	/**
 	 * The case the two above cannot see: both begin with one session, so neither tells replacing the
-	 * one from revoking them all. `TRUST_LEVEL_EVENT_REVOKES_OTHER_SESSIONS` states
-	 * `identity_linked: false` and S-FIX-6 names only the two credential changes; this is what says
-	 * so in the database (E-588). The callback carries no session cookie, so the row that goes is
+	 * one from revoking them all. A link is a change of the account's ways in, so it ends the other
+	 * device's session as well (S-FIX-9, E-588), and `TRUST_LEVEL_EVENT_REVOKES_OTHER_SESSIONS`
+	 * states `identity_linked: true`. The callback carries no session cookie, so the replaced row is
 	 * named by `oauth_flow.link_from_session_id` and by nothing the request could carry.
 	 */
-	it("replaces the session the link began in and leaves the other device signed in", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+	it("replaces the session the link began in and ends the other device's session", async () => {
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const deviceA =
 			sessionCookieOf(await mounted.auth.handler(callbackRequest(await start(mounted)))) ?? "";
 		const deviceB =
@@ -671,7 +615,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 		const linkFlow = await startLink(mounted, deviceB);
 		const linked = await mounted.auth.handler(callbackRequest(linkFlow));
 
-		const stillSignedIn = await mounted.auth.handler(
+		const otherDevice = await mounted.auth.handler(
 			requestTo("/session", { method: "GET", cookie: deviceA }),
 		);
 		const replaced = await mounted.auth.handler(
@@ -680,8 +624,8 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 
 		expect(linked.status).toBe(302);
 		expect(sessionCookieOf(linked)).not.toBe(deviceB);
-		expect(await countRows(mounted, "session")).toBe(2);
-		expect(await stillSignedIn.json()).not.toBeNull();
+		expect(await countRows(mounted, "session")).toBe(1);
+		expect(await otherDevice.json()).toBeNull();
 		expect(await replaced.json()).toBeNull();
 	});
 
@@ -703,7 +647,11 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 						: Promise.resolve(),
 			},
 		};
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, plugins: [linkguard] });
+		const mounted = await mountWith({
+			claims: VERIFIED_CLAIMS,
+			trusted: true,
+			plugins: [linkguard],
+		});
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 
@@ -729,7 +677,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	 * linking rule over an account the caller already proved nothing about (E-588).
 	 */
 	it("refuses a link flow whose row names no session", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 
@@ -754,7 +702,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	 * beyond having held one (E-961).
 	 */
 	it("refuses a link flow whose session was revoked while it was outstanding", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 
@@ -775,7 +723,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	});
 
 	it("refuses a link flow whose session signed out while it was outstanding", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 
@@ -798,7 +746,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	 * password set with a flow in flight must leave the flow unredeemable (E-961).
 	 */
 	it("refuses a link flow whose session a credential change replaced", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 
@@ -825,7 +773,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	 * session yielded two live sessions; n flows yielded n (E-962).
 	 */
 	it("refuses the second of two flows started from the same session", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 
@@ -858,6 +806,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	it("refuses a link flow whose session expired while it was outstanding", async () => {
 		const mounted = await mountWith({
 			claims: VERIFIED_CLAIMS,
+			trusted: true,
 			session: {
 				idleTimeout: "2s",
 				absoluteTimeout: "3s",
@@ -890,7 +839,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 
 	/** The idle deadline alone is enough; the row is unswept either way. */
 	it("refuses a link flow whose session passed only its idle deadline", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 
@@ -939,11 +888,12 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 				configFor({
 					database: watched,
 					schema,
-					oauth: oauthConfigFor({ openIdConnect: false }),
+					oauth: oauthConfigFor({ openIdConnect: false, trusted: true }),
 					fetch: provider.fetch,
 					plugins: [recorder],
 				}),
 			),
+			{ connectionAddress: () => "192.0.2.1" },
 		);
 
 		const flowOf = async (path: string, cookie?: string): Promise<StartedFlow> => {
@@ -987,7 +937,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	 * L-13 counts as a way in that survives the account being re-enabled (E-976).
 	 */
 	it("refuses a link flow whose account was disabled while it was outstanding", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 
@@ -1017,7 +967,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 
 	/** The same missing question on the sign-in path, which answered 302 and inserted a row that then resolved 403. */
 	it("refuses an OAuth sign-in against an account that is already disabled", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		await mounted.auth.handler(callbackRequest(await start(mounted)));
 		await mounted.auth.connection.query(
 			`UPDATE ${mounted.auth.schema}.user SET disabled_at = now()`,
@@ -1041,7 +991,7 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	 * seventeen methods (E-979).
 	 */
 	it("refuses to re-link an identity the account already holds, and re-issues nothing", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		const signedIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const session = sessionCookieOf(signedIn) ?? "";
 		const [before] = await mounted.auth.connection.query<{ created_at: Date; id: string }>(
@@ -1070,10 +1020,14 @@ describe("linking inside a session (3.15 B.7, S-LINK-7)", () => {
 	});
 
 	it("refuses to move an identity that belongs to another account", async () => {
-		const mounted = await mountWith({ claims: VERIFIED_CLAIMS });
+		const mounted = await mountWith({ claims: VERIFIED_CLAIMS, trusted: true });
 		await mounted.auth.handler(callbackRequest(await start(mounted)));
 
-		mounted.provider.reportClaims({ sub: "the-other-account", email: "other@example.com" });
+		mounted.provider.reportClaims({
+			sub: "the-other-account",
+			email: "other@example.com",
+			email_verified: true,
+		});
 		const secondSignIn = await mounted.auth.handler(callbackRequest(await start(mounted)));
 		const secondSession = sessionCookieOf(secondSignIn) ?? "";
 

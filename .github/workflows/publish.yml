@@ -1,13 +1,18 @@
 name: Publish
 
-# A push to main publishes the version package.json states, unless npm already has it.
-# npm trusts this file by name through trusted publishing, so no npm credential is stored.
-# Renaming this file stops publishing.
+# A push to main publishes the version package.json states, unless the registry already has it
+# (E-3540). npm accepts the publish through trusted publishing: it trusts this file, by its name
+# publish.yml, in velve-dev/velve-auth, and takes GitHub's OIDC token as the proof, so no registry
+# credential is stored anywhere. The filename is part of the registration on npmjs.com, so renaming
+# this file stops publishing and nothing in this repository can see that. The registration also
+# names the deployment environment npm-publish, which the repository restricts to main, so a run of
+# this file on any other ref is refused a token npm accepts.
 on:
   push:
     branches: [main]
 
-# One publish at a time; a second push waits.
+# One publish at a time, and none cancelled halfway: a second push waits, and finds its version
+# already on the registry when the first one published it (E-3541).
 concurrency:
   group: publish
   cancel-in-progress: false
@@ -16,8 +21,10 @@ permissions:
   contents: read
 
 jobs:
-  # Decide first whether there is anything to publish. `npm view` prints nothing for a missing
-  # version, answers E404 for an unknown package, and any other failure fails the job.
+  # Whether there is anything to publish is decided first and cheaply, so a merge that raises no
+  # version runs none of the verification below. `npm view` of a version the registry lacks prints
+  # nothing and exits zero, a package it has never seen answers E404, and any other failure fails
+  # this job rather than reading as absent (E-3541).
   decide:
     runs-on: ubuntu-latest
     outputs:
@@ -26,6 +33,8 @@ jobs:
       dist_tag: ${{ steps.dist_tag.outputs.value }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -49,13 +58,15 @@ jobs:
           echo "$NAME@$VERSION published: $PUBLISHED"
           echo "published=$PUBLISHED" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      # `pnpm run`, because `pnpm dist-tag` runs pnpm's own command.
+      # `pnpm run`, because `pnpm dist-tag` runs pnpm's own registry query instead (E-1881).
       - name: Decide the dist-tag from the version
         id: dist_tag
         run: pnpm run release-dist-tag
 
-  # The whole gate, the release tier and the tag check on the commit being published. The gate
-  # runs as `pnpm gate`, because calling ci.yml would share its concurrency group.
+  # The whole gate and the release tier section 6 puts before every release, on the commit being
+  # published, and the tag about to be cut against the manifest. The gate runs as `pnpm gate`
+  # rather than by calling ci.yml, whose concurrency group a call from here would share with its
+  # own run on the same push, so that one of the two cancelled the other (E-3542).
   verify:
     needs: decide
     if: needs.decide.outputs.published == 'false'
@@ -79,9 +90,11 @@ jobs:
       VERSION: ${{ needs.decide.outputs.version }}
       DIST_TAG: ${{ needs.decide.outputs.dist_tag }}
     steps:
+      # Some tests read the history behind origin/main.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -92,41 +105,90 @@ jobs:
       - run: ./tools/start-dex.sh
       - run: pnpm gate
       - run: pnpm test:release
+      # The tarball is packed here, from the tree the gate and the release tier just ran over, and
+      # handed to the publish job as it is; that job installs, builds and packs nothing.
+      - run: mkdir -p "$RUNNER_TEMP/package"
+      - run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package/velve-auth-${{ needs.decide.outputs.version }}.tgz
+          if-no-files-found: error
+          retention-days: 7
 
+  # The environment is what npm and GitHub hold the publish to: npm accepts the token only from a
+  # job in npm-publish, and GitHub lets only main deploy to it. The ref condition says the same thing
+  # in this file, where a reviewer reads it, and is not what enforces it, because a branch can edit
+  # this file and not those settings.
   publish:
     needs: [decide, verify]
-    if: needs.decide.outputs.published == 'false'
+    if: github.ref == 'refs/heads/main' && needs.decide.outputs.published == 'false'
     runs-on: ubuntu-latest
-    # Only this job gets the OIDC token for npm and write access for the tag push.
+    environment: npm-publish
+    # The OIDC token is what npm trusts in place of a credential, and no other job holds it (E-3540).
+    # This job can write nothing to the repository.
     permissions:
       id-token: write
-      contents: write
     env:
       VERSION: ${{ needs.decide.outputs.version }}
       DIST_TAG: ${{ needs.decide.outputs.dist_tag }}
+    # Every step here can mint the token npm accepts, so no step runs code from a dependency: the
+    # tarball arrives from the verify job and nothing is installed or built.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
-          cache: pnpm
-      # Trusted publishing needs npm 11.5.1 or newer, so an exact npm version is installed.
-      - run: npm install --global npm@11.20.0
-      - run: npm --version
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      # The tag is cut before the publish and pushed after it, so a pushed tag always names a
-      # published version.
-      - name: Cut the annotated tag
+      # Trusted publishing needs npm 11.5.1 or newer. Every Node 26 release bundles one, and this
+      # step refuses the publish if the Node in .node-version ever brings an older npm.
+      - name: Require an npm that supports trusted publishing
+        run: node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(Number(a * 1e6 + b * 1e3 + c < 11005001))' "$(npm --version)"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+      - run: npm publish "$RUNNER_TEMP/package/velve-auth-$VERSION.tgz" --ignore-scripts --provenance --access public --tag "$DIST_TAG"
+
+  # The tag is written once npm accepted the publish, so a tag on the remote always names a version
+  # that is on the registry. This job alone can write to the repository, it holds no OIDC token, and it runs no
+  # action, so the write token reaches only the two API calls that create the annotated tag.
+  tag:
+    needs: [decide, publish]
+    if: github.ref == 'refs/heads/main' && needs.decide.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.decide.outputs.version }}
+    steps:
+      - name: Tag the published commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag --annotate "v$VERSION" --message "v$VERSION"
-      - run: npm publish --provenance --access public --tag "$DIST_TAG"
-      - run: git push origin "refs/tags/v$VERSION"
-      # npm can take minutes to show a new version, so the check waits up to fifteen minutes.
+          TAG_OBJECT=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="v$VERSION" -f message="v$VERSION" -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$TAG_OBJECT"
+
+  # The registry check runs beside the tag rather than before it, so a slow or failing check never
+  # leaves a version npm accepted without its tag. It holds no token beyond reading the repository.
+  registry:
+    needs: [decide, publish]
+    if: github.ref == 'refs/heads/main' && needs.decide.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    env:
+      DIST_TAG: ${{ needs.decide.outputs.dist_tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      # npm was still processing 2.0.0 when the check's default of 180 s ran out, so the check
+      # after a publish waits fifteen minutes before it calls the version absent (E-3574). It is the
+      # script check:published-version names, run by node so that nothing is installed here.
       - name: Check the registry serves the published version
         env:
           VELVE_REGISTRY_DEADLINE_MS: "900000"
-        run: pnpm check:published-version "$DIST_TAG"
+        run: node tools/check-published-version.mjs "$DIST_TAG"

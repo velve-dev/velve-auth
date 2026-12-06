@@ -4,7 +4,7 @@ import { encodeBase64Url } from "../src/core/keys/base64url.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createVelveAuth, type VelveAuth, type VelvePlugin } from "../src/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { drawTestPassword } from "./password-fixtures.js";
@@ -55,7 +55,13 @@ interface Account {
 
 async function signedUp(auth: VelveAuth<"email">): Promise<Account> {
 	const email = `${randomBytes(6).toString("hex")}@example.com`;
-	const result = await auth.signUp.withPassword({ email, password: PASSWORD, origin: TEST_ORIGIN });
+	const result = await auth.signUp.withPassword({
+		ipAddress: "192.0.2.1",
+		email,
+		password: PASSWORD,
+		origin: TEST_ORIGIN,
+	});
+	await confirmAddressUnder({ connection, schema }, keys, email);
 	return { userId: result.user.id, email, sessionToken: result.sessionToken };
 }
 
@@ -99,7 +105,12 @@ async function delivered(): Promise<void> {
 async function signInStatus(auth: VelveAuth<"email">, account: Account): Promise<string> {
 	try {
 		return (
-			await auth.signIn.password({ email: account.email, password: PASSWORD, origin: TEST_ORIGIN })
+			await auth.signIn.password({
+				ipAddress: "192.0.2.1",
+				email: account.email,
+				password: PASSWORD,
+				origin: TEST_ORIGIN,
+			})
 		).status;
 	} catch (error) {
 		return (error as { code?: string }).code ?? "thrown";
@@ -128,6 +139,7 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		const account = await signedUp(auth);
 		const saved = await saveState(account.userId);
 		await auth.factor.recovery.generate({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: account.sessionToken,
 		});
@@ -145,6 +157,7 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		await delivered();
 		const saved = await saveState(account.userId);
 		await auth.factor.recovery.generate({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
 			sessionToken: account.sessionToken,
 		});
@@ -165,6 +178,7 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		const saved = await saveState(account.userId);
 		anchor.beforeNextAnswer(account.userId, async () => {
 			await auth.factor.recovery.generate({
+				ipAddress: "192.0.2.1",
 				origin: TEST_ORIGIN,
 				sessionToken: account.sessionToken,
 			});
@@ -188,11 +202,14 @@ describe("T-INTEG-6: a state played back to a saved one", () => {
 		const account = await signedUp(auth);
 		await delivered();
 		const learned: boolean[] = [];
+		let { sessionToken } = account;
 		for (let change = 0; change < 5; change += 1) {
-			await auth.factor.recovery.generate({
+			//each generation replaces the session it was asked in (S-FIX-9)
+			({ sessionToken } = await auth.factor.recovery.generate({
+				ipAddress: "192.0.2.1",
 				origin: TEST_ORIGIN,
-				sessionToken: account.sessionToken,
-			});
+				sessionToken,
+			}));
 			await delivered();
 			const stored = await storedSealOf(account.userId);
 			learned.push(

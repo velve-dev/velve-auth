@@ -38,19 +38,23 @@ describe("the advisory lock in the migration runner (E-08)", () => {
 					),
 				);
 
-				const claimed = reports.flatMap((report) => report.appliedVersions).sort();
-				expect(claimed).toEqual([1, 2, 3, 4]);
+				const claimed = reports
+					.flatMap((report) => report.appliedVersions)
+					.sort((left, right) => left - right);
+				expect(claimed).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 				expect(reports.map((report) => report.currentVersion)).toEqual(
-					Array.from({ length: RUNNERS }, () => 4),
+					Array.from({ length: RUNNERS }, () => 10),
 				);
-				expect((await ledgerRows(schema)).map((row) => row.version)).toEqual([1, 2, 3, 4]);
+				expect((await ledgerRows(schema)).map((row) => row.version)).toEqual([
+					1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+				]);
 
 				const [tables] = await observer.query<{ present: number }>(
 					`SELECT count(*)::int AS present FROM information_schema.tables
 					 WHERE table_schema = $1 AND table_type = 'BASE TABLE'`,
 					[schema],
 				);
-				expect(tables?.present).toBe(17);
+				expect(tables?.present).toBe(19);
 			} finally {
 				await Promise.all(connections.map((connection) => connection.close()));
 				await dropSchema(observer, schema);
@@ -73,8 +77,8 @@ describe("the advisory lock in the migration runner (E-08)", () => {
 			);
 
 			expect(reports.map((report) => report.appliedVersions)).toEqual([
-				[1, 2, 3, 4],
-				[1, 2, 3, 4],
+				[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+				[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
 			]);
 		} finally {
 			await Promise.all(connections.map((connection) => connection.close()));

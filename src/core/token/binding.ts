@@ -31,9 +31,21 @@ export type TokenRowContent =
 			readonly sessionEpoch: number;
 			/** the account's attempt generation the row's last booking moved it to */
 			readonly attemptGeneration: number;
+			/** the sealed new password a mailed reset holds back for its second factor, null on every other row */
+			readonly newPassword?: SealedNewPasswordDigest | null;
 	  }
-	| { readonly ceremony: string }
+	| {
+			readonly ceremony: string;
+			/** the pending token hash a second-factor challenge is bound to, null on every other challenge */
+			readonly pendingSha256?: Uint8Array | null;
+	  }
 	| { readonly payload: OneTimeTokenPayload | null };
+
+/** what a pending row's MAC binds of the new password it holds, the ciphertext's SHA-256 and its key version */
+interface SealedNewPasswordDigest {
+	readonly ciphertextSha256: Uint8Array;
+	readonly keyVersion: number;
+}
 
 /** everything a token MAC is taken over */
 export interface TokenBinding {
@@ -194,8 +206,14 @@ function canonicalUuidOf(uuid: string): string {
 
 //the purpose field must tell a session epoch from an attempt count (S-INTEG-9)
 function contentField(content: TokenRowContent): Uint8Array {
+	//a challenge bound to no pending sign-in encodes as it did before the binding existed (E-3994)
 	if ("ceremony" in content) {
-		return textField(content.ceremony);
+		return concatenated([
+			textField(content.ceremony),
+			...(content.pendingSha256 === undefined || content.pendingSha256 === null
+				? []
+				: [bytesField(content.pendingSha256)]),
+		]);
 	}
 	if (!("factors" in content)) {
 		return optionalTextField(canonicalPayloadOf(content.payload));
@@ -211,11 +229,18 @@ function contentField(content: TokenRowContent): Uint8Array {
 			textField(content.absoluteExpiresAtMicros),
 		]);
 	}
+	//a pending row without a new password encodes as it did before the reset held one back (E-3634)
 	return concatenated([
 		listField(content.factors),
 		integerField(content.attempts),
 		integerField(content.sessionEpoch),
 		integerField(content.attemptGeneration),
+		...(content.newPassword === undefined || content.newPassword === null
+			? []
+			: [
+					bytesField(content.newPassword.ciphertextSha256),
+					integerField(content.newPassword.keyVersion),
+				]),
 	]);
 }
 

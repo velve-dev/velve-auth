@@ -68,7 +68,7 @@ beforeAll(async () => {
 			},
 		}),
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }, 60_000);
 
 afterAll(async () => {
@@ -120,6 +120,7 @@ async function accountWithThreeSessions(): Promise<Account> {
 	const otherTokens: string[] = [];
 	for (let other = 0; other < 2; other += 1) {
 		const signedIn = await auth.signIn.password({
+			ipAddress: "192.0.2.1",
 			email,
 			password: OLD_PASSWORD,
 			origin: TEST_ORIGIN,
@@ -129,7 +130,11 @@ async function accountWithThreeSessions(): Promise<Account> {
 		}
 		otherTokens.push(signedIn.sessionToken);
 	}
-	const resolved = await auth.session.resolve({ origin: TEST_ORIGIN, sessionToken: callingToken });
+	const resolved = await auth.session.resolve({
+		ipAddress: "192.0.2.1",
+		origin: TEST_ORIGIN,
+		sessionToken: callingToken,
+	});
 	if (resolved === null) {
 		throw new Error("the session of the sign-up does not resolve");
 	}
@@ -218,7 +223,11 @@ describe("T-RACE-5 — a fault inside the credential change leaves neither effec
 				);
 				expect(await credentialRowOf(account.userId), "the credential row").toBe(credentialBefore);
 				for (const sessionToken of [account.callingToken, ...account.otherTokens]) {
-					const resolved = await auth.session.resolve({ origin: TEST_ORIGIN, sessionToken });
+					const resolved = await auth.session.resolve({
+						ipAddress: "192.0.2.1",
+						origin: TEST_ORIGIN,
+						sessionToken,
+					});
 					expect(resolved?.user.id).toBe(account.userId);
 				}
 				expect(await signInStatus(account.email, NEW_PASSWORD), "the new password").toBe(401);

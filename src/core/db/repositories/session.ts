@@ -54,24 +54,6 @@ const AUTHENTICATION_FACTORS: readonly AuthenticationFactor[] = [
 	"oauth",
 ];
 
-export class PreviousSessionMissingError extends Error {
-	readonly code = "previous_session_missing";
-
-	constructor() {
-		super("the session this re-issue replaces was already gone");
-		this.name = "PreviousSessionMissingError";
-	}
-}
-
-export class SessionOwnerMismatchError extends Error {
-	readonly code = "session_owner_mismatch";
-
-	constructor() {
-		super("a session is replaced only by a session of the same user");
-		this.name = "SessionOwnerMismatchError";
-	}
-}
-
 class NothingRevoked extends Error {
 	constructor() {
 		super("the revocation found no row to remove");
@@ -105,8 +87,18 @@ export interface SessionInsert {
 	readonly absoluteTimeoutMs: number;
 	/** the row id drawn before the issue, where a credential sealed in the same change names it */
 	readonly sessionId?: string;
+	/** what a replacement keeps of the session it replaces */
+	readonly inherits?: InheritedLifetime;
 	/** takes the token MAC over the session epoch and creation time the inserting transaction reads */
 	bindUnder(issue: SessionIssue): Promise<StoredTokenMac>;
+}
+
+/** the part of a replaced session's lifetime its replacement keeps (E-3959) */
+export interface InheritedLifetime {
+	/** the sign-in the freshness window keeps counting from */
+	readonly signedInAt: Date;
+	/** the deadline the replacement never outlives */
+	readonly absoluteExpiresAt: Date;
 }
 
 export interface SessionWithOwner {
@@ -190,12 +182,6 @@ export interface SessionRepository {
 		readonly previous: StoredTokenMac;
 		readonly next: StoredTokenMac;
 	}): Promise<boolean>;
-	//every live session but the excluded ones follows the generation a change under the lock moves (E-3520)
-	rebindToGeneration(input: {
-		readonly actor: Actor;
-		readonly step: GenerationStep;
-		readonly excluding: readonly string[];
-	}): Promise<void>;
 	//a later idle deadline is written only with a MAC over it and over the row it checked first (E-3520)
 	extendIdleDeadline(input: {
 		readonly sessionId: string;
@@ -234,12 +220,6 @@ export interface SessionRepository {
 	//the predicate is the presented secret so its row goes whoever owns it (E-2120)
 	replacePresentedSession(input: {
 		readonly presentedTokenHash: Uint8Array | null;
-		readonly insert: SessionInsert;
-	}): Promise<Session>;
-	//only a live row of an enabled account can authorise its own replacement (E-971)
-	replaceSessionOwnedBy(input: {
-		readonly actor: Actor;
-		readonly previousSessionId: string;
 		readonly insert: SessionInsert;
 	}): Promise<Session>;
 }
@@ -362,9 +342,16 @@ function toSession(row: SessionRowShape, isCurrent: boolean): Session {
 	};
 }
 
+//a replacement keeps the sign-in it counts freshness from and outlives no deadline of the session it replaces (E-3959)
+const ABSOLUTE_DEADLINE = (absolute: string, cap: string) =>
+	`LEAST(${PLUS_SECONDS(absolute)}, ${cap}::timestamptz)`;
+const IDLE_DEADLINE = (idle: string, absolute: string, cap: string) =>
+	`LEAST(${PLUS_SECONDS(idle)}, ${ABSOLUTE_DEADLINE(absolute, cap)})`;
+const CREATION_TIME = (signedInAt: string) => `COALESCE(${signedInAt}::timestamptz, now())`;
+
 //the creation time is the transaction's own so it equals the one the mac was taken over (S-INTEG-9)
-const INSERTED_VALUES = `$1, $2, ${PLUS_SECONDS("$3")},
-		${PLUS_SECONDS("$4")}, $5::text[], $6::inet, $7, $8, $9, now(),
+const INSERTED_VALUES = `$1, $2, ${IDLE_DEADLINE("$3", "$4", "$12")},
+		${ABSOLUTE_DEADLINE("$4", "$12")}, $5::text[], $6::inet, $7, $8, $9, ${CREATION_TIME("$11")},
 		$10::uuid`;
 
 //the id is drawn before the insert as the mac binds it (S-INTEG-9)
@@ -380,8 +367,8 @@ export function microsOf(timestamp: string): string {
 function sealedInsertStatement(table: string, states: string): string {
 	return `INSERT INTO ${table} ${INSERTED_COLUMNS}
 	SELECT ${INSERTED_VALUES}
-	FROM ${states} WHERE user_id = $1 AND session_epoch = $11::bigint
-		AND components_version = $12::bigint
+	FROM ${states} WHERE user_id = $1 AND session_epoch = $13::bigint
+		AND components_version = $14::bigint
 	RETURNING ${SELECTED_COLUMNS}`;
 }
 
@@ -476,23 +463,13 @@ function deleteOwnedStatement(table: string): string {
 	return `DELETE FROM ${table} WHERE id = $1 AND user_id = $2 RETURNING id`;
 }
 
-//a replacement removes only a row that still authorises something (E-976)
-function deleteLiveOwnedStatement(table: string, users: string): string {
-	return `DELETE FROM ${table} s
-	USING ${users} u
-	WHERE s.id = $1 AND s.user_id = $2 AND u.id = s.user_id
-		AND u.disabled_at IS NULL
-		AND s.idle_expires_at > now() AND s.absolute_expires_at > now()
-	RETURNING s.id`;
-}
-
 function issuingStateStatement(states: string): string {
 	return `SELECT (SELECT session_epoch::text FROM ${states} WHERE user_id = $1) AS session_epoch,
 		(SELECT version::text FROM ${states} WHERE user_id = $1) AS version,
 		(SELECT session_generation::text FROM ${states} WHERE user_id = $1) AS session_generation,
-		${microsOf(PLUS_SECONDS("$2"))} AS idle_expires_at_us,
-		${microsOf(PLUS_SECONDS("$3"))} AS absolute_expires_at_us,
-		${microsOf("now()")} AS created_at_us`;
+		${microsOf(IDLE_DEADLINE("$2", "$3", "$5"))} AS idle_expires_at_us,
+		${microsOf(ABSOLUTE_DEADLINE("$3", "$5"))} AS absolute_expires_at_us,
+		${microsOf(CREATION_TIME("$4"))} AS created_at_us`;
 }
 
 const DECIMAL_DIGITS = /^-?(0|[1-9][0-9]*)$/;
@@ -626,6 +603,14 @@ function insertParameters(insert: SessionInsert): unknown[] {
 	];
 }
 
+//an instant is bound as its iso text so every driver hands postgresql the same value
+function inheritedParameters(insert: SessionInsert): [string | null, string | null] {
+	return [
+		insert.inherits?.signedInAt.toISOString() ?? null,
+		insert.inherits?.absoluteExpiresAt.toISOString() ?? null,
+	];
+}
+
 function deadlinesOf(row: DeadlineColumns): {
 	readonly sessionGeneration: number | null;
 	readonly idleExpiresAtMicros: string | null;
@@ -674,7 +659,6 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 	const deleteByTokenHashSql = deleteByTokenHashStatement(table);
 	const findOwnerSql = findOwnerStatement(table, states, sealing);
 	const deleteOwnedSql = deleteOwnedStatement(table);
-	const deleteLiveOwnedSql = deleteLiveOwnedStatement(table, users);
 	const deleteEveryOwnedSql = deleteEveryOwnedStatement(table, states, sealing);
 	const deleteEveryOtherOwnedSql = deleteEveryOtherOwnedStatement(table, states, sealing);
 	const keptRowSql = keptRowStatement(table, states, sealing);
@@ -761,6 +745,7 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 			insert.userId,
 			secondsOf(insert.idleTimeoutMs),
 			secondsOf(insert.absoluteTimeoutMs),
+			...inheritedParameters(insert),
 		]);
 		if (row === undefined) {
 			throw new TypeError("the read of the issuing state returned no row");
@@ -819,6 +804,7 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 			mac.tokenMac,
 			mac.tokenMacKeyVersion,
 			issue.sessionId,
+			...inheritedParameters(insert),
 		];
 		const [row] = condition.sealed
 			? await driver.query<SessionRowShape>(sealedInsertSql, [
@@ -1040,9 +1026,6 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 			return rows.length === 1;
 		},
 
-		rebindToGeneration: ({ actor, step, excluding }) =>
-			rebindToGeneration(options.driver, actor, step, excluding),
-
 		async listEverySessionIdOwnedBy({ actor }) {
 			return (await libraryRowsOf(actor, listEveryIdOwnedSql, "change")).map((row) => row.id);
 		},
@@ -1166,25 +1149,6 @@ export function createSessionRepository(options: SessionRepositoryOptions): Sess
 					await deleteSessionByTokenHash(tx, presentedTokenHash);
 				}
 				return insertUnderAccountLock(tx, insert);
-			});
-		},
-
-		//the named row and the new row are one transaction (S-FIX-1)
-		async replaceSessionOwnedBy({ actor, previousSessionId, insert }) {
-			if (insert.userId !== actor) {
-				throw new SessionOwnerMismatchError();
-			}
-			return revocationSeal(actor, async (tx, step) => {
-				const removed = await deletedIds(tx, deleteLiveOwnedSql, [previousSessionId, actor]);
-				//the count is checked here as only here can the insert still be undone (E-961)
-				if (removed.length === 0) {
-					throw new PreviousSessionMissingError();
-				}
-				const session = await insertUnderAccountLock(tx, insert, step !== null);
-				if (step !== null) {
-					await rebindToGeneration(tx, actor, step, removed);
-				}
-				return session;
 			});
 		},
 	};

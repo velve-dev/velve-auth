@@ -5,7 +5,7 @@ import { encryptWithPurposeKey } from "../src/core/keys/envelope.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import type { SecurityStateAlarm } from "../src/core/security-state/alarm.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { drawTestPassword } from "./password-fixtures.js";
@@ -70,7 +70,12 @@ async function signedUp(
 	auth: VelveAuth<"email">,
 ): Promise<{ userId: string; email: string; sessionToken: string }> {
 	const email = `${randomBytes(6).toString("hex")}@example.com`;
-	const result = await auth.signUp.withPassword({ email, password: PASSWORD, origin: TEST_ORIGIN });
+	const result = await auth.signUp.withPassword({
+		ipAddress: "192.0.2.1",
+		email,
+		password: PASSWORD,
+		origin: TEST_ORIGIN,
+	});
 	return { userId: result.user.id, email, sessionToken: result.sessionToken };
 }
 
@@ -136,6 +141,7 @@ describe("T-INTEG-8: a tampered migration state", () => {
 		const report = await required.maintenance.sealSecurityState();
 		await deliveredAlarms();
 		const signIn = required.signIn.password({
+			ipAddress: "192.0.2.1",
 			email: account.email,
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -160,6 +166,7 @@ describe("T-INTEG-8: a tampered migration state", () => {
 			[account.userId],
 		);
 		await auth.password.change({
+			ipAddress: "192.0.2.1",
 			currentPassword: PASSWORD,
 			newPassword: drawTestPassword(),
 			origin: TEST_ORIGIN,
@@ -192,6 +199,7 @@ describe("T-INTEG-8: a tampered migration state", () => {
 	it("makes a change that meets the first seal wait on the account lock, with no retry and no alarm", async () => {
 		await clearEstate();
 		const account = await signedUp(mount(connection, before));
+		await confirmAddressUnder({ connection, schema }, before, account.email);
 		await toPreUpgradeForm(connection, schema, before, account.userId);
 		const [changeBackend] = await connection.query<{ pid: number }>(
 			"SELECT pg_backend_pid() AS pid",
@@ -218,6 +226,7 @@ describe("T-INTEG-8: a tampered migration state", () => {
 					return;
 				}
 				change = requests.factor.recovery.generate({
+					ipAddress: "192.0.2.1",
 					origin: TEST_ORIGIN,
 					sessionToken: account.sessionToken,
 				});

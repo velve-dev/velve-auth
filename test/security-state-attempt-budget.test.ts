@@ -10,6 +10,7 @@ import {
 	totpCodeForStep,
 } from "../src/core/factor/totp/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -53,9 +54,17 @@ afterAll(async () => {
 async function guessesAnsweredWhileAWriterResetsAttempts(): Promise<number> {
 	const userId = await createUser(connection, schema);
 	const actor = actorOfTestUser(userId);
-	const enrollment = await totp.enroll.start({ actor, accountName: "victim@example.com" });
+	const enrollment = await totp.enroll.start({
+		guard: ANY_ADDITION,
+		actor,
+		accountName: "victim@example.com",
+	});
 	const secret = secretBytesOfBase32(enrollment.secretBase32);
-	await totp.enroll.finish({ actor, code: totpCodeForStep(secret, timeStepAt(clock.now())) });
+	await totp.enroll.finish({
+		change: ANY_CHANGE,
+		actor,
+		code: totpCodeForStep(secret, timeStepAt(clock.now())),
+	});
 	const { token } = await beginPendingState(pending, userId);
 
 	let guessesAnswered = 0;

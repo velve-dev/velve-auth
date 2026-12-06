@@ -1,15 +1,16 @@
 import type { Actor } from "../../db/actor.js";
 import type { Driver } from "../../db/driver.js";
-import { ConcealedError } from "../../http/error-map.js";
+import { ConcealedError, VelveError } from "../../http/error-map.js";
 import { equalsInConstantTime } from "../../keys/constant-time.js";
 import type { KeyProvider } from "../../keys/provider.js";
-import type { SecurityStateRead } from "../../security-state/read.js";
+import { recoveryIsDisabledFor, type SecurityStateRead } from "../../security-state/read.js";
 import {
 	issueAuthorisationOf,
 	type SecurityStateRuntime,
 	sealChange,
 } from "../../security-state/runtime.js";
 import { componentsAfter, SealingRefusedError } from "../../security-state/sealing.js";
+import type { FactorChange } from "../change.js";
 import { verifyUnderPendingAttemptLimit } from "../pending/attempt-limit.js";
 import type { PendingAuthenticationService } from "../pending/service.js";
 import type { PendingToken } from "../pending/token.js";
@@ -34,7 +35,10 @@ export interface RecoveryCodeServiceOptions {
 
 export interface RecoveryCodeService {
 	/** returns the plaintext codes exactly once, and only their HMAC is stored */
-	generate(input: { readonly actor: Actor }): Promise<{ readonly codes: readonly string[] }>;
+	generate(input: {
+		readonly actor: Actor;
+		readonly change: FactorChange;
+	}): Promise<{ readonly codes: readonly string[] }>;
 	/** returns the resolution and the seal the spent code left and does not consume the pending state */
 	verify(input: {
 		readonly pendingToken: PendingToken;
@@ -67,9 +71,20 @@ export function createRecoveryCodeService(
 		return candidates;
 	}
 
+	//a code presented while recovery is off answers as a wrong code (S-ENUM-9)
+	function candidateHmacsOfAnAccountWithRecovery(
+		read: SecurityStateRead,
+		code: string,
+	): Promise<readonly Uint8Array<ArrayBuffer>[]> {
+		if (recoveryIsDisabledFor(read)) {
+			throw new ConcealedError("recovery_code_not_found");
+		}
+		return candidateHmacsFor(read, code);
+	}
+
 	return {
 		//a new set must retire the old one in the same transaction or both would be valid
-		async generate({ actor }) {
+		async generate({ actor, change }) {
 			const plaintext = createRecoveryCodeSet(options.shape ?? DEFAULT_RECOVERY_CODE_SHAPE);
 			const peppered = await Promise.all(
 				plaintext.map((code) => pepperRecoveryCode(options.keys, code)),
@@ -78,13 +93,21 @@ export function createRecoveryCodeService(
 				options.securityState,
 				actor,
 				{
-					epoch: "keep",
-					write: (tx) =>
-						createRecoveryCodeRepository({
+					epoch: "raise",
+					write: async (tx, read) => {
+						await change.guard(tx, read);
+						//an account that turned recovery off holds no recovery code (S-INTEG-11)
+						if (recoveryIsDisabledFor(read)) {
+							throw new VelveError("recovery_disabled");
+						}
+						await createRecoveryCodeRepository({
 							driver: tx,
 							schema: options.schema ?? "velve",
-						}).replaceEveryCode({ actor, codes: peppered }),
+						}).replaceEveryCode({ actor, codes: peppered });
+						await change.endEverySession(tx);
+					},
 					after: (read) => componentsAfter(read, { recoveryCodes: peppered }),
+					afterSeal: (tx, sealed) => change.replaceTheCaller(tx, sealed),
 				},
 				{ accountMissing: () => new RecoveryCodeOwnerUnknownError() },
 			);
@@ -94,13 +117,17 @@ export function createRecoveryCodeService(
 		//the spent code must be one of the codes the seal covers, and its removal reseals (S-INTEG-4)
 		verify({ pendingToken, code }) {
 			return verifyUnderPendingAttemptLimit(options.pending, pendingToken, async (resolution) => {
+				//a reset begun with a recovery code is completed by another factor (S-FIX-11)
+				if (resolution.pending.factorsCompleted.includes("recovery")) {
+					throw new ConcealedError("recovery_code_not_found");
+				}
 				const sealed = await sealChange(
 					options.securityState,
 					{ unproven: resolution.userId },
 					{
 						epoch: "keep",
 						write: async (tx, read) => {
-							const candidates = await candidateHmacsFor(read, code);
+							const candidates = await candidateHmacsOfAnAccountWithRecovery(read, code);
 							if (candidates.length === 0) {
 								throw new ConcealedError("recovery_codes_never_generated");
 							}

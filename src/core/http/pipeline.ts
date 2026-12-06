@@ -3,6 +3,7 @@ import { type CookieCollector, type CookieInstruction, createCookieCollector } f
 import { cookiePolicyOf, type HttpEnvironment, type LogLevel } from "./environment.js";
 import { ConcealedError, toVisibleFailure, VelveError } from "./error-map.js";
 import { assertOriginAllowed, isSameOriginRead } from "./origin.js";
+import { type FailureScope, type ProofOfWorkGuard, proofOfWorkGuardOf } from "./proof-of-work.js";
 import type { BucketRule, RateLimitScope } from "./rate-limit.js";
 import {
 	invocationOf,
@@ -26,6 +27,8 @@ export interface RouteCall {
 	readonly fetchSite: string | null;
 	readonly ipAddress: string | null;
 	readonly userAgent: string | null;
+	/** the solution a caller presents for a proof of work, read only where one is required */
+	readonly proofOfWork: string | null;
 	readonly readCallerTokens: () => CallerTokens;
 	readonly readInput: () => Promise<unknown>;
 }
@@ -110,36 +113,151 @@ function assertSessionIsFresh(session: Session, environment: HttpEnvironment): v
 interface AccountBucket {
 	consume(normalisedIdentifier: string): Promise<void>;
 	wasConsumed(): boolean;
+	/** the identifier the handler counted against, which a failed sign-in is counted against too */
+	consumedFor(): string | null;
+}
+
+//a sign-in is asked for its proof by both counters before the account bucket is drawn (E-3668)
+async function spendProofOfWorkAfterFailures(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+	accountIdentifier: string | null,
+): Promise<void> {
+	const gate = environment.proofOfWork;
+	if (gate === undefined) {
+		return;
+	}
+	const scope: FailureScope = { ipAddress: call.ipAddress, accountIdentifier };
+	if (await gate.isRequiredAfterFailures(route.name, scope)) {
+		await gate.spend(route.name, call.proofOfWork);
+	}
+}
+
+//anyone may name an account here, so the owner's network keeps a bucket no stranger draws (S-RATE-12)
+async function consumeAccountBuckets(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+	rule: BucketRule,
+	accountIdentifier: string,
+): Promise<void> {
+	await consumeBucket(
+		environment,
+		route.name,
+		rule,
+		route.caller === "anonymous"
+			? { kind: "account_and_address", accountIdentifier, ipAddress: call.ipAddress }
+			: { kind: "account", accountIdentifier },
+	);
 }
 
 //the account key is the normalised identifier, formed before the user is resolved (E-116)
-function createAccountBucket(route: RouteMetadata, environment: HttpEnvironment): AccountBucket {
-	let consumed = false;
+function createAccountBucket(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+): AccountBucket {
+	let consumedFor: string | null = null;
+	const guard = proofOfWorkGuardOf(route);
 	return {
 		consume: async (normalisedIdentifier) => {
-			consumed = true;
+			consumedFor = normalisedIdentifier;
+			if (guard?.when === "after_failures" && guard.counters === "address_and_account") {
+				await spendProofOfWorkAfterFailures(route, call, environment, normalisedIdentifier);
+			}
 			const rule = route.rateLimit.perAccount;
 			if (rule !== "none") {
-				await consumeBucket(environment, route.name, rule, {
-					kind: "account",
-					accountIdentifier: normalisedIdentifier,
-				});
+				await consumeAccountBuckets(route, call, environment, rule, normalisedIdentifier);
 			}
 		},
-		wasConsumed: () => consumed,
+		wasConsumed: () => consumedFor !== null,
+		consumedFor: () => consumedFor,
 	};
 }
 
-function warnOnUnconsumedAccountBucket(
+//a proof the route asks for on every call, or by address alone, is spent before the handler runs (E-3668)
+async function spendProofOfWorkBeforeTheHandler(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+): Promise<void> {
+	const guard = proofOfWorkGuardOf(route);
+	const gate = environment.proofOfWork;
+	if (guard === null || gate === undefined) {
+		return;
+	}
+	if (guard.when === "always") {
+		await gate.spend(route.name, call.proofOfWork);
+		return;
+	}
+	if (guard.counters === "address") {
+		await spendProofOfWorkAfterFailures(route, call, environment, null);
+	}
+}
+
+function countsAsAFailedSignIn(guard: ProofOfWorkGuard | null, cause: unknown): boolean {
+	if (guard?.when !== "after_failures") {
+		return false;
+	}
+	const answered = toVisibleFailure(cause).error.code;
+	return guard.failures.some((counted) => counted === answered);
+}
+
+//a failed sign-in is counted before its answer leaves, and a counter that fails costs no answer (E-3667)
+async function countFailedSignIn(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+	accountBucket: AccountBucket,
+	cause: unknown,
+): Promise<void> {
+	const gate = environment.proofOfWork;
+	if (gate === undefined || !countsAsAFailedSignIn(proofOfWorkGuardOf(route), cause)) {
+		return;
+	}
+	await gate
+		.recordFailure(route.name, {
+			ipAddress: call.ipAddress,
+			accountIdentifier: accountBucket.consumedFor(),
+		})
+		.catch(() =>
+			write(environment, "warn", "a failed sign-in was not counted", { route: route.name }),
+		);
+}
+
+//a path that never drew the account bucket it declares would run unbounded, so it fails closed (E-3990)
+function refusalOfAnUndrawnAccountBucket(
 	route: RouteMetadata,
 	accountBucket: AccountBucket,
 	environment: HttpEnvironment,
-): void {
-	if (route.rateLimit.perAccount !== "none" && !accountBucket.wasConsumed()) {
-		write(environment, "warn", "route declares an account rate limit it never consumed", {
-			route: route.name,
-		});
+): VelveError | null {
+	if (route.rateLimit.perAccount === "none" || accountBucket.wasConsumed()) {
+		return null;
 	}
+	write(environment, "error", "route declares an account rate limit it never consumed", {
+		route: route.name,
+	});
+	return new VelveError("internal_error");
+}
+
+//one inbox takes a bounded number of mails however many networks name it, counted like an account (E-3859)
+async function admitsMailTo(
+	route: RouteMetadata,
+	call: RouteCall,
+	environment: HttpEnvironment,
+	normalisedAddress: string,
+): Promise<boolean> {
+	const rule = route.rateLimit.perAccount;
+	if (rule === "none") {
+		return true;
+	}
+	const decision = await environment.rateLimiter.consume({
+		routeName: route.name,
+		rule,
+		scope: { kind: "mail_recipient", address: normalisedAddress, ipAddress: call.ipAddress },
+	});
+	return decision.allowed;
 }
 
 async function createRequestContext(
@@ -161,6 +279,7 @@ async function createRequestContext(
 	}
 	const pending =
 		route.caller === "pending" ? await resolvePending(pendingToken, environment) : null;
+	await spendProofOfWorkBeforeTheHandler(route, call, environment);
 
 	const context: RequestContext = {
 		session,
@@ -173,6 +292,14 @@ async function createRequestContext(
 		cookies,
 		plugin: environment.pluginContextOf(route),
 		enforceAccountRateLimit: accountBucket.consume,
+		admitsMailTo: (normalisedAddress) => admitsMailTo(route, call, environment, normalisedAddress),
+		enforceAddressRateLimitOf: (routeName, rule) =>
+			rule.perIpAddress === "none"
+				? Promise.resolve()
+				: consumeBucket(environment, routeName, rule.perIpAddress, {
+						kind: "ip_address",
+						ipAddress: call.ipAddress,
+					}),
 	};
 	deferredByContext.set(context, deferred);
 	return context;
@@ -212,10 +339,7 @@ export function toLoggedFailure(
 	environment: HttpEnvironment,
 ): VelveError {
 	const failure = toVisibleFailure(cause);
-	const fields =
-		failure.diagnostic === undefined
-			? { route: routeName, reason: failure.loggedReason }
-			: { route: routeName, reason: failure.loggedReason, cause: failure.diagnostic };
+	const fields = { route: routeName, reason: failure.loggedReason, ...failure.diagnostic };
 	write(
 		environment,
 		failure.error.httpStatus >= 500 ? "error" : "warn",
@@ -236,7 +360,7 @@ export async function runRoute<Output>(
 	await enforceIpAddressRateLimit(route, call, environment);
 
 	const cookies = createCookieCollector(cookiePolicyOf(environment));
-	const accountBucket = createAccountBucket(route, environment);
+	const accountBucket = createAccountBucket(route, call, environment);
 	const deferred: DeferredWork[] = [];
 	let handlerReached = false;
 	const resolveContext = async (): Promise<RequestContext> => {
@@ -252,14 +376,21 @@ export async function runRoute<Output>(
 		return context;
 	};
 
+	//the account bucket bounds failed attempts, so it is checked after a throw as well
+	const undrawn = () =>
+		handlerReached ? refusalOfAnUndrawnAccountBucket(route, accountBucket, environment) : null;
+	let output: Output;
 	try {
-		const output = await invocationOf(route)(await call.readInput(), resolveContext);
-		return { output, cookies: cookies.collect() };
+		output = await invocationOf(route)(await call.readInput(), resolveContext);
+	} catch (cause) {
+		await countFailedSignIn(route, call, environment, accountBucket, cause);
+		throw undrawn() ?? cause;
 	} finally {
-		//the account bucket bounds failed attempts, so it is checked after a throw as well
-		if (handlerReached) {
-			warnOnUnconsumedAccountBucket(route, accountBucket, environment);
-		}
 		startAfterAnswer(deferred, route.name, environment);
 	}
+	const refusal = undrawn();
+	if (refusal !== null) {
+		throw refusal;
+	}
+	return { output, cookies: cookies.collect() };
 }

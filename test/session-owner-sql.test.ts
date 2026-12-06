@@ -46,14 +46,12 @@ async function statementsAsTheyRun(): Promise<string[]> {
 	});
 	await sessions.deleteSessionByTokenHash(createSessionToken().tokenHash);
 	await sessions.deleteSessionOwnedBy({ sessionId: SESSION_ID, actor: ACTOR });
+	await sessions.deleteSessionById({ sessionId: SESSION_ID, ownerReadBefore: USER_ID });
 	await sessions.deleteEverySessionOwnedBy({ actor: ACTOR });
 	await sessions.deleteEveryOtherSessionOwnedBy({ actor: ACTOR, keptSessionId: SESSION_ID });
 	await sessions.listSessionsOwnedBy({ actor: ACTOR, currentSessionId: SESSION_ID });
 	await sessions
 		.replacePresentedSession({ presentedTokenHash: insert.tokenHash, insert })
-		.catch(() => undefined);
-	await sessions
-		.replaceSessionOwnedBy({ actor: ACTOR, previousSessionId: SESSION_ID, insert })
 		.catch(() => undefined);
 
 	return statements;

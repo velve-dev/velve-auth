@@ -134,7 +134,10 @@ describe("S-ENUM-3 and S-ENUM-4: a taken address answers as a free one", () => {
 		mounted.email.clear();
 
 		const taken = await post("/sign-up", { email: VICTIM, password: "another password here" });
-		const free = await post("/sign-up", { email: "free@example.com", password: "another one!!" });
+		const free = await post("/sign-up", {
+			email: "free@example.com",
+			password: "another long one!!",
+		});
 
 		expect(taken.status).toBe(free.status);
 		expect([...taken.headers.keys()].sort()).toStrictEqual([...free.headers.keys()].sort());
@@ -155,7 +158,7 @@ describe("S-ENUM-3 and S-ENUM-4: a taken address answers as a free one", () => {
 		await post("/sign-up", { email: VICTIM, password: "another password here" });
 		const onTaken = [...mounted.email.messages];
 		mounted.email.clear();
-		await post("/sign-up", { email: "free@example.com", password: "another one!!" });
+		await post("/sign-up", { email: "free@example.com", password: "another long one!!" });
 		const onFree = [...mounted.email.messages];
 
 		expect(onTaken).toHaveLength(1);
@@ -367,7 +370,7 @@ describe("T-TIM-6: the two branches run the same statements", () => {
 				email: { send: () => Promise.resolve() },
 			}),
 		);
-		const handler = toWebHandler(auth);
+		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 		const request = (email: string): Request =>
 			requestTo("/password/request-reset", { body: { email } });
 

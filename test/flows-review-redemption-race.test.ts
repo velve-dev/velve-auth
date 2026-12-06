@@ -39,7 +39,7 @@ function handlerOn(connection: TestConnection): Handler {
 			},
 		},
 	} as VelveAuthConfig<"email">);
-	return toWebHandler(auth);
+	return toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }
 
 function post(handler: Handler, path: string, body: unknown, cookie?: string): Promise<Response> {
@@ -166,13 +166,15 @@ describe("S-LINK-4: two confirmations arriving together settle on one first", ()
 				        (SELECT count(*)::int FROM ${schema}.user WHERE email_verified_at IS NOT NULL) AS verified`,
 				[],
 			);
+			//the first confirmation retires every link from before, so the later of the two is refused (S-LINK-4)
+			const statuses = answers.map((answer) => answer.status).sort();
 			outcomes.push(
-				`${answers.map((answer) => answer.status).join(",")} credentials ${row?.credentials ?? -1} verified ${row?.verified ?? -1}`,
+				`${statuses.join(",")} credentials ${row?.credentials ?? -1} verified ${row?.verified ?? -1}`,
 			);
 		}
 
 		expect(outcomes).toStrictEqual(
-			Array.from({ length: REPETITIONS }, () => "200,200 credentials 0 verified 1"),
+			Array.from({ length: REPETITIONS }, () => "200,400 credentials 0 verified 1"),
 		);
 	}, 120_000);
 });

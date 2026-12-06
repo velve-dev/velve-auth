@@ -40,7 +40,7 @@ describe("defineRoute", () => {
 		expect(route.name).toBe("test.declared");
 		expect(route.method).toBe("POST");
 		expect(route.path).toBe("/test/declared");
-		expect(route.errors).toEqual(["invalid_input"]);
+		expect(route.errors).toEqual(["invalid_input", "request_too_large", "internal_error"]);
 		expectTypeOf(route).toExtend<
 			Route<
 				"test.declared",
@@ -74,10 +74,7 @@ describe("defineRoute", () => {
 			createServerMethod(
 				signInRoute,
 				environment,
-			)({
-				identifier: "someone@example.com",
-				origin: "https://evil.com",
-			}),
+			)({ ipAddress: "192.0.2.1", identifier: "someone@example.com", origin: "https://evil.com" }),
 		).rejects.toThrow(new VelveError("origin_not_allowed"));
 		expect(rateLimitRequests).toEqual([]);
 	});
@@ -140,7 +137,7 @@ describe("server method", () => {
 		const signIn = createServerMethod(signInRoute, environment);
 
 		await expect(
-			signIn({ identifier: "someone@example.com", origin: ALLOWED_ORIGIN }),
+			signIn({ ipAddress: "192.0.2.1", identifier: "someone@example.com", origin: ALLOWED_ORIGIN }),
 		).resolves.toEqual({ status: "signed_in", sessionToken: "session-token-value" });
 	});
 
@@ -149,11 +146,37 @@ describe("server method", () => {
 		const signIn = createServerMethod(signInRoute, environment);
 
 		await expect(
-			signIn({ identifier: "someone@example.com", origin: "https://evil.com" }),
+			signIn({
+				ipAddress: "192.0.2.1",
+				identifier: "someone@example.com",
+				origin: "https://evil.com",
+			}),
 		).rejects.toThrow(new VelveError("origin_not_allowed"));
-		await expect(signIn({ identifier: "someone@example.com", origin: null })).rejects.toThrow(
-			new VelveError("origin_not_allowed"),
-		);
+		await expect(
+			signIn({ ipAddress: "192.0.2.1", identifier: "someone@example.com", origin: null }),
+		).rejects.toThrow(new VelveError("origin_not_allowed"));
+	});
+
+	it("refuses a direct call without a readable ipAddress to a route with an account bucket", async () => {
+		const { environment, rateLimitRequests } = createHarness();
+		const signIn = createServerMethod(signInRoute, environment);
+
+		await expect(
+			signIn({ identifier: "someone@example.com", origin: ALLOWED_ORIGIN }),
+		).rejects.toMatchObject({ code: "ip_address_required" });
+		for (const ipAddress of [null, "", "unknown"]) {
+			await expect(
+				signIn({ identifier: "someone@example.com", origin: ALLOWED_ORIGIN, ipAddress }),
+			).rejects.toMatchObject({ code: "ip_address_required" });
+		}
+		expect(rateLimitRequests).toEqual([]);
+
+		await signIn({
+			identifier: "someone@example.com",
+			origin: ALLOWED_ORIGIN,
+			ipAddress: "[2001:db8::1]:443",
+		});
+		expect(rateLimitRequests[0]?.scope).toEqual({ kind: "ip_address", ipAddress: "2001:db8::1" });
 	});
 
 	it("counts a direct call against the same bucket as the request", async () => {
@@ -161,10 +184,7 @@ describe("server method", () => {
 		await createServerMethod(
 			signInRoute,
 			environment,
-		)({
-			identifier: "someone@example.com",
-			origin: ALLOWED_ORIGIN,
-		});
+		)({ ipAddress: "192.0.2.1", identifier: "someone@example.com", origin: ALLOWED_ORIGIN });
 
 		expect(rateLimitRequests.map((request) => request.routeName)).toEqual([
 			"test.signIn",

@@ -26,6 +26,11 @@ export function isEncryptionPurpose(purpose: KeyPurpose): purpose is EncryptionK
 	return ENCRYPTION_PURPOSE_NAME.test(purpose);
 }
 
+/** the Web Crypto algorithm a key of the purpose must be, so the key ring asks the purpose in one place */
+export function keyAlgorithmOf(purpose: KeyPurpose): "AES-GCM" | "HMAC" {
+	return isEncryptionPurpose(purpose) ? "AES-GCM" : "HMAC";
+}
+
 export function isIntegrityPurpose(purpose: KeyPurpose): purpose is IntegrityKeyPurpose {
 	return INTEGRITY_PURPOSE_NAME.test(purpose);
 }

@@ -2,6 +2,7 @@ import type { FrozenContext } from "../plugin/config.js";
 import type { ResolvedPendingAuthentication, Session } from "./caller.js";
 import type { CookieWriter } from "./cookies.js";
 import type { AnyErrorCode } from "./error-map.js";
+import type { ProofOfWorkSolution } from "./proof-of-work.js";
 import type { RateLimitRule } from "./rate-limit.js";
 import { isRecord, type ObjectValidator } from "./validators.js";
 
@@ -19,18 +20,26 @@ export type OAuthStateCookieAccess = "hidden" | "readable";
 /** how a POST body arrives, where `form` serves only a provider's `form_post` callback */
 export type RequestBodyFormat = "json" | "form";
 
-export interface RequestContext {
+/** what a plugin route's handler is given, which carries no token and no way to write a cookie */
+export interface PluginRequestContext {
 	readonly session: Session | null;
+	readonly ipAddress: string | null;
+	readonly userAgent: string | null;
+	/** the frozen plugin context, which for a core route carries no tables of its own */
+	readonly plugin: FrozenContext;
+	enforceAccountRateLimit(normalisedIdentifier: string): Promise<void>;
+}
+
+export interface RequestContext extends PluginRequestContext {
 	readonly pending: ResolvedPendingAuthentication | null;
 	readonly sessionToken: string | null;
 	readonly pendingToken: string | null;
 	readonly oauthStateToken: string | null;
-	readonly ipAddress: string | null;
-	readonly userAgent: string | null;
 	readonly cookies: CookieWriter;
-	/** the frozen plugin context, which for a core route carries no tables of its own */
-	readonly plugin: FrozenContext;
-	enforceAccountRateLimit(normalisedIdentifier: string): Promise<void>;
+	/** whether the recipient's mail bucket, which every mailing route shares, still holds a token */
+	admitsMailTo(normalisedAddress: string): Promise<boolean>;
+	/** draws the caller's address bucket of another route, for an answer that tells what that route tells */
+	enforceAddressRateLimitOf(routeName: string, rule: RateLimitRule): Promise<void>;
 }
 
 export interface RouteDeclaration<
@@ -97,6 +106,22 @@ export function invocationOf<Output>(route: RunnableRoute<Output>): RouteInvocat
 	return invocation as RouteInvocation<Output>;
 }
 
+/** the codes the handler answers on any route whatever its own logic, which every route declares */
+export type HandlerErrorCode = "invalid_input" | "request_too_large" | "internal_error";
+
+//the handler answers these on every route, so no client is told one cannot happen (E-3969)
+const HANDLER_ERROR_CODES: readonly HandlerErrorCode[] = [
+	"invalid_input",
+	"request_too_large",
+	"internal_error",
+];
+
+function withTheHandlerErrorCodes<Code extends AnyErrorCode>(
+	declared: readonly Code[],
+): readonly (Code | HandlerErrorCode)[] {
+	return [...declared, ...HANDLER_ERROR_CODES.filter((code) => !declared.includes(code as Code))];
+}
+
 /** a built route, which carries no handler, so no caller holding it can reach past the checks */
 export interface Route<
 	Name extends string,
@@ -108,7 +133,7 @@ export interface Route<
 		RunnableRoute<Output> {
 	readonly name: Name;
 	readonly path: Path;
-	readonly errors: readonly Code[];
+	readonly errors: readonly (Code | HandlerErrorCode)[];
 	readonly input: ObjectValidator<Input>;
 }
 
@@ -232,7 +257,7 @@ export function defineRoute<
 		method: declaration.method,
 		path: declaration.path,
 		input: declaration.input,
-		errors: declaration.errors,
+		errors: withTheHandlerErrorCodes(declaration.errors),
 		caller: declaration.caller,
 		freshness: declaration.freshness,
 		originCheck: declaration.originCheck,
@@ -259,6 +284,41 @@ export function defineRoute<
 	return route;
 }
 
+/** a plugin's route declaration, whose handler is given the plugin's narrower context */
+export type ContributedRouteDeclaration = Omit<
+	RouteDeclaration<string, string, unknown, unknown, AnyErrorCode>,
+	"handler"
+> & {
+	readonly handler: (input: unknown, context: PluginRequestContext) => Promise<unknown>;
+};
+
+const contributedRoutes = new WeakSet<RouteMetadata>();
+
+function pluginRequestContextOf(context: RequestContext): PluginRequestContext {
+	return Object.freeze({
+		session: context.session,
+		ipAddress: context.ipAddress,
+		userAgent: context.userAgent,
+		plugin: context.plugin,
+		enforceAccountRateLimit: context.enforceAccountRateLimit,
+	});
+}
+
+//a plugin route must see no token and write no cookie as cookies are the core's alone (S-OWNER-12)
+export function defineContributedRoute(declaration: ContributedRouteDeclaration): AnyRoute {
+	const route = defineRoute({
+		...declaration,
+		handler: (input, context) => declaration.handler(input, pluginRequestContextOf(context)),
+	});
+	contributedRoutes.add(route);
+	return route;
+}
+
+//the one predicate that decides whether a route's output may become a cookie (S-OWNER-12)
+export function isContributedRoute(route: RouteMetadata): boolean {
+	return contributedRoutes.has(route);
+}
+
 export interface ServerCallFields {
 	readonly origin: string | null;
 	readonly sessionToken?: string;
@@ -266,6 +326,8 @@ export interface ServerCallFields {
 	readonly oauthStateToken?: string;
 	readonly ipAddress?: string | null;
 	readonly userAgent?: string | null;
+	/** the solved challenge a guarded route asks for while the proof of work is configured */
+	readonly proofOfWork?: ProofOfWorkSolution;
 }
 
 export type ServerMethodOf<R> =

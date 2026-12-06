@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTotpService, timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createTestClock } from "../src/testing/index.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 import { HeldDriver } from "./lock-order-fixtures.js";
@@ -75,7 +76,11 @@ describe("a start or a finish arriving while a finish holds the account", () => 
 		const finisher = totpOn(held);
 		const starter = totpOn(starterConnection);
 
-		const proved = await finisher.enroll.start({ actor, accountName: "ada@example.com" });
+		const proved = await finisher.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "ada@example.com",
+		});
 		const provedCode = totpCodeForStep(
 			secretBytesOfBase32(proved.secretBase32),
 			timeStepAt(FIXED_INSTANT),
@@ -83,15 +88,17 @@ describe("a start or a finish arriving while a finish holds the account", () => 
 		const storedBeforeTheFinish = await storedCredentialOf(userId);
 
 		const reachedTheConfirmation = held.holdBefore(THE_CONFIRMATION);
-		const outcome = finisher.enroll.finish({ actor, code: provedCode }).then(
+		const outcome = finisher.enroll.finish({ change: ANY_CHANGE, actor, code: provedCode }).then(
 			() => "confirmed",
 			(failure: unknown) => failure,
 		);
 		await reachedTheConfirmation;
-		const replacement = starter.enroll.start({ actor, accountName: "ada@example.com" }).then(
-			() => "started",
-			(failure: unknown) => failure,
-		);
+		const replacement = starter.enroll
+			.start({ guard: ANY_ADDITION, actor, accountName: "ada@example.com" })
+			.then(
+				() => "started",
+				(failure: unknown) => failure,
+			);
 		expect(await stillWaiting(replacement)).toBe(true);
 		held.release();
 
@@ -111,20 +118,24 @@ describe("a start or a finish arriving while a finish holds the account", () => 
 		const finisher = totpOn(held);
 		const other = totpOn(starterConnection);
 
-		const enrollment = await finisher.enroll.start({ actor, accountName: "ada@example.com" });
+		const enrollment = await finisher.enroll.start({
+			guard: ANY_ADDITION,
+			actor,
+			accountName: "ada@example.com",
+		});
 		const secretBytes = secretBytesOfBase32(enrollment.secretBase32);
 		const step = timeStepAt(FIXED_INSTANT);
 
 		const reachedTheConfirmation = held.holdBefore(THE_CONFIRMATION);
 		const outcome = finisher.enroll
-			.finish({ actor, code: totpCodeForStep(secretBytes, step) })
+			.finish({ change: ANY_CHANGE, actor, code: totpCodeForStep(secretBytes, step) })
 			.then(
 				() => "confirmed",
 				(failure: unknown) => failure,
 			);
 		await reachedTheConfirmation;
 		const second = other.enroll
-			.finish({ actor, code: totpCodeForStep(secretBytes, step - 1) })
+			.finish({ change: ANY_CHANGE, actor, code: totpCodeForStep(secretBytes, step - 1) })
 			.then(
 				() => "confirmed",
 				(failure: unknown) => failure,

@@ -5,7 +5,7 @@ import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import { createVelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, testKeyProvider } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, testKeyProvider } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { postTo } from "./flows-fixtures.js";
@@ -41,6 +41,7 @@ function intercepting(driver: Driver): Driver {
 	};
 }
 
+const keys = testKeyProvider();
 beforeAll(async () => {
 	({ connection, schema } = await openMigratedSchema("offered_factors"));
 	clock = createTestClock();
@@ -48,7 +49,7 @@ beforeAll(async () => {
 		configFor({
 			database: intercepting(connection),
 			schema,
-			keys: testKeyProvider(),
+			keys,
 			clock,
 			securityState: { sealing: "required" },
 			rateLimit: {
@@ -57,7 +58,7 @@ beforeAll(async () => {
 			},
 		}),
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }, 120_000);
 
 afterAll(async () => {
@@ -85,6 +86,7 @@ describe("the second factors a sign-in offers come from its verified read (S-INT
 	it("refuses the sign-in like a wrong password when the TOTP row vanishes after the check", async () => {
 		const email = "downgrade@example.com";
 		const signedUp = await handler(postTo("/sign-up", { email, password: PASSWORD }));
+		await confirmAddressUnder({ connection, schema }, keys, email);
 		expect(signedUp.status).toBe(200);
 		const userId = ((await signedUp.json()) as { user: { id: string } }).user.id;
 		const session = cookieIn(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
@@ -94,7 +96,7 @@ describe("the second factors a sign-in offers come from its verified read (S-INT
 		const finished = await handler(
 			postTo("/factor/totp/enroll/finish", { code }, withSession(session)),
 		);
-		expect(finished.status).toBe(204);
+		expect(finished.status).toBe(200);
 
 		const [saved] = await connection.query<Record<string, unknown>>(
 			`SELECT * FROM ${schema}.totp_credential WHERE user_id = $1`,

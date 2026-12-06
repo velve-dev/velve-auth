@@ -73,6 +73,7 @@ describe.each([ABOVE_THE_IMPORT_CEILING, TWICE_THE_IMPORT_CEILING])(
 						password: { argon2id: { memoryKiB, iterations: 2, parallelism: 1 } },
 					}),
 				),
+				{ connectionAddress: () => "192.0.2.1" },
 			);
 		}, 60_000);
 
@@ -301,6 +302,7 @@ describe("a configuration whose own hashes the stored ceilings refuse", () => {
 							password: { argon2id },
 						}),
 					),
+					{ connectionAddress: () => "192.0.2.1" },
 				);
 			} catch (error) {
 				expect(error).toBeInstanceOf(PasswordConfigurationError);
@@ -353,6 +355,7 @@ describe("lowering argon2id.memoryKiB after hashes were written above the new va
 						password: { argon2id: { memoryKiB, iterations: 2, parallelism: 1 } },
 					}),
 				),
+				{ connectionAddress: () => "192.0.2.1" },
 			);
 		const email = "lowered@ceiling.example";
 		const storedMemoryKiB = async (): Promise<number | null> => {

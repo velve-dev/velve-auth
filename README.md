@@ -2,6 +2,10 @@
 
 # @velve/auth
 
+> **Legacy.** 3.0.0 is the final release. This repository will be archived on
+> 2027-02-05 and gets no fixes after that date. It has not been independently
+> audited.
+
 Authentication for TypeScript and PostgreSQL that answers one question: who is signed in.
 
 [![CI](https://github.com/velve-dev/velve-auth/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/velve-dev/velve-auth/actions/workflows/ci.yml)
@@ -15,24 +19,29 @@ magic links, OAuth sign-in and server-side sessions.
 
 ## Who it's for
 
-- TypeScript applications on PostgreSQL that want their users in their own
-  database, with no hosted authentication service in between.
-- New projects, or projects starting their user table fresh. Moving existing
-  users in from another provider is not supported yet: the library can verify
-  bcrypt, scrypt, PBKDF2 and Firebase scrypt hashes, but there is no import
-  step, and a hash written into the database by hand does not verify.
-- Teams that want passkeys, a second factor and sessions without building them.
+- Applications that run `@velve/auth` today. 3.0.0 fixes the vulnerabilities
+  found in 2.x; upgrade to it, then plan your move to another library with
+  [Leaving Velve Auth](./docs/guide/06-leaving-velve-auth.md).
+- Anyone building authentication who wants a worked reference: the code, the
+  [security requirements](./docs/decisions/security-requirements.md) and the
+  [lessons learned](./docs/guide/05-lessons-learned.md) stay readable after the
+  archive date.
 
 ## Who it's not for
 
+- New projects. The library gets no fixes after 2027-02-05, so do not start
+  anything new on it.
+- Moving users in from another provider. The library verifies bcrypt, scrypt,
+  PBKDF2 and Firebase scrypt hashes, but it has no import step, and a hash
+  written into the database by hand does not verify.
 - Applications that need roles, permissions, organisations or teams from their
-  authentication library. This one has none of them, and none are planned.
+  authentication library. This one has none of them.
 - Databases other than PostgreSQL. There is no MySQL, no SQLite and no ORM
   adapter.
 - Anyone looking for a hosted service, a dashboard, or an identity provider
   (OIDC provider, SAML, SCIM).
 
-## Installation
+## Installing the package
 
 Requires Node 20.19 or newer, PostgreSQL 14 or newer, and a PostgreSQL driver
 you supply.
@@ -44,7 +53,7 @@ pnpm add @velve/auth pg
 Add the optional peer dependency `hash-wasm` (`^4.12.0`) for faster Argon2
 with identical results: `pnpm add hash-wasm`.
 
-## Example
+## A minimal example
 
 ```ts
 import { Pool } from "pg";
@@ -73,17 +82,19 @@ export const GET = handler;
 export const POST = handler;
 ```
 
-Pass `connectionAddress` so each client gets its own rate-limit bucket. Without
-it, every request shares one bucket per route, and one busy client can get every
-other client rate-limited on that route. `clientAddressOf` stands for your own
-code. Behind a proxy, list the proxy in `trustedProxies`.
+`connectionAddress` is required, and `toWebHandler` refuses to start without
+it. Return the client's IP address as your platform gives it, usually the
+socket's remote address; `clientAddressOf` stands for that code of yours. Rate
+limits count per address, so a request it returns `null` for shares one bucket
+per route with every other such request. Behind a proxy, list the proxy in
+`trustedProxies`.
 
 ## Password hashes it verifies
 
 New passwords are always hashed with Argon2id. These legacy families are
 verified and rehashed to Argon2id after a successful sign-in. There is no step
-yet that imports such hashes from another provider (see
-[Usage](./docs/usage.md#migrating-password-hashes-from-another-provider)):
+that imports such hashes from another provider (see
+[Usage](./docs/guide/02-usage.md#legacy-password-hashes)):
 
 - Argon2 (`argon2id`, `argon2i`, `argon2d`)
 - bcrypt
@@ -91,39 +102,28 @@ yet that imports such hashes from another provider (see
 - PBKDF2 (SHA-256 and SHA-512)
 - Firebase scrypt
 
-## Status
+## Project status
 
-Velve Auth is young and has few users so far. It has not been independently
-audited. [Security](./docs/security.md) describes what it protects against and
-its known limitations, [CHANGELOG.md](./CHANGELOG.md) what changed, and
-[ROADMAP.md](./ROADMAP.md) what comes next.
+3.0.0 is the final release, and the project is complete as it stands. The
+repository will be archived on 2027-02-05; after that date it stays readable,
+but no issue, pull request or report is answered and no version is published.
+No successor is promised.
 
-- Current version: 2.0.2.
-- The documented API follows semver. Nothing in it changes shape without a new major version.
+The library has not been independently audited.
+[Security](./docs/guide/04-security.md) describes what it protects against and
+its known limitations, and [CHANGELOG.md](./CHANGELOG.md) what changed in each
+release.
 
-Velve itself is not a company yet. It is research and development for now, and
-the launch comes later.
+## Further documentation
 
-Support and feedback help a lot at this stage. Open an
-[issue](https://github.com/velve-dev/velve-auth/issues) or write to
-[hello@velve.dev](mailto:hello@velve.dev). We are also always looking for people
-who want to work on Velve for the long term, so if that is you, get in touch.
+[docs/README.md](./docs/README.md) is the index: the status, the six guide
+chapters and a reading order. The [decisions](./docs/decisions/README.md)
+explain the ids in code comments, and [CONTRIBUTING.md](./CONTRIBUTING.md) how
+to build and test the code.
 
-## Documentation
+To report a vulnerability before 2027-02-05, see [SECURITY.md](./SECURITY.md).
 
-Four guides, about 20 minutes to read together, plus the decision log that
-explains the ids in code comments:
-
-- [Overview](./docs/overview.md)
-- [Architecture](./docs/architecture.md)
-- [Usage](./docs/usage.md)
-- [Security](./docs/security.md)
-- [Decisions](./docs/decisions.md)
-- [Contributing](./CONTRIBUTING.md)
-
-To report a vulnerability, see [SECURITY.md](./SECURITY.md).
-
-## Licence
+## Licence and copyright
 
 Apache License 2.0, copyright Julius Grimm. See [LICENSE](./LICENSE) and
 [NOTICE](./NOTICE).

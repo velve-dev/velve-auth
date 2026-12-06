@@ -1,15 +1,8 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { describe, expect, it } from "vitest";
 import { VelveError } from "../src/core/http/error-map.js";
-import {
-	arrayOf,
-	number,
-	object,
-	oneOf,
-	optional,
-	string,
-	unknownRecord,
-} from "../src/core/http/validators.js";
+import { arrayOf, number, object, oneOf, optional, string } from "../src/core/http/validators.js";
+import { anyObject } from "./http-fixtures.js";
 
 const credentials = object({ identifier: string(), redirectPath: optional(string()) });
 
@@ -28,7 +21,7 @@ const registrationResponse = object({
 		publicKey: optional(string()),
 	}),
 	authenticatorAttachment: optional(attachment),
-	clientExtensionResults: unknownRecord(),
+	clientExtensionResults: anyObject(),
 	type: oneOf("public-key"),
 });
 
@@ -42,7 +35,7 @@ const authenticationResponse = object({
 		userHandle: optional(string()),
 	}),
 	authenticatorAttachment: optional(attachment),
-	clientExtensionResults: unknownRecord(),
+	clientExtensionResults: anyObject(),
 	type: oneOf("public-key"),
 });
 
@@ -185,19 +178,6 @@ describe("arrayOf", () => {
 			expect(() => arrayOf(transport).parse(sparse)).toThrow(new VelveError("invalid_input"));
 		} finally {
 			delete polluted[1];
-		}
-	});
-});
-
-describe("unknownRecord", () => {
-	it("accepts any object without reading it", () => {
-		expect(unknownRecord().parse({})).toEqual({});
-		expect(unknownRecord().parse({ credProps: { rk: true } })).toEqual({ credProps: { rk: true } });
-	});
-
-	it("rejects an array, null and a primitive", () => {
-		for (const raw of [[], null, "", 7, true, undefined]) {
-			expect(() => unknownRecord().parse(raw)).toThrow(new VelveError("invalid_input"));
 		}
 	});
 });

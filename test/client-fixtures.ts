@@ -32,6 +32,10 @@ export function widestVelveAuth(): VelveAuth<"username_email"> {
 			relyingPartyName: "Velve Auth tests",
 			origins: [TEST_ORIGIN],
 			userVerification: "required",
+			//the five recovery rows are served only where webauthn.recovery is configured (E-3761)
+			recovery: { waitingPeriodInSeconds: () => 0 },
 		},
+		//the challenge row is served only where the proof of work is configured (E-3670)
+		rateLimit: { proofOfWork: { difficulty: () => 0, signInFailuresBeforeProof: () => 5 } },
 	});
 }

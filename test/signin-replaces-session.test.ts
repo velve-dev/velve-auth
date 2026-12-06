@@ -4,7 +4,7 @@ import { TRUST_LEVEL_EVENTS, type TrustLevelEvent } from "../src/core/auth/trust
 import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
@@ -99,10 +99,11 @@ function getFrom(path: string, headers: Record<string, string> = {}): Request {
 
 let accounts = 0;
 
-async function signUp(): Promise<{ email: string; sessionToken: string }> {
+async function signUp(): Promise<SignedUp> {
 	accounts += 1;
 	const email = `replaces${accounts}@example.com`;
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	expect(answer.status).toBe(200);
 	return { email, sessionToken: sessionCookieOf(answer) };
 }
@@ -111,7 +112,14 @@ function totpCodeNow(secretBase32: string): string {
 	return totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now()));
 }
 
-async function enrolTotp(sessionToken: string): Promise<string> {
+/** a change of the account's factors replaces its session, which the account then carries (S-FIX-9) */
+interface SignedUp {
+	readonly email: string;
+	sessionToken: string;
+}
+
+async function enrolTotp(account: SignedUp): Promise<string> {
+	const { sessionToken } = account;
 	const started = await mounted.handler(
 		postTo("/factor/totp/enroll/start", {}, cookies({ session: sessionToken })),
 	);
@@ -123,13 +131,15 @@ async function enrolTotp(sessionToken: string): Promise<string> {
 			cookies({ session: sessionToken }),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = sessionCookieOf(finished);
 	// S-REPLAY-4 refuses the step the enrolment claimed, so the sign-in uses a later one.
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	return secretBase32;
 }
 
-async function registerAuthenticator(sessionToken: string): Promise<VirtualAuthenticator> {
+async function registerAuthenticator(account: SignedUp): Promise<VirtualAuthenticator> {
+	const { sessionToken } = account;
 	const authenticator = await createVirtualAuthenticator({
 		relyingPartyId: RELYING_PARTY_ID,
 		origin: TEST_ORIGIN,
@@ -151,6 +161,7 @@ async function registerAuthenticator(sessionToken: string): Promise<VirtualAuthe
 		),
 	);
 	expect([started.status, finished.status]).toStrictEqual([200, 200]);
+	account.sessionToken = sessionCookieOf(finished);
 	return authenticator;
 }
 
@@ -232,7 +243,7 @@ const ARRANGEMENTS: Readonly<Record<TrustLevelEvent, () => Promise<Arranged>>> =
 
 	async sign_in_passkey() {
 		const account = await signUp();
-		const authenticator = await registerAuthenticator(account.sessionToken);
+		const authenticator = await registerAuthenticator(account);
 		return {
 			presented: account.sessionToken,
 			async send() {
@@ -254,7 +265,7 @@ const ARRANGEMENTS: Readonly<Record<TrustLevelEvent, () => Promise<Arranged>>> =
 
 	async second_factor_totp() {
 		const account = await signUp();
-		const secretBase32 = await enrolTotp(account.sessionToken);
+		const secretBase32 = await enrolTotp(account);
 		return {
 			presented: account.sessionToken,
 			async send() {
@@ -272,7 +283,7 @@ const ARRANGEMENTS: Readonly<Record<TrustLevelEvent, () => Promise<Arranged>>> =
 
 	async second_factor_webauthn() {
 		const account = await signUp();
-		const authenticator = await registerAuthenticator(account.sessionToken);
+		const authenticator = await registerAuthenticator(account);
 		return {
 			presented: account.sessionToken,
 			async send() {
@@ -298,10 +309,11 @@ const ARRANGEMENTS: Readonly<Record<TrustLevelEvent, () => Promise<Arranged>>> =
 
 	async second_factor_recovery_code() {
 		const account = await signUp();
-		await enrolTotp(account.sessionToken);
+		await enrolTotp(account);
 		const generated = await mounted.handler(
 			postTo("/factor/recovery/generate", {}, cookies({ session: account.sessionToken })),
 		);
+		account.sessionToken = sessionCookieOf(generated);
 		const { codes } = (await generated.json()) as { codes: readonly string[] };
 		return {
 			presented: account.sessionToken,
@@ -353,6 +365,17 @@ const ARRANGEMENTS: Readonly<Record<TrustLevelEvent, () => Promise<Arranged>>> =
 						{ token: message.token, newPassword: REPLACEMENT },
 						cookies({ session: account.sessionToken }),
 					),
+				),
+		};
+	},
+
+	async factor_change() {
+		const account = await signUp();
+		return {
+			presented: account.sessionToken,
+			send: () =>
+				mounted.handler(
+					postTo("/factor/recovery/generate", {}, cookies({ session: account.sessionToken })),
 				),
 		};
 	},

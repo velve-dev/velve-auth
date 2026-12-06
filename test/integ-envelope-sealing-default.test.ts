@@ -3,6 +3,7 @@ import { createTotpService, timeStepAt, totpCodeForStep } from "../src/core/fact
 import { encryptWithPurposeKey } from "../src/core/keys/envelope.js";
 import { createPasswordCredentialRepository } from "../src/core/password/credential.js";
 import { createTestClock } from "../src/testing/index.js";
+import { ANY_ADDITION, ANY_CHANGE } from "./auth-fixtures.js";
 import { actorOfTestUser, createUser, dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { testSecurityState } from "./security-state-fixtures.js";
@@ -47,10 +48,14 @@ async function accountWithAnUnboundConfirmedTotp(): Promise<{
 	const userId = await createUser(connection, schema);
 	const actor = actorOfTestUser(userId);
 	const service = totpServiceWith("migrating");
-	const enrollment = await service.enroll.start({ actor, accountName: "a@example.com" });
+	const enrollment = await service.enroll.start({
+		guard: ANY_ADDITION,
+		actor,
+		accountName: "a@example.com",
+	});
 	const secret = secretBytesOfBase32(enrollment.secretBase32);
 	const code = totpCodeForStep(secret, timeStepAt(NOW));
-	await service.enroll.finish({ actor, code });
+	await service.enroll.finish({ change: ANY_CHANGE, actor, code });
 	const unbound = await encryptWithPurposeKey(keys, "totp-enc", secret);
 	await connection.query(
 		`UPDATE ${schema}.totp_credential SET secret_enc = $2, key_version = $3 WHERE user_id = $1`,
@@ -91,7 +96,11 @@ describe("a reader built without a sealing mode refuses the old form (S-INTEG-1)
 	it("refuses an unbound TOTP secret of an unsealed account unless migrating is passed", async () => {
 		const refused = await accountWithAnUnboundConfirmedTotp();
 		await expect(
-			totpServiceWith().remove({ actor: actorOfTestUser(refused.userId), code: refused.code }),
+			totpServiceWith().remove({
+				change: ANY_CHANGE,
+				actor: actorOfTestUser(refused.userId),
+				code: refused.code,
+			}),
 		).rejects.toMatchObject({ reason: "broken_state_on_change" });
 		const [kept] = await connection.query(
 			`SELECT 1 FROM ${schema}.totp_credential WHERE user_id = $1`,
@@ -101,6 +110,7 @@ describe("a reader built without a sealing mode refuses the old form (S-INTEG-1)
 
 		const readable = await accountWithAnUnboundConfirmedTotp();
 		await totpServiceWith("migrating").remove({
+			change: ANY_CHANGE,
 			actor: actorOfTestUser(readable.userId),
 			code: readable.code,
 		});

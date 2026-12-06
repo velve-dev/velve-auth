@@ -11,6 +11,8 @@ export interface User {
 	readonly emailVerifiedAt: Date | null;
 	readonly username: string | null;
 	readonly disabledAt: Date | null;
+	/** when the account turned every way back in that does not use one of its own credentials off, or null while it has not */
+	readonly recoveryDisabledAt: Date | null;
 	readonly hasPassword: boolean;
 	readonly importedFrom: ImportSource | null;
 }
@@ -55,6 +57,14 @@ export interface UserRepository {
 		readonly usernameKey: string;
 	}): Promise<User | null>;
 	setDisabledAt(input: { readonly userId: string; readonly disabled: boolean }): Promise<void>;
+	setRecoveryDisabledAt(input: {
+		readonly actor: Actor;
+		readonly disabled: boolean;
+	}): Promise<void>;
+	setAuthenticatorAllowlist(input: {
+		readonly actor: Actor;
+		readonly aaguids: readonly string[] | null;
+	}): Promise<void>;
 	deleteUser(userId: string): Promise<void>;
 }
 
@@ -66,6 +76,7 @@ interface UserRowShape {
 	readonly email_verified_at: unknown;
 	readonly username: string | null;
 	readonly disabled_at: unknown;
+	readonly recovery_disabled_at: unknown;
 	readonly imported_from: string | null;
 	readonly has_password: boolean;
 }
@@ -94,7 +105,7 @@ function toImportSource(value: string | null): ImportSource | null {
 //hasPassword must follow the credential row so no separate flag can drift from it
 function selection(users: string, credentials: string, predicate: string): string {
 	return `SELECT u.id, u.created_at, u.updated_at, u.email, u.email_verified_at, u.username,
-		u.disabled_at, u.imported_from,
+		u.disabled_at, u.recovery_disabled_at, u.imported_from,
 		EXISTS (SELECT 1 FROM ${credentials} c WHERE c.user_id = u.id) AS has_password
 	FROM ${users} u
 	WHERE ${predicate}`;
@@ -109,9 +120,25 @@ function toUser(row: UserRowShape): User {
 		emailVerifiedAt: toOptionalDate(row.email_verified_at),
 		username: row.username,
 		disabledAt: toOptionalDate(row.disabled_at),
+		recoveryDisabledAt: toOptionalDate(row.recovery_disabled_at),
 		hasPassword: row.has_password,
 		importedFrom: toImportSource(row.imported_from),
 	};
+}
+
+//only the application itself sets a switch or the allowlist of an account, after its own authorisation decision (S-OWNER-7)
+function applicationWrite(users: string, assignment: string): string {
+	return `UPDATE ${users} /* no owner predicate: S-OWNER-7, the caller is the application itself (B.3) */
+				SET ${assignment}, updated_at = now()
+				WHERE id = $1`;
+}
+
+function switchStatement(
+	users: string,
+	column: "disabled_at" | "recovery_disabled_at",
+	on: boolean,
+): string {
+	return applicationWrite(users, `${column} = ${on ? "now()" : "NULL"}`);
 }
 
 export function createUserRepository(options: {
@@ -140,7 +167,7 @@ export function createUserRepository(options: {
 					INSERT INTO ${users} (email, email_verified_at, username, username_key)
 					VALUES ($1, $2, $3, $4)
 					RETURNING id, created_at, updated_at, email, email_verified_at, username,
-						disabled_at, imported_from
+						disabled_at, recovery_disabled_at, imported_from
 				)
 				SELECT i.*, false AS has_password FROM inserted i`,
 				[email, emailVerifiedAt, username, usernameKey],
@@ -177,7 +204,7 @@ export function createUserRepository(options: {
 					SET username = $2, username_key = $3, updated_at = now()
 					WHERE id = $1
 					RETURNING id, created_at, updated_at, email, email_verified_at, username,
-						disabled_at, imported_from
+						disabled_at, recovery_disabled_at, imported_from
 				)
 				SELECT u.*, EXISTS (SELECT 1 FROM ${credentials} c WHERE c.user_id = u.id) AS has_password
 				FROM updated u`,
@@ -188,11 +215,21 @@ export function createUserRepository(options: {
 
 		//sessions are not deleted here as resolution must refuse them once the account is disabled
 		async setDisabledAt({ userId, disabled }) {
+			await options.driver.query(switchStatement(users, "disabled_at", disabled), [userId]);
+		},
+
+		async setRecoveryDisabledAt({ actor, disabled }) {
+			await options.driver.query(switchStatement(users, "recovery_disabled_at", disabled), [actor]);
+		},
+
+		async setAuthenticatorAllowlist({ actor, aaguids }) {
 			await options.driver.query(
-				`UPDATE ${users} /* no owner predicate: S-OWNER-7, the caller is the application itself (B.3) */
-				SET disabled_at = ${disabled ? "now()" : "NULL"}, updated_at = now()
-				WHERE id = $1`,
-				[userId],
+				applicationWrite(
+					users,
+					`allowed_aaguids = CASE WHEN $2::jsonb IS NULL THEN NULL
+					ELSE ARRAY(SELECT jsonb_array_elements_text($2::jsonb))::uuid[] END`,
+				),
+				[actor, aaguids === null ? null : JSON.stringify(aaguids)],
 			);
 		},
 

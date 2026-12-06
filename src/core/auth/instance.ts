@@ -1,3 +1,4 @@
+import { actorOfAccountSwitch } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
 import type { MigrationReport } from "../db/migration.js";
 import { runMigrations } from "../db/migration-runner.js";
@@ -23,6 +24,7 @@ import {
 	ConcealedError,
 	registerDeclaredPluginErrorCodes,
 	VELVE_ERROR_CODES,
+	VelveError,
 	type VelveErrorCode,
 } from "../http/error-map.js";
 import { toLoggedFailure } from "../http/pipeline.js";
@@ -51,8 +53,18 @@ import { createPluginConnection } from "../plugin/login-connection.js";
 import { pluginMigrations } from "../plugin/migrations.js";
 import { assertNoCoreRouteIsOverwritten, createPluginRuntime } from "../plugin/registry.js";
 import { type PluginSurface, pluginRoutes } from "../plugin/routes.js";
+import { createProofOfWork, type ProofOfWork } from "../pow/gate.js";
+import { type ProofOfWorkSurface, proofOfWorkRoutes } from "../pow/routes.js";
+import { createPasskeyRecoveryRepository } from "../recovery/repository.js";
+import type { PasskeyRecoverySurface } from "../recovery/routes.js";
 import type { SecurityStateAnchorPort } from "../security-state/anchor.js";
+import {
+	normalisedAllowlistOf,
+	setAuthenticatorAllowlist,
+} from "../security-state/authenticator-allowlist.js";
 import { DEFAULT_LIMITS, resolveLimits } from "../security-state/limits.js";
+import { LINKS_INTO_THE_ACCOUNT } from "../security-state/read.js";
+import { setRecoveryDisabled } from "../security-state/recovery-switch.js";
 import {
 	attemptSealOf,
 	createSecurityStateRuntime,
@@ -66,7 +78,8 @@ import { componentsAfter } from "../security-state/sealing.js";
 import { type SessionSettings, sessionSettingsOf } from "../session/config.js";
 import { createSessionService, type SessionService } from "../session/service.js";
 import { createOneTimeTokens } from "../token/one-time-token.js";
-import type { ModeHasUsername, RateLimitConfig, VelveAuthConfig } from "./config.js";
+import { createOneTimeTokenResolution, type ResolvedOneTimeToken } from "../token/resolution.js";
+import type { ModeHasEmail, ModeHasUsername, RateLimitConfig, VelveAuthConfig } from "./config.js";
 import { assertStoredIntegrityKeysTakeMac, schemaHoldsTheSealTable } from "./integrity-key-ring.js";
 import { type SweepReport, sweepExpiredRows } from "./maintenance.js";
 import { rateLimitConfigOf, routeAlarmReportedTo, routeFloodWatchOf } from "./rate-limiting.js";
@@ -87,7 +100,9 @@ import {
 } from "./security-state-maintenance.js";
 import {
 	assertConfigurationIsStartable,
+	assertCookieSigTakesMac,
 	assertKeysAnswerForEveryPurpose,
+	assertNoRouteDeclaresTheSolutionField,
 	type RouteConflict,
 	THE_CORE,
 	VelveStartupError,
@@ -124,6 +139,18 @@ interface UserNamespaceInEveryMode {
 	findById(input: { userId: string }): Promise<User | null>;
 	disable(input: { userId: string; reason: string }): Promise<void>;
 	enable(input: { userId: string }): Promise<void>;
+	/** turns every way into the account that does not use one of its own credentials off and deletes its recovery codes */
+	disableRecovery(input: { userId: string }): Promise<void>;
+	/** turns the mailed paths and recovery codes that disableRecovery turned off on again */
+	enableRecovery(input: { userId: string }): Promise<void>;
+	/** lets only a passkey whose attestation verified as one of these AAGUIDs register and sign in */
+	limitAuthenticators(input: {
+		userId: string;
+		aaguids: readonly string[];
+		allowNoUsableSignInMethod?: boolean;
+	}): Promise<void>;
+	/** lifts the list limitAuthenticators set, so every passkey of the account signs in again */
+	liftAuthenticatorLimit(input: { userId: string }): Promise<void>;
 	delete(input: { userId: string }): Promise<void>;
 }
 
@@ -153,6 +180,11 @@ export interface UsernameNamespace {
 	change(input: { newUsername: string } & ServerCallFields): Promise<{ readonly user: User }>;
 }
 
+/** what the application calls in its own process to learn whom and what a mailed link is for before redeeming it */
+export interface OneTimeTokenNamespace {
+	resolve(input: { token: string }): Promise<ResolvedOneTimeToken | null>;
+}
+
 export interface AuthInternals {
 	readonly routes: readonly AnyRoute[];
 	readonly identityMode: IdentityMode;
@@ -172,7 +204,9 @@ type SeamSurface<M extends IdentityMode> = OAuthSurface<M> &
 	EmailFlowSurface<M> &
 	PasswordSurface<M> &
 	PluginSurface<M> &
-	FactorSurface;
+	FactorSurface &
+	PasskeyRecoverySurface<M> &
+	ProofOfWorkSurface;
 
 export type VelveAuth<M extends IdentityMode> = AuthInternals &
 	SeamSurface<M> & {
@@ -182,6 +216,9 @@ export type VelveAuth<M extends IdentityMode> = AuthInternals &
 		readonly user: UserNamespaceOf<M>;
 	} & (ModeHasUsername<M> extends true
 		? { readonly username: UsernameNamespace }
+		: Record<never, never>) &
+	(ModeHasEmail<M> extends true
+		? { readonly oneTimeToken: OneTimeTokenNamespace }
 		: Record<never, never>);
 
 function callerResolver(
@@ -223,6 +260,9 @@ export const SURFACE_NAMESPACES: readonly string[] = [
 	"pending",
 	"email",
 	"username",
+	"oneTimeToken",
+	"passkeyRecovery",
+	"proofOfWork",
 	"routes",
 	"identityMode",
 	"errorCodes",
@@ -233,22 +273,14 @@ export const SURFACE_NAMESPACES: readonly string[] = [
 	"weakenings",
 ];
 
-//a plugin taking a core namespace must be a start error, keyed by the route's name (E-780)
-function assertNoPluginTakesACoreNamespace(
-	plugins: readonly VelvePlugin[],
-	contributed: readonly AnyRoute[],
-	ownerOf: (route: RouteMetadata) => string,
-): void {
+//a plugin id that is a core namespace must be a start error, as its routes are held to its id (E-780)
+function assertNoPluginTakesACoreNamespace(plugins: readonly VelvePlugin[]): void {
 	const reserved = new Set(SURFACE_NAMESPACES);
-	const claims: readonly (readonly [string, string])[] = [
-		...plugins.map((plugin) => [plugin.id, plugin.id] as const),
-		...contributed.map((route) => [route.name.split(".")[0] ?? "", ownerOf(route)] as const),
-	];
-	for (const [namespace, claimant] of claims) {
-		if (reserved.has(namespace)) {
+	for (const plugin of plugins) {
+		if (reserved.has(plugin.id)) {
 			const conflict: RouteConflict = {
-				claimed: namespace,
-				contributors: [THE_CORE, claimant],
+				claimed: plugin.id,
+				contributors: [THE_CORE, plugin.id],
 			};
 			throw new VelveStartupError("plugin_route_conflict", conflict);
 		}
@@ -337,14 +369,95 @@ async function setDisabledUnderTheSeal(
 		{ unproven: userId },
 		{
 			epoch: "keep",
-			write: (tx) =>
-				createUserRepository({ driver: tx, schema: securityState.schema }).setDisabledAt({
+			//whoever began a pending sign-in may be why the account is disabled, so none completes after enable (E-3975)
+			moves: () => (disabled ? { retire: LINKS_INTO_THE_ACCOUNT, retirePending: true } : {}),
+			write: async (tx) => {
+				await createUserRepository({ driver: tx, schema: securityState.schema }).setDisabledAt({
 					userId,
 					disabled,
-				}),
-			after: (read) => componentsAfter(read, { disabled }),
+				});
+				if (disabled) {
+					//a recovery still waiting is cancelled, as the recovery switch cancels it (E-3774)
+					await createPasskeyRecoveryRepository({
+						driver: tx,
+						schema: securityState.schema,
+					}).withdrawHeldPasskey({ actor: actorOfAccountSwitch(userId) });
+				}
+			},
+			after: (read) =>
+				componentsAfter(read, disabled ? { disabled, passkeyRecovery: null } : { disabled }),
 		},
 	);
+}
+
+//the switch is audited through the operator's log once it has committed and is never stored (E-3734)
+async function switchRecoveryUnderTheSeal(
+	securityState: SecurityStateRuntime,
+	operatorLog: HttpEnvironment["log"],
+	input: { readonly userId: string; readonly disabled: boolean },
+): Promise<void> {
+	await setRecoveryDisabled(securityState, input);
+	try {
+		operatorLog("warn", input.disabled ? "account recovery disabled" : "account recovery enabled", {
+			userId: input.userId,
+		});
+	} catch {}
+}
+
+//a limit must reach the operator's log only once it has committed (E-3849)
+async function limitAuthenticatorsUnderTheSeal(
+	securityState: SecurityStateRuntime,
+	operatorLog: HttpEnvironment["log"],
+	input: {
+		readonly userId: string;
+		readonly allowlist: readonly string[] | null;
+		readonly allowNoUsableSignInMethod: boolean;
+	},
+): Promise<void> {
+	await setAuthenticatorAllowlist(securityState, input);
+	try {
+		operatorLog(
+			"warn",
+			input.allowlist === null
+				? "account authenticator limit lifted"
+				: "account authenticators limited",
+			{ userId: input.userId, aaguids: input.allowlist },
+		);
+	} catch {}
+}
+
+//a list without roots to verify against could never be satisfied and is refused (E-3849)
+function allowlistToLimitTo(
+	attestationConfigured: boolean,
+	input: { readonly aaguids: unknown; readonly allowNoUsableSignInMethod?: unknown },
+): { readonly allowlist: readonly string[]; readonly allowNoUsableSignInMethod: boolean } {
+	const allowlist = normalisedAllowlistOf(input.aaguids);
+	const override: unknown = input.allowNoUsableSignInMethod;
+	if (
+		!attestationConfigured ||
+		allowlist === null ||
+		(override !== undefined && typeof override !== "boolean")
+	) {
+		throw new VelveError("invalid_input");
+	}
+	return { allowlist, allowNoUsableSignInMethod: override === true };
+}
+
+//a mailed link is routed before it is redeemed and only the instance may read it (E-3690)
+function oneTimeTokenSurfaceIn(
+	mode: IdentityMode,
+	environment: HttpEnvironment,
+	resolve: (token: string) => Promise<ResolvedOneTimeToken | null>,
+): { readonly oneTimeToken?: OneTimeTokenNamespace } {
+	if (mode === "username") {
+		return {};
+	}
+	return {
+		oneTimeToken: {
+			resolve: ({ token }) =>
+				failuresMappedAs("oneTimeToken.resolve", environment, () => resolve(token)),
+		},
+	};
 }
 
 function securityStateOf<M extends IdentityMode>(
@@ -368,6 +481,21 @@ function securityStateOf<M extends IdentityMode>(
 		log: (level, message, fields) => resolved.log(level, message, fields),
 		clock: resolved.clock,
 	});
+}
+
+function proofOfWorkOf<M extends IdentityMode>(
+	config: VelveAuthConfig<M>,
+	resolved: { readonly driver: Driver; readonly schema: string; readonly clock: Clock },
+): ProofOfWork | undefined {
+	const configured = config.rateLimit?.proofOfWork;
+	return configured === undefined
+		? undefined
+		: createProofOfWork({ ...resolved, config: configured, keys: config.keys });
+}
+
+//an unconfigured proof of work must reach the pipeline as an absent key (E-1258)
+function gateOf(proofOfWork: ProofOfWork | undefined): { readonly proofOfWork?: ProofOfWork } {
+	return proofOfWork === undefined ? {} : { proofOfWork };
 }
 
 //the core reads no clock of its own, so the caller brings the fallback one (E-231)
@@ -418,8 +546,15 @@ export function assembleVelveAuth<M extends IdentityMode>(
 	const users = createUserRepository({ driver, schema });
 	const resolutions: ResolutionMemo = new WeakMap();
 
-	const oneTimeTokens = createOneTimeTokens(createOneTimeTokenRepository({ driver, schema }), {
+	const oneTimeTokenRepository = createOneTimeTokenRepository({ driver, schema });
+	const oneTimeTokens = createOneTimeTokens(oneTimeTokenRepository, {
 		keys: config.keys,
+		reportTokenBindingRefusal: securityState.reportTokenBindingRefusal,
+	});
+	const resolveOneTimeToken = createOneTimeTokenResolution({
+		repository: oneTimeTokenRepository,
+		keys: config.keys,
+		securityState,
 		reportTokenBindingRefusal: securityState.reportTokenBindingRefusal,
 	});
 
@@ -470,6 +605,7 @@ export function assembleVelveAuth<M extends IdentityMode>(
 		securityState,
 		reportTokenBindingRefusal: securityState.reportTokenBindingRefusal,
 		clock,
+		log: operatorWarnings,
 		oneTimeTokens,
 		kdfSemaphore: createKdfSemaphore({ limit: password.concurrentHashLimit }),
 		origins: config.origins,
@@ -485,6 +621,8 @@ export function assembleVelveAuth<M extends IdentityMode>(
 		pluginRuntime,
 	};
 
+	const proofOfWork = proofOfWorkOf(config, { driver, schema, clock });
+
 	const [signOut, read, list, revoke, revokeAllOther, revokeAll, refresh] = sessionRoutes(services);
 	const pendingTable = pendingRoutes(services);
 	const [, cancelPending] = pendingTable;
@@ -496,6 +634,7 @@ export function assembleVelveAuth<M extends IdentityMode>(
 		...emailFlowRoutes(services),
 		...passwordRoutes(services),
 		...factorRoutes(services),
+		...proofOfWorkRoutes(services, proofOfWork),
 	];
 	const coreRoutes: readonly AnyRoute[] = [
 		signOut,
@@ -513,7 +652,8 @@ export function assembleVelveAuth<M extends IdentityMode>(
 	const contributedRoutes = pluginRoutes(services);
 	const ownerOfRoute = (route: RouteMetadata): string => pluginRuntime.ownerOf(route);
 	assertNoCoreRouteIsOverwritten(contributedRoutes, coreRoutes, ownerOfRoute);
-	assertNoPluginTakesACoreNamespace(pluginRuntime.plugins, contributedRoutes, ownerOfRoute);
+	assertNoPluginTakesACoreNamespace(pluginRuntime.plugins);
+	assertNoRouteDeclaresTheSolutionField([...coreRoutes, ...contributedRoutes], proofOfWork);
 
 	const environment: HttpEnvironment = {
 		routes: [...coreRoutes, ...contributedRoutes],
@@ -535,6 +675,7 @@ export function assembleVelveAuth<M extends IdentityMode>(
 			clock,
 			config: { routeFlood: routeFloodWatchOf(rateLimit) },
 		}),
+		...gateOf(proofOfWork),
 		clock,
 		log,
 	};
@@ -556,12 +697,17 @@ export function assembleVelveAuth<M extends IdentityMode>(
 		maintenance: {
 			sweep: () => sweepExpiredRows({ driver, schema }),
 			//a reseal must reach the operator even without a configured sink (S-INTEG-7)
-			...createSecurityStateMaintenance({ runtime: securityState, log: operatorWarnings }),
+			...createSecurityStateMaintenance({
+				runtime: securityState,
+				log: operatorWarnings,
+				attestationConfigured: config.webauthn?.attestation !== undefined,
+			}),
 		},
 
 		async migrate(): Promise<MigrationReport> {
 			//a start the keys refuse must have written nothing to the schema (E-3374)
 			await assertKeysAnswerForEveryPurpose(config.keys);
+			await assertCookieSigTakesMac(config.keys, proofOfWork);
 			if (await schemaHoldsTheSealTable(driver, schema)) {
 				await assertStoredIntegrityKeysTakeMac({ driver, keys: config.keys, schema });
 			}
@@ -630,7 +776,26 @@ export function assembleVelveAuth<M extends IdentityMode>(
 				log("warn", "account disabled", { userId, reason });
 				await setDisabledUnderTheSeal(securityState, userId, true);
 			},
-			enable: ({ userId }) => setDisabledUnderTheSeal(securityState, userId, false),
+			//an enable is logged once it has committed, as an operator reads the log for who is back (E-3976)
+			enable: async ({ userId }) => {
+				await setDisabledUnderTheSeal(securityState, userId, false);
+				log("warn", "account enabled", { userId });
+			},
+			disableRecovery: ({ userId }) =>
+				switchRecoveryUnderTheSeal(securityState, operatorWarnings, { userId, disabled: true }),
+			enableRecovery: ({ userId }) =>
+				switchRecoveryUnderTheSeal(securityState, operatorWarnings, { userId, disabled: false }),
+			limitAuthenticators: async (input) =>
+				limitAuthenticatorsUnderTheSeal(securityState, operatorWarnings, {
+					userId: input.userId,
+					...allowlistToLimitTo(config.webauthn?.attestation !== undefined, input),
+				}),
+			liftAuthenticatorLimit: ({ userId }) =>
+				limitAuthenticatorsUnderTheSeal(securityState, operatorWarnings, {
+					userId,
+					allowlist: null,
+					allowNoUsableSignInMethod: true,
+				}),
 			delete: ({ userId }) => users.deleteUser(userId),
 			...(identity.mode === "username"
 				? {}
@@ -646,6 +811,8 @@ export function assembleVelveAuth<M extends IdentityMode>(
 							users.findUserByUsernameKey(comparisonFormOf(username)),
 					}),
 		} satisfies UserNamespaceInEveryMode,
+
+		...oneTimeTokenSurfaceIn(identity.mode, environment, resolveOneTimeToken),
 
 		...(usernameTable === null
 			? {}

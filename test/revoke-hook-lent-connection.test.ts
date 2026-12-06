@@ -82,7 +82,7 @@ beforeAll(async () => {
 		`CREATE TABLE ${schema}.chain_note (id bigserial PRIMARY KEY, note text NOT NULL)`,
 		[],
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }, 120_000);
 
 afterAll(async () => {

@@ -4,7 +4,7 @@ import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import type { PluginHooks, VelvePlugin } from "../src/core/plugin/config.js";
 import { registerPluginErrorCodes, VelveError } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, type MountedAuth, mountAuth, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
@@ -17,7 +17,7 @@ import { secretBytesOfBase32 } from "./totp-fixtures.js";
 import { createVirtualAuthenticator, type VirtualAuthenticator } from "./webauthn-simulator.js";
 
 /**
- * 3.11 enumerates seven hook points and 3.15 G names `password`, `passkey`, `oauth` and
+ * 3.11 enumerates eight hook points and 3.15 G names `password`, `passkey`, `oauth` and
  * `magic_link` as the methods a `SignInEvent` reports. Until this file the four sign-in and
  * session points fired on the OAuth callback alone, so a plugin's veto was bypassed by every
  * other way in. Each path is driven over the mounted handler, and the spy records every point
@@ -162,6 +162,7 @@ interface Account {
 async function signUp(): Promise<Account> {
 	const email = freshAddress();
 	const answer = await mounted.handler(postTo("/sign-up", { email, password: PASSWORD }));
+	await confirmAddressOf(mounted, email);
 	expect(answer.status).toBe(200);
 	const sessionToken = cookieIn(answer, DEFAULT_COOKIE_NAMES.session) ?? "";
 	const userId = (await userIdOf(email)) ?? "";
@@ -185,7 +186,7 @@ async function enrolTotp(sessionToken: string): Promise<string> {
 			cookies({ session: sessionToken }),
 		),
 	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
+	expect([started.status, finished.status]).toStrictEqual([200, 200]);
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	fired.length = 0;
 	return secretBase32;
@@ -320,7 +321,7 @@ describe("password sign-in runs the sign-in and session hooks (3.11, 3.15 G)", (
 		expect(eventAt("beforeSignIn")).toStrictEqual({
 			method: "password",
 			userId: null,
-			ipAddress: null,
+			ipAddress: "192.0.2.1",
 			userAgent: null,
 		});
 		expect(eventAt("beforeSessionCreate")).toStrictEqual({
@@ -335,7 +336,7 @@ describe("password sign-in runs the sign-in and session hooks (3.11, 3.15 G)", (
 		expect(eventAt("afterSignIn")).toStrictEqual({
 			method: "password",
 			userId: account.userId,
-			ipAddress: null,
+			ipAddress: "192.0.2.1",
 			userAgent: null,
 			sessionId: session.id,
 			factors: ["password"],
@@ -401,7 +402,7 @@ describe("passkey sign-in runs the sign-in and session hooks (3.11, 3.15 G)", ()
 		expect(eventAt("afterSignIn")).toStrictEqual({
 			method: "passkey",
 			userId: account.userId,
-			ipAddress: null,
+			ipAddress: "192.0.2.1",
 			userAgent: null,
 			sessionId: session.id,
 			factors: ["webauthn"],
@@ -462,13 +463,14 @@ describe("magic-link sign-in runs the sign-in and session hooks (3.11, 3.15 G)",
 
 	it("creates no session when beforeSessionCreate refuses", async () => {
 		const account = await signUp();
+		const before = await sessionRowsOf(account.userId);
 		const token = await mailedMagicLink(account.email);
 		refuseAt = "beforeSessionCreate";
 
 		const refused = await redeemMagicLink(token);
 
 		expect(refused.status).toBe(403);
-		expect(await sessionRowsOf(account.userId)).toBe(0);
+		expect(await sessionRowsOf(account.userId)).toBe(before);
 	});
 });
 
@@ -530,9 +532,10 @@ describe("second-factor completion runs the session hooks and afterSignIn (3.11,
 	});
 
 	it("reports oauth as the method of an OAuth sign-in completed by a second factor", async () => {
-		nextProviderAccount();
+		const email = nextProviderAccount();
 		const signedUp = await oauthCallback();
 		const sessionToken = cookieIn(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
+		await confirmAddressOf(mounted, email);
 		const secret = await enrolTotp(sessionToken);
 
 		const first = await oauthCallback();

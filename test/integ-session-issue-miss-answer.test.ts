@@ -7,13 +7,7 @@ import { createSessionService, type SessionIssuePath } from "../src/core/session
 import type { TokenBindingRefusal } from "../src/core/token/binding.js";
 import { createVelveAuth } from "../src/index.js";
 import { configFor, requestTo, testKeyProvider } from "./auth-fixtures.js";
-import {
-	actorOfTestUser,
-	createUser,
-	dropSchema,
-	type MigratedSchema,
-	openMigratedSchema,
-} from "./db-fixtures.js";
+import { createUser, dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { openTestConnection, type TestConnection } from "./db-postgres-connection.js";
 
 //a session issue that writes no row answers as the ordinary failure of the path it completes (E-3275)
@@ -71,7 +65,7 @@ describe("a password sign-in whose session issue writes nothing (S-INTEG-9, E-32
 				schema: migrated.schema,
 			}),
 		);
-		const handler = toWebHandler(auth);
+		const handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 		const signUp = await handler(
 			requestTo("/sign-up", { body: { email: "m@example.com", password: PASSWORD } }),
 		);
@@ -105,6 +99,7 @@ const ORDINARY_FAILURE: readonly [SessionIssuePath, "sign_in" | "change", string
 	["sign_up", "change", "invalid_input"],
 	["password_set", "change", "factor_already_enrolled"],
 	["password_change", "change", "invalid_credentials"],
+	["factor_change", "change", "session_required"],
 	["password_reset", "change", "invalid_token"],
 	["oauth_link", "change", "oauth_flow_invalid"],
 ];
@@ -129,7 +124,7 @@ describe("every path a session issue completes (S-INTEG-9, E-3275)", () => {
 				schema: migrated.schema,
 				reportTokenBindingRefusal: (refusal) => refusals.push(refusal),
 			});
-			const first = await sessions.issue({
+			await sessions.issue({
 				authorisedBy: "unsealed",
 				userId,
 				factors: ["password"],
@@ -138,23 +133,14 @@ describe("every path a session issue completes (S-INTEG-9, E-3275)", () => {
 			armedFor = userId;
 
 			const failure = await failureOf(() =>
-				completes === "oauth_link"
-					? sessions.reissueSessionOfUser({
-							authorisedBy: "unsealed",
-							completes,
-							actor: actorOfTestUser(userId),
-							previousSessionId: first.session.id,
-							factors: ["oauth"],
-							observed: { ipAddress: null, userAgent: null },
-						})
-					: sessions.issueReplacingPresented({
-							authorisedBy: "unsealed",
-							completes,
-							presentedToken: null,
-							userId,
-							factors: ["password"],
-							observed: { ipAddress: null, userAgent: null },
-						}),
+				sessions.issueReplacingPresented({
+					authorisedBy: "unsealed",
+					completes,
+					presentedToken: null,
+					userId,
+					factors: ["password"],
+					observed: { ipAddress: null, userAgent: null },
+				}),
 			);
 
 			expect({

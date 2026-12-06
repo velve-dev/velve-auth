@@ -4,7 +4,7 @@ import { rootKeyProvider } from "../src/core/keys/index.js";
 import type { KeyProvider } from "../src/core/keys/provider.js";
 import { createVelveAuth, type VelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
 import { generateRootKey } from "./keys-fixtures.js";
@@ -70,18 +70,24 @@ function nextTotpStep(): void {
 	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 }
 
-async function enrolTotp(auth: VelveAuth<"email">, sessionToken: string): Promise<string> {
+/** the enrolment replaces the session it was finished in (S-FIX-9) */
+async function enrolTotp(
+	auth: VelveAuth<"email">,
+	sessionToken: string,
+): Promise<{ secretBase32: string; sessionToken: string }> {
 	const { secretBase32 } = await auth.factor.totp.enroll.start({
+		ipAddress: "192.0.2.1",
 		origin: TEST_ORIGIN,
 		sessionToken,
 	});
-	await auth.factor.totp.enroll.finish({
+	const enrolled = await auth.factor.totp.enroll.finish({
+		ipAddress: "192.0.2.1",
 		code: totpCodeNow(secretBase32),
 		origin: TEST_ORIGIN,
 		sessionToken,
 	});
 	nextTotpStep();
-	return secretBase32;
+	return { secretBase32, sessionToken: enrolled.sessionToken };
 }
 
 async function keyVersionIn(table: string, userId: string): Promise<number | null> {
@@ -123,24 +129,33 @@ describe("T-KEY-5 — a rotation of the root key ends no session (S-KEY-5)", () 
 	it("keeps the session valid after both restarts, opens the old secret and writes new ones under v2", async () => {
 		const beforeRotation = await restartWith(ringBeforeRotation());
 		const signedUp = await beforeRotation.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "rotating@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
+		await confirmAddressUnder({ connection, schema }, ringBeforeRotation(), "rotating@example.com");
 		const userId = signedUp.user.id;
-		const sessionToken = signedUp.sessionToken;
-		const totpSecret = await enrolTotp(beforeRotation, sessionToken);
+		const enrolled = await enrolTotp(beforeRotation, signedUp.sessionToken);
+		const totpSecret = enrolled.secretBase32;
+		let { sessionToken } = enrolled;
 		expect(await keyVersionIn("totp_credential", userId)).toBe(1);
 		const sessionsBeforeRotation = await sessionIds();
 
 		const duringRotation = await restartWith(ringDuringRotation());
 
-		const readDuring = await duringRotation.session.resolve({ origin: TEST_ORIGIN, sessionToken });
+		const readDuring = await duringRotation.session.resolve({
+			ipAddress: "192.0.2.1",
+			origin: TEST_ORIGIN,
+			sessionToken,
+		});
 		expect(readDuring?.user.id, "the session after v2 was put in front").toBe(userId);
+		expect(await sessionIds()).toEqual(expect.arrayContaining([...sessionsBeforeRotation]));
 		//the resolve rebinds the token mac so the session survives v1 leaving the ring (S-INTEG-9)
 		expect(await tokenMacVersionsOfSessions()).toStrictEqual([2]);
 
 		const begun = await duringRotation.signIn.password({
+			ipAddress: "192.0.2.1",
 			email: "rotating@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
@@ -149,6 +164,7 @@ describe("T-KEY-5 — a rotation of the root key ends no session (S-KEY-5)", () 
 			throw new Error(`the account offers a second factor and was answered ${begun.status}`);
 		}
 		const verified = await duringRotation.factor.totp.verify({
+			ipAddress: "192.0.2.1",
 			code: totpCodeNow(totpSecret),
 			origin: TEST_ORIGIN,
 			pendingToken: begun.pendingToken,
@@ -157,11 +173,13 @@ describe("T-KEY-5 — a rotation of the root key ends no session (S-KEY-5)", () 
 		expect(verified.status, "the v1 TOTP secret opened under the grown ring").toBe("signed_in");
 
 		const second = await duringRotation.signUp.withPassword({
+			ipAddress: "192.0.2.1",
 			email: "rotated@example.com",
 			password: PASSWORD,
 			origin: TEST_ORIGIN,
 		});
-		await enrolTotp(duringRotation, second.sessionToken);
+		await confirmAddressUnder({ connection, schema }, ringDuringRotation(), "rotated@example.com");
+		const secondSession = (await enrolTotp(duringRotation, second.sessionToken)).sessionToken;
 		expect(await keyVersionIn("totp_credential", second.user.id), "a new TOTP write").toBe(2);
 		expect(await keyVersionIn("password_credential", second.user.id), "a new password write").toBe(
 			2,
@@ -169,23 +187,30 @@ describe("T-KEY-5 — a rotation of the root key ends no session (S-KEY-5)", () 
 
 		//the old version leaves the ring only once nothing refers to it
 		expect(await passwordRewrittenUnder(2, userId)).toBe(true);
-		await duringRotation.factor.totp.remove({
+		({ sessionToken } = await duringRotation.factor.totp.remove({
+			ipAddress: "192.0.2.1",
 			code: totpCodeNow(totpSecret),
 			origin: TEST_ORIGIN,
 			sessionToken,
-		});
+		}));
 		nextTotpStep();
+		const sessionsBeforeV1Leaves = await sessionIds();
 
 		const afterRotation = await restartWith(ringAfterRotation());
 
-		const readAfter = await afterRotation.session.resolve({ origin: TEST_ORIGIN, sessionToken });
+		const readAfter = await afterRotation.session.resolve({
+			ipAddress: "192.0.2.1",
+			origin: TEST_ORIGIN,
+			sessionToken,
+		});
 		expect(readAfter?.user.id, "the session after v1 left the ring").toBe(userId);
 		const secondRead = await afterRotation.session.resolve({
+			ipAddress: "192.0.2.1",
 			origin: TEST_ORIGIN,
-			sessionToken: second.sessionToken,
+			sessionToken: secondSession,
 		});
 		expect(secondRead?.user.id).toBe(second.user.id);
 
-		expect(await sessionIds()).toEqual(expect.arrayContaining([...sessionsBeforeRotation]));
+		expect(await sessionIds()).toEqual(expect.arrayContaining([...sessionsBeforeV1Leaves]));
 	}, 120_000);
 });

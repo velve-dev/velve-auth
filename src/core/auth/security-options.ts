@@ -3,7 +3,7 @@ import { DEFAULT_RECOVERY_CODE_SHAPE } from "../factor/recovery/code.js";
 import { TOTP_TOLERANCE_STEPS } from "../factor/totp/parameters.js";
 import { DEFAULT_REGISTRATION_USER_VERIFICATION } from "../factor/webauthn/config.js";
 import type { BucketRule } from "../http/rate-limit.js";
-import { ARGON2ID_FLOOR } from "../password/config.js";
+import { ARGON2ID_FLOOR, DEFAULT_MINIMUM_LENGTH } from "../password/config.js";
 import { DEFAULT_LIMITS } from "../security-state/limits.js";
 import { DEFAULT_SESSION_CONFIG, type SessionSettings } from "../session/config.js";
 import { DEFAULT_SESSION_METADATA_MODE } from "../session/metadata.js";
@@ -59,8 +59,8 @@ export const SECURITY_OPTIONS: readonly SecurityOption[] = [
 	{ option: "origins", safeDefault: REQUIRED, weakenedBy: NOTHING_WEAKENS_IT },
 	{
 		option: "password",
-		safeDefault: `argon2id m=${ARGON2ID_FLOOR.memoryKiB}, t=${ARGON2ID_FLOOR.iterations}, p=${ARGON2ID_FLOOR.parallelism}`,
-		weakenedBy: "nothing: weaker parameters are refused at start (S-DEFAULT-6)",
+		safeDefault: `argon2id m=${ARGON2ID_FLOOR.memoryKiB}, t=${ARGON2ID_FLOOR.iterations}, p=${ARGON2ID_FLOOR.parallelism}, minimum length ${DEFAULT_MINIMUM_LENGTH}`,
+		weakenedBy: `a minimumLength below ${DEFAULT_MINIMUM_LENGTH}, which lets a chosen password be shorter than NIST SP 800-63B asks of a single factor (E-3985); weaker argon2id parameters are refused at start (S-DEFAULT-6)`,
 	},
 	{
 		option: "session",
@@ -92,7 +92,7 @@ export const SECURITY_OPTIONS: readonly SecurityOption[] = [
 		option: "oauth",
 		safeDefault: "no default: third-party sign-in is optional, and no token is stored",
 		weakenedBy:
-			"an entry in trustedProviders, which is the third of S-LINK-2's three conditions, or storeTokens: true",
+			"an entry in trustedProviders, which takes that provider's word that an address is verified for an account its sign-in creates, or storeTokens: true",
 	},
 	{
 		option: "fetch",
@@ -260,6 +260,14 @@ const DETECTORS: readonly Detector[] = [
 			stored ? "provider tokens stored" : null,
 		].filter((part): part is string => part !== null);
 		return { option: "oauth", chosen: parts.join(", ") };
+	},
+
+	//a minimum below the default lets a chosen password be shorter than a single factor needs (E-3985)
+	(config) => {
+		const minimumLength = config.password?.minimumLength ?? DEFAULT_MINIMUM_LENGTH;
+		return minimumLength < DEFAULT_MINIMUM_LENGTH
+			? { option: "password", chosen: `minimumLength ${minimumLength}` }
+			: null;
 	},
 
 	(config) =>

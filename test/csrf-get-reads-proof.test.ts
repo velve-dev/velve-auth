@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { TEST_ORIGIN } from "./auth-fixtures.js";
+import { confirmAddressOf, TEST_ORIGIN } from "./auth-fixtures.js";
 import { dropSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
 import {
@@ -45,11 +45,21 @@ beforeAll(async () => {
 			password: PROOF_PASSWORD,
 		}),
 	);
-	sessionToken = issuedCookieValue(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "";
-	sessionId = ((await signedUp.json()) as { session: { id: string } }).session.id;
-	await mounted.handler(
-		postTo("/factor/recovery/generate", {}, { Cookie: sessionCookieHeader(sessionToken) }),
+	await confirmAddressOf(mounted, "reader@example.com");
+	//generating the codes replaces the session it was asked in (S-FIX-9)
+	const generated = await mounted.handler(
+		postTo(
+			"/factor/recovery/generate",
+			{},
+			{
+				Cookie: sessionCookieHeader(
+					issuedCookieValue(signedUp, DEFAULT_COOKIE_NAMES.session) ?? "",
+				),
+			},
+		),
 	);
+	sessionToken = issuedCookieValue(generated, DEFAULT_COOKIE_NAMES.session) ?? "";
+	sessionId = ((await generated.json()) as { session: { id: string } }).session.id;
 
 	const secondFactorAccount = await mounted.handler(
 		postTo("/sign-up", {
@@ -58,6 +68,7 @@ beforeAll(async () => {
 			password: PROOF_PASSWORD,
 		}),
 	);
+	await confirmAddressOf(mounted, "pending@example.com");
 	await enrolTotp(
 		mounted.handler,
 		clock,

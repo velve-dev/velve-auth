@@ -20,6 +20,7 @@ import {
 	FIRST_GENERATIONS,
 	type SealedComponents,
 	type SealedGenerations,
+	type TokenGenerations,
 } from "./encoding.js";
 import {
 	checkSecurityState,
@@ -54,6 +55,10 @@ export interface GenerationMoves {
 	/** a booking binds its row to the generation it moves to before the lock and so draws it itself */
 	readonly attempt?: { readonly last: Uint8Array; readonly to: number };
 	readonly token?: { readonly purpose: OneTimeTokenPurpose; readonly last: Uint8Array };
+	/** the purposes whose every outstanding one-time token the change retires, with no row that moved them */
+	readonly retire?: readonly OneTimeTokenPurpose[];
+	/** set where the change retires every pending authentication of the account, with no row that moved it */
+	readonly retirePending?: true;
 }
 
 /** the version, session epoch and generations a change's new seal carries */
@@ -166,7 +171,32 @@ function refusingSecondRead(tx: Driver, statement: string): Driver {
 	};
 }
 
+function retiredGenerations(
+	generations: TokenGenerations,
+	retired: readonly OneTimeTokenPurpose[],
+): TokenGenerations {
+	const moved: Record<OneTimeTokenPurpose, number> = { ...generations };
+	for (const purpose of retired) {
+		moved[purpose] = drawGenerationOtherThan(moved[purpose]);
+	}
+	return moved;
+}
+
 function movedGenerations(current: SealedGenerations, moves: GenerationMoves): SealedGenerations {
+	const moved = generationsMovedByRows(current, moves);
+	return {
+		...moved,
+		...(moves.retirePending === true
+			? { attemptGeneration: drawGenerationOtherThan(moved.attemptGeneration), attemptLast: null }
+			: {}),
+		tokenGenerations: retiredGenerations(moved.tokenGenerations, moves.retire ?? []),
+	};
+}
+
+function generationsMovedByRows(
+	current: SealedGenerations,
+	moves: GenerationMoves,
+): SealedGenerations {
 	return {
 		componentsVersion: current.componentsVersion,
 		sessionGeneration:
@@ -189,7 +219,13 @@ function movedGenerations(current: SealedGenerations, moves: GenerationMoves): S
 }
 
 function movesAnything(moves: GenerationMoves): boolean {
-	return moves.session === true || moves.attempt !== undefined || moves.token !== undefined;
+	return (
+		moves.session === true ||
+		moves.attempt !== undefined ||
+		moves.token !== undefined ||
+		moves.retirePending === true ||
+		(moves.retire ?? []).length > 0
+	);
 }
 
 function brokenVerdictOf(
@@ -218,6 +254,7 @@ async function writeSealRow(
 		seal.tokenGenerations.email_change,
 		seal.tokenGenerations.magic_link,
 		seal.tokenLast,
+		seal.tokenGenerations.passkey_recovery,
 	];
 	if (read.seal === null) {
 		await tx
@@ -225,8 +262,8 @@ async function writeSealRow(
 				`INSERT INTO ${table} (user_id, version, digest, key_version, session_epoch,
   components_version, session_generation, attempt_generation, attempt_last,
   email_verify_generation, password_reset_generation, email_change_generation,
-  magic_link_generation, token_last)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+  magic_link_generation, token_last, passkey_recovery_generation)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 				[
 					read.userId,
 					seal.version,
@@ -247,7 +284,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 SET version = $2, digest = $3, key_version = $4, session_epoch = $5, sealed_at = now(),
   components_version = $10, session_generation = $11, attempt_generation = $12,
   attempt_last = $13, email_verify_generation = $14, password_reset_generation = $15,
-  email_change_generation = $16, magic_link_generation = $17, token_last = $18
+  email_change_generation = $16, magic_link_generation = $17, token_last = $18,
+  passkey_recovery_generation = $19
 WHERE user_id = $1 AND version = $6 AND digest = $7 AND key_version = $8 AND session_epoch = $9
 RETURNING 1 AS updated`,
 		[

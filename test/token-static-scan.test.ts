@@ -132,11 +132,13 @@ describe("one_time_token is reached from one file (S-TOKEN-1)", () => {
 		const written = statementsIn(sweep);
 
 		expect(written).toHaveLength(1);
-		expect(written[0]).toMatch(/^\s*DELETE\b/i);
+		// The database counts the deleted rows, so the DELETE sits in a CTE the count reads (E-3970).
+		expect(written[0]).toMatch(/^\s*WITH swept AS \(\s*DELETE\b/i);
 		const predicates = predicatesIn(written[0] ?? "").map((predicate) => predicate.trim());
 		expect(predicates).toHaveLength(1);
-		// The column is interpolated, so what is pinned is the comparison, not the name.
-		expect(predicates[0]?.endsWith("<= now()")).toBe(true);
+		// The column is interpolated, so what is pinned is the comparison, not the name; a rate
+		// bucket's grace is subtracted from the database clock (E-3971).
+		expect(predicates[0]).toMatch(/<= now\(\)\$\{graceOf\(table\)\}$/);
 		expect(written[0]).toContain("/* no owner predicate: S-OWNER-2");
 		expect(written[0]).not.toContain("purpose");
 		expect(written[0]).not.toContain("user_id");
@@ -146,16 +148,22 @@ describe("one_time_token is reached from one file (S-TOKEN-1)", () => {
 		expect(sweep).toContain('["one_time_token", "expires_at"]');
 	});
 
-	it("writes four statements, three of them against the table", () => {
-		expect(statements, listing(statements)).toHaveLength(4);
-		expect(tokenStatements, listing(tokenStatements)).toHaveLength(3);
+	//the fifth is the resolve's read, which removes nothing (E-3692)
+	it("writes five statements, four of them against the table", () => {
+		expect(statements, listing(statements)).toHaveLength(5);
+		expect(tokenStatements, listing(tokenStatements)).toHaveLength(4);
 		expect(ownerStatements, listing(ownerStatements)).toHaveLength(1);
 	});
 
 	it("filters on the purpose in every predicate it writes against the table", () => {
 		const predicates = tokenStatements.flatMap(predicatesIn);
-		expect(predicates).toHaveLength(3);
-		expect(predicates.filter((predicate) => !predicate.includes("purpose = $2"))).toStrictEqual([]);
+		expect(predicates).toHaveLength(4);
+		expect(
+			predicates.filter(
+				(predicate) =>
+					!predicate.includes("purpose = $2") && !predicate.includes("purpose = ANY($2::text[])"),
+			),
+		).toStrictEqual([]);
 	});
 
 	it("names the purpose in the row it inserts", () => {
@@ -183,7 +191,7 @@ describe("consumption is the statement section 3.7 prescribes (S-REPLAY-2)", () 
 		expect(consume).toContain("/* no owner predicate: S-TOKEN-4 */");
 	});
 
-	it("carries the marker on no other statement of this repository, and is one of eighteen overall", () => {
+	it("carries the marker on no other statement of this repository, and is one of twenty-four overall", () => {
 		const carrying = sources.filter((source) => /no owner predicate/.test(source.text));
 		const markers = sources.flatMap((source) => source.text.match(/no owner predicate/g) ?? []);
 
@@ -205,11 +213,14 @@ describe("consumption is the statement section 3.7 prescribes (S-REPLAY-2)", () 
 		const declaring = statements.filter((statement) => /no owner predicate/.test(statement));
 
 		//the maintenance step lists every account and counts every seal row by key version (E-3177)
-		expect(markers, perFile).toHaveLength(18);
+		//a recovery registration learns its account from the challenge it removes (E-3765)
+		//a spent challenge and a failure counter belong to no account (E-3660, E-3667)
+		//a bucket or failure counter named before a token-pepper rotation is reached by its digest alone (E-3993)
+		expect(markers, perFile).toHaveLength(24);
 		expect(
 			carrying.map((source) => source.path),
 			perFile,
-		).toHaveLength(10);
+		).toHaveLength(13);
 		expect(declaring, listing(declaring)).toHaveLength(1);
 	});
 });
@@ -224,8 +235,20 @@ describe("the redemption still filters on everything once it is on one line (E-2
 });
 
 describe("nothing reads the row before removing it (S-RACE-2)", () => {
-	it("reads nothing from the table, so no read can precede a write to it", () => {
-		expect(tokenStatements.filter((statement) => /\bSELECT\b/i.test(statement))).toStrictEqual([]);
+	//the resolve reads the table and removes nothing, so no read precedes a write in one function (E-3692)
+	it("reads the table only in the resolve, which writes nothing to it", () => {
+		const reads = tokenStatements.filter((statement) => /\bSELECT\b/i.test(statement));
+		expect(reads.map(asWritten)).toStrictEqual([
+			"SELECT purpose, user_id, payload::text AS payload_text, token_mac, token_mac_key_version " +
+				"FROM velve.one_time_token WHERE token_sha256 = $1 AND purpose = ANY($2::text[]) AND expires_at > now()",
+		]);
+		const readBody = repositorySource.slice(
+			repositorySource.indexOf("async readOneTimeToken"),
+			repositorySource.indexOf("async consumeOneTimeToken"),
+		);
+		expect(readBody.match(/\.query</g)).toHaveLength(1);
+		expect(readBody).toContain("readStatement");
+		expect(readBody).not.toMatch(/consumeStatement|withdrawStatement|replaceStatement/);
 	});
 
 	// The one read in the file is a lock on a different table (S-TOKEN-3, E-259) with the owner's
@@ -238,7 +261,8 @@ describe("nothing reads the row before removing it (S-RACE-2)", () => {
 				"(SELECT COALESCE( (SELECT CASE $3::text WHEN 'email_verify' THEN st.email_verify_generation " +
 				"WHEN 'password_reset' THEN st.password_reset_generation " +
 				"WHEN 'email_change' THEN st.email_change_generation " +
-				"WHEN 'magic_link' THEN st.magic_link_generation END " +
+				"WHEN 'magic_link' THEN st.magic_link_generation " +
+				"WHEN 'passkey_recovery' THEN st.passkey_recovery_generation END " +
 				"FROM velve.security_state st WHERE st.user_id = owner.id), 1) " +
 				"FROM velve.user owner WHERE owner.id = $1)::text AS token_generation",
 		]);

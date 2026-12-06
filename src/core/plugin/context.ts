@@ -128,7 +128,8 @@ function freezeContext(
 	ownTables: OwnTables,
 ): FrozenContext {
 	return Object.freeze({
-		clock: services.clock,
+		//a plugin must hold its own frozen clock and a date of its own, never what the core reads time from (S-OWNER-10)
+		clock: Object.freeze({ now: () => structuredClone(services.clock.now()) }),
 		identityMode: services.identityMode,
 		schema: services.schema,
 		repositories,

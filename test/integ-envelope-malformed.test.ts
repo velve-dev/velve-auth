@@ -33,6 +33,7 @@ function instance(sealing?: "required" | "migrating") {
 				...(sealing === undefined ? {} : { securityState: { sealing } }),
 			}),
 		),
+		{ connectionAddress: () => "192.0.2.1" },
 	);
 }
 

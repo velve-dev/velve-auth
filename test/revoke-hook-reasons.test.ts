@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { EmailMessage } from "../src/core/auth/config.js";
-import { timeStepAt, totpCodeForStep } from "../src/core/factor/totp/index.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { toWebHandler } from "../src/core/http/web-handler.js";
 import type { PluginActor, SessionRevokeEvent, VelvePlugin } from "../src/core/plugin/config.js";
 import { createVelveAuth } from "../src/index.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
-import { configFor, TEST_ORIGIN } from "./auth-fixtures.js";
+import { configFor, confirmAddressUnder, TEST_ORIGIN, testKeyProvider } from "./auth-fixtures.js";
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { dropSchema, openMigratedSchema } from "./db-fixtures.js";
 import type { TestConnection } from "./db-postgres-connection.js";
@@ -17,7 +16,6 @@ import {
 	oauthConfigFor,
 	type StubProvider,
 } from "./oauth-provider.js";
-import { secretBytesOfBase32 } from "./totp-fixtures.js";
 
 /**
  * Every revocation a `RevokeReason` names reaches `beforeSessionRevoke` with that reason and with
@@ -29,7 +27,6 @@ import { secretBytesOfBase32 } from "./totp-fixtures.js";
 
 const PASSWORD = "correct-horse-battery-staple";
 const REPLACEMENT = "a different password entirely";
-const ONE_TOTP_STEP_IN_MILLISECONDS = 30_000;
 const ACTOR: PluginActor = { pluginId: "recorder", reason: "the test reads the sessions" };
 
 const announced: SessionRevokeEvent[] = [];
@@ -66,6 +63,7 @@ function send(message: EmailMessage): Promise<void> {
 	return Promise.resolve();
 }
 
+const keys = testKeyProvider();
 beforeAll(async () => {
 	({ connection, schema } = await openMigratedSchema("revokehook"));
 	pool = await openConnectionPool(4);
@@ -77,6 +75,7 @@ beforeAll(async () => {
 		configFor({
 			database: pool,
 			schema,
+			keys,
 			clock,
 			email: { send },
 			plugins: [RECORDER],
@@ -88,7 +87,7 @@ beforeAll(async () => {
 			},
 		}),
 	);
-	handler = toWebHandler(auth);
+	handler = toWebHandler(auth, { connectionAddress: () => "192.0.2.1" });
 }, 120_000);
 
 afterAll(async () => {
@@ -132,7 +131,8 @@ let accounts = 0;
 interface Account {
 	readonly email: string;
 	readonly userId: string;
-	readonly calling: string;
+	/** a change of the account's factors replaces it (S-FIX-9) */
+	calling: string;
 }
 
 /** An account with two sessions: the one sign-up issued, and a second from a later sign-in. */
@@ -140,6 +140,7 @@ async function accountWithTwoSessions(): Promise<Account> {
 	accounts += 1;
 	const address = `revokehook${accounts}@example.com`;
 	const signedUp = await handler(postTo("/sign-up", { email: address, password: PASSWORD }));
+	await confirmAddressUnder({ connection, schema }, keys, address);
 	expect(signedUp.status).toBe(200);
 	const signedIn = await handler(
 		postTo("/sign-in/password", { email: address, password: PASSWORD }),
@@ -192,23 +193,13 @@ async function resetTokenFor(address: string): Promise<string> {
 	return message.token;
 }
 
+/** a code of an account whose only second factor is its codes, so a reset with it signs in (S-FIX-11) */
 async function recoveryCodeFor(account: Account): Promise<string> {
-	const started = await handler(
-		postTo("/factor/totp/enroll/start", {}, withSession(account.calling)),
-	);
-	const { secretBase32 } = (await started.json()) as { secretBase32: string };
-	const finished = await handler(
-		postTo(
-			"/factor/totp/enroll/finish",
-			{ code: totpCodeForStep(secretBytesOfBase32(secretBase32), timeStepAt(clock.now())) },
-			withSession(account.calling),
-		),
-	);
-	expect([started.status, finished.status]).toStrictEqual([200, 204]);
-	clock.advanceBy(2 * ONE_TOTP_STEP_IN_MILLISECONDS);
 	const generated = await handler(
 		postTo("/factor/recovery/generate", {}, withSession(account.calling)),
 	);
+	expect(generated.status).toBe(200);
+	account.calling = sessionCookieOf(generated);
 	const { codes } = (await generated.json()) as { codes: readonly string[] };
 	return codes[0] ?? "";
 }
@@ -250,16 +241,6 @@ async function identityCountOf(userId: string): Promise<number> {
 		[userId],
 	);
 	return row?.count ?? -1;
-}
-
-async function sessionIdOfToken(token: string): Promise<string> {
-	const resolved = await handler(
-		new Request("https://api.example.com/session", {
-			headers: { Origin: TEST_ORIGIN, ...withSession(token) },
-		}),
-	);
-	const body = (await resolved.json()) as { session: { id: string } } | null;
-	return body?.session.id ?? "";
 }
 
 describe("every revocation a RevokeReason names is announced with that reason (3.11, 3.15 G)", () => {
@@ -340,17 +321,33 @@ describe("every revocation a RevokeReason names is announced with that reason (3
 		);
 	}, 60_000);
 
-	it("announces the one session an identity link replaces as identity_linked", async () => {
+	it("announces every session an identity link ends as identity_linked", async () => {
 		const account = await accountWithTwoSessions();
-		const linking = await sessionIdOfToken(account.calling);
+		const before = await sessionIdsOf(account.userId);
 		announced.length = 0;
 
 		const answer = await linkCallback(account);
 
 		expect(answer.status, await answer.clone().text()).toBeLessThan(400);
-		expect(announced).toStrictEqual([
-			{ sessionId: linking, userId: account.userId, reason: "identity_linked" },
-		]);
+		expect(sortedAnnouncements()).toStrictEqual(
+			eventsFor(account.userId, before, "identity_linked"),
+		);
+	}, 60_000);
+
+	it("announces every session a change of factors ends as factors_changed", async () => {
+		const account = await accountWithTwoSessions();
+		const before = await sessionIdsOf(account.userId);
+		announced.length = 0;
+
+		const answer = await handler(
+			postTo("/factor/recovery/generate", {}, withSession(account.calling)),
+		);
+
+		expect(answer.status, await answer.clone().text()).toBe(200);
+		expect(before).toHaveLength(2);
+		expect(sortedAnnouncements()).toStrictEqual(
+			eventsFor(account.userId, before, "factors_changed"),
+		);
 	}, 60_000);
 });
 

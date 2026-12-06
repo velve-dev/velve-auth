@@ -1,19 +1,13 @@
-import type { RouteServices } from "../auth/routes.js";
+import { changeReplacingTheSession, type RouteServices } from "../auth/routes.js";
 import { type Actor, actorOfResolvedSession } from "../db/actor.js";
-import type { Driver } from "../db/driver.js";
-import { observedIn } from "../flows/environment.js";
 import type { SetPasswordResult } from "../flows/results.js";
 import { ConcealedError, type ConcealedReason, VelveError } from "../http/error-map.js";
 import type { RequestContext } from "../http/route.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
-import { announceEachRevocation } from "../plugin/revocation.js";
-import { createSessionUnderHooks } from "../plugin/sign-in.js";
 import type { SecurityStateRead } from "../security-state/read.js";
 import { sealChange } from "../security-state/runtime.js";
 import { componentsAfter } from "../security-state/sealing.js";
-import { sessionRowsOn } from "../session/rows.js";
-import type { IssuedSession, SessionResolution } from "../session/service.js";
-import { randomUuid } from "../token/random.js";
+import type { SessionResolution } from "../session/service.js";
 import { createArgon2idHash } from "./argon2.js";
 import { createPasswordCredentialRepository } from "./credential.js";
 import { storedMemoryCeilingKiB } from "./limits.js";
@@ -29,35 +23,6 @@ export async function refuseIfCredentialExists(
 	if ((await environment.credentials.findOwnedBy({ actor })) !== null) {
 		throw new VelveError("factor_already_enrolled");
 	}
-}
-
-function refuseUnlessCallingSessionIsAmong(
-	sessionIds: readonly string[],
-	resolved: SessionResolution,
-): void {
-	if (!sessionIds.includes(resolved.session.id)) {
-		throw new ConcealedError("session_not_found");
-	}
-}
-
-async function announceEverySessionAboutToBeDeleted(
-	services: RouteServices,
-	transaction: Driver,
-	resolved: SessionResolution,
-): Promise<void> {
-	if (!services.pluginRuntime.listensTo("beforeSessionRevoke")) {
-		return;
-	}
-	const standing = await sessionRowsOn(services.sessions, transaction).listEverySessionIdOwnedBy({
-		actor: actorOfResolvedSession(resolved),
-	});
-	//a call that is going to be refused announces nothing (E-2705)
-	refuseUnlessCallingSessionIsAmong(standing, resolved);
-	await announceEachRevocation(
-		services.pluginRuntime,
-		{ userId: resolved.userId, sessionIds: standing, reason: "password_changed" },
-		transaction,
-	);
 }
 
 const REFUSAL_BY_PATH = {
@@ -97,87 +62,53 @@ export async function replacePasswordOfSession(
 	const phc = await environment.semaphore.run(() =>
 		createArgon2idHash(accepted.bytes, services.password.argon2id),
 	);
-
-	const sessionId = randomUuid();
 	const actor = actorOfResolvedSession(input.resolved);
-	//a credential change is a mass revocation and draws a new session epoch with its seal (S-INTEG-3)
-	const writeTheChange = async () => {
-		const outcome: { reissued?: IssuedSession & { revokedOtherSessionsCount: number } } = {};
-		await sealChange(
-			services.securityState,
-			actor,
-			{
-				epoch: "raise",
-				write: async (transaction, read) => {
-					//a call whose session a concurrent credential change revoked is refused as that first (E-2701)
-					refuseUnlessCallingSessionIsAmong(
-						await sessionRowsOn(services.sessions, transaction).listEverySessionIdOwnedBy({
+	const { replaced } = await changeReplacingTheSession(
+		services,
+		context,
+		{
+			adds: false,
+			proves: "password",
+			completes: input.completes,
+			reason: "password_changed",
+		},
+		(change) =>
+			sealChange(
+				services.securityState,
+				actor,
+				{
+					epoch: "raise",
+					write: async (transaction, read) => {
+						await change.guard(transaction, read);
+						refuseUnlessTheReadHoldsTheCheckedPassword(read, input.checkedPhc);
+						const stored = await createPasswordCredentialRepository({
+							driver: transaction,
+							keys: services.keys,
+							schema: services.schema,
+							memoryCeilingKiB: storedMemoryCeilingKiB(services.password.argon2id.memoryKiB),
+						}).write({
 							actor,
-						}),
-						input.resolved,
-					);
-					refuseUnlessTheReadHoldsTheCheckedPassword(read, input.checkedPhc);
-					//a refused revocation must refuse the change before anything is written (S-RACE-5)
-					await announceEverySessionAboutToBeDeleted(services, transaction, input.resolved);
-					const deleted = await sessionRowsOn(
-						services.sessions,
-						transaction,
-					).deleteEverySessionOwnedByReturningIds({ actor });
-					//a session a concurrent credential change revoked must not be reissued (E-2701)
-					refuseUnlessCallingSessionIsAmong(deleted, input.resolved);
-					const stored = await createPasswordCredentialRepository({
-						driver: transaction,
-						keys: services.keys,
-						schema: services.schema,
-						memoryCeilingKiB: storedMemoryCeilingKiB(services.password.argon2id.memoryKiB),
-					}).write({
-						actor,
-						phc,
-						//the password is recorded as set by the session this change issues (E-626)
-						setBySessionId: sessionId,
-						scheme: CREATED_SCHEME,
-					});
-					return { stored, deletedCount: deleted.length };
-				},
-				after: (read, written) =>
-					componentsAfter(read, {
-						password: {
-							phc: written.stored.ciphertext,
-							keyVersion: written.stored.keyVersion,
+							phc,
+							//the password is recorded as set by the session this change issues (E-626)
+							setBySessionId: change.replacementSessionId,
 							scheme: CREATED_SCHEME,
-							setBySessionId: sessionId,
-						},
-					}),
-				afterSeal: async (transaction, sealed, written) => {
-					const issued = await services.sessions.boundTo(transaction).issue({
-						completes: input.completes,
-						authorisedBy: sealed,
-						userId: input.resolved.userId,
-						factors: ["password"],
-						observed: observedIn(context),
-						sessionId,
-					});
-					outcome.reissued = { ...issued, revokedOtherSessionsCount: written.deletedCount - 1 };
+						});
+						await change.endEverySession(transaction);
+						return stored;
+					},
+					after: (read, stored) =>
+						componentsAfter(read, {
+							password: {
+								phc: stored.ciphertext,
+								keyVersion: stored.keyVersion,
+								scheme: CREATED_SCHEME,
+								setBySessionId: change.replacementSessionId,
+							},
+						}),
+					afterSeal: (transaction, sealed) => change.replaceTheCaller(transaction, sealed),
 				},
-			},
-			{ refusal: REFUSAL_BY_PATH[input.completes] },
-		);
-		if (outcome.reissued === undefined) {
-			throw new VelveError("internal_error");
-		}
-		return outcome.reissued;
-	};
-	//the account is known from the session so the veto runs before the transaction opens (E-2796)
-	const issued = await createSessionUnderHooks(
-		services.pluginRuntime.hooks,
-		{ userId: input.resolved.userId, factors: ["password"] },
-		writeTheChange,
+				{ refusal: REFUSAL_BY_PATH[input.completes] },
+			),
 	);
-
-	context.cookies.setSession(issued.token);
-	return {
-		sessionToken: issued.token,
-		session: issued.session,
-		revokedOtherSessionsCount: issued.revokedOtherSessionsCount,
-	};
+	return replaced;
 }

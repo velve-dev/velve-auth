@@ -39,7 +39,10 @@ async function everyReachableResponse(): Promise<readonly { label: string; respo
 	const answers: { label: string; response: Response }[] = [];
 
 	const base = createHarness();
-	const baseHandler = toWebHandler({ http: base.environment });
+	const baseHandler = toWebHandler(
+		{ http: base.environment },
+		{ connectionAddress: () => "192.0.2.1" },
+	);
 	const calls: readonly (readonly [string, Request])[] = [
 		["200 handler output", requestTo("/test/echo", { body: { value: "hello" } })],
 		["204 handler without output", requestTo("/test/sign-out")],
@@ -71,29 +74,35 @@ async function everyReachableResponse(): Promise<readonly { label: string; respo
 	const noSession = createHarness({ sessionFailure: new ConcealedError("session_not_found") });
 	answers.push({
 		label: "401 session required",
-		response: await toWebHandler({ http: noSession.environment })(
-			requestTo("/test/session", { method: "GET", cookie: "__Host-velve_session=abc" }),
-		),
+		response: await toWebHandler(
+			{ http: noSession.environment },
+			{ connectionAddress: () => "192.0.2.1" },
+		)(requestTo("/test/session", { method: "GET", cookie: "__Host-velve_session=abc" })),
 	});
 
 	const stale = createHarness({ sessionAgeInSeconds: 100_000 });
 	answers.push({
 		label: "403 freshness required",
-		response: await toWebHandler({ http: stale.environment })(
-			requestTo("/test/fresh", { cookie: "__Host-velve_session=abc" }),
-		),
+		response: await toWebHandler(
+			{ http: stale.environment },
+			{ connectionAddress: () => "192.0.2.1" },
+		)(requestTo("/test/fresh", { cookie: "__Host-velve_session=abc" })),
 	});
 
 	const limited = createHarness({ rateLimitAllows: false });
 	answers.push({
 		label: "429 rate limited",
-		response: await toWebHandler({ http: limited.environment })(
-			requestTo("/test/echo", { body: { value: "x" } }),
-		),
+		response: await toWebHandler(
+			{ http: limited.environment },
+			{ connectionAddress: () => "192.0.2.1" },
+		)(requestTo("/test/echo", { body: { value: "x" } })),
 	});
 
 	const extra = createHarness({ routes: EXTRA_ROUTES });
-	const extraHandler = toWebHandler({ http: extra.environment });
+	const extraHandler = toWebHandler(
+		{ http: extra.environment },
+		{ connectionAddress: () => "192.0.2.1" },
+	);
 	answers.push({
 		label: "500 handler threw",
 		response: await extraHandler(requestTo("/test/broken")),

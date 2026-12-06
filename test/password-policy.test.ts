@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	ARGON2ID_FLOOR,
 	CONCURRENT_HASH_LIMIT_CEILING,
+	DEFAULT_MINIMUM_LENGTH,
 	MAXIMUM_LENGTH_CEILING_IN_BYTES,
 	MINIMUM_LENGTH_FLOOR,
 	type PasswordConfig,
@@ -11,10 +12,16 @@ import {
 	PasswordConfigurationError,
 	type PasswordConfigurationErrorCode,
 } from "../src/core/password/errors.js";
-import { acceptNewPassword, acceptSubmittedPassword } from "../src/core/password/policy.js";
+import {
+	acceptNewPassword,
+	acceptPresentedPassword,
+	acceptSubmittedPassword,
+} from "../src/core/password/policy.js";
 import { LEGACY_SCHEMES, type LegacyScheme } from "../src/core/password/scheme.js";
 
 const DEFAULTS = resolvePasswordConfig();
+//the length mechanics are measured at the floor an application may lower the minimum to
+const AT_THE_FLOOR = resolvePasswordConfig({ minimumLength: MINIMUM_LENGTH_FLOOR });
 
 function configurationErrorCode(config: PasswordConfig): PasswordConfigurationErrorCode | string {
 	try {
@@ -28,7 +35,8 @@ function configurationErrorCode(config: PasswordConfig): PasswordConfigurationEr
 describe("password configuration", () => {
 	it("defaults to the parameters section 3.3 fixes", () => {
 		expect(DEFAULTS.argon2id).toEqual(ARGON2ID_FLOOR);
-		expect(DEFAULTS.minimumLength).toBe(MINIMUM_LENGTH_FLOOR);
+		expect(DEFAULTS.minimumLength).toBe(DEFAULT_MINIMUM_LENGTH);
+		expect(DEFAULT_MINIMUM_LENGTH).toBe(15);
 		expect(DEFAULTS.maximumLengthInBytes).toBe(MAXIMUM_LENGTH_CEILING_IN_BYTES);
 		expect([...DEFAULTS.acceptLegacy]).toEqual([...LEGACY_SCHEMES]);
 		expect(DEFAULTS.validate).toBeUndefined();
@@ -106,13 +114,13 @@ describe("password configuration", () => {
 
 describe("length policy", () => {
 	it("accepts the shortest and the longest permitted input", () => {
-		expect(acceptSubmittedPassword("a".repeat(8), DEFAULTS)).not.toBeNull();
-		expect(acceptSubmittedPassword("a".repeat(4096), DEFAULTS)).not.toBeNull();
+		expect(acceptSubmittedPassword("a".repeat(8), AT_THE_FLOOR)).not.toBeNull();
+		expect(acceptSubmittedPassword("a".repeat(4096), AT_THE_FLOOR)).not.toBeNull();
 	});
 
 	it("rejects everything outside the limits before any derivation could start", () => {
 		for (const plaintext of ["", "a".repeat(7), "a".repeat(4097), "a".repeat(1024 * 1024)]) {
-			expect(acceptSubmittedPassword(plaintext, DEFAULTS)).toBeNull();
+			expect(acceptSubmittedPassword(plaintext, AT_THE_FLOOR)).toBeNull();
 		}
 	});
 
@@ -120,39 +128,52 @@ describe("length policy", () => {
 		const decomposed = "U\u0308\u0301".repeat(1400);
 
 		expect(decomposed.length).toBe(4200);
-		expect(acceptSubmittedPassword(decomposed, DEFAULTS)?.bytes).toHaveLength(2800);
+		expect(acceptSubmittedPassword(decomposed, AT_THE_FLOOR)?.bytes).toHaveLength(2800);
 	});
 
 	it("still refuses an input too long to be worth normalising", () => {
 		const beyondTheBound = "a".repeat(4 * 4096 + 1);
 
-		expect(acceptSubmittedPassword(beyondTheBound, DEFAULTS)).toBeNull();
-		expect(acceptSubmittedPassword("a".repeat(4 * 4096), DEFAULTS)).toBeNull();
+		expect(acceptSubmittedPassword(beyondTheBound, AT_THE_FLOOR)).toBeNull();
+		expect(acceptSubmittedPassword("a".repeat(4 * 4096), AT_THE_FLOOR)).toBeNull();
 	});
 
 	it("measures characters, not UTF-16 code units", () => {
-		expect(acceptSubmittedPassword("😀".repeat(7), DEFAULTS)).toBeNull();
-		expect(acceptSubmittedPassword("😀".repeat(8), DEFAULTS)).not.toBeNull();
+		expect(acceptSubmittedPassword("😀".repeat(7), AT_THE_FLOOR)).toBeNull();
+		expect(acceptSubmittedPassword("😀".repeat(8), AT_THE_FLOOR)).not.toBeNull();
 	});
 
 	it("measures the byte ceiling in bytes", () => {
 		const twoBytesEach = "ä".repeat(2048);
 
 		expect(new TextEncoder().encode(twoBytesEach)).toHaveLength(4096);
-		expect(acceptSubmittedPassword(twoBytesEach, DEFAULTS)).not.toBeNull();
-		expect(acceptSubmittedPassword(`${twoBytesEach}a`, DEFAULTS)).toBeNull();
+		expect(acceptSubmittedPassword(twoBytesEach, AT_THE_FLOOR)).not.toBeNull();
+		expect(acceptSubmittedPassword(`${twoBytesEach}a`, AT_THE_FLOOR)).toBeNull();
 	});
 
 	it("normalises to NFKC so that two spellings of one password agree", () => {
-		const composed = acceptSubmittedPassword("passwörter", DEFAULTS);
-		const decomposed = acceptSubmittedPassword("passwörter", DEFAULTS);
+		const composed = acceptSubmittedPassword("passwörter", AT_THE_FLOOR);
+		const decomposed = acceptSubmittedPassword("passwörter", AT_THE_FLOOR);
 
 		expect(composed?.text).toBe(decomposed?.text);
 		expect(composed?.bytes).toEqual(decomposed?.bytes);
 	});
 
+	it("asks a chosen password for 15 characters by default", () => {
+		expect(acceptSubmittedPassword("a".repeat(14), DEFAULTS)).toBeNull();
+		expect(acceptSubmittedPassword("a".repeat(15), DEFAULTS)).not.toBeNull();
+	});
+
+	it("asks a presented password only for the floor and the byte ceiling (E-3985)", () => {
+		expect(acceptPresentedPassword("a".repeat(8), DEFAULTS)).not.toBeNull();
+		expect(acceptPresentedPassword("a".repeat(7), DEFAULTS)).toBeNull();
+		expect(acceptPresentedPassword("a".repeat(4097), DEFAULTS)).toBeNull();
+	});
+
 	it("counts a compatibility character after normalisation", () => {
-		expect(acceptSubmittedPassword("\ufb01\ufb01\ufb01\ufb01", DEFAULTS)?.text).toBe("fifififi");
+		expect(acceptSubmittedPassword("\ufb01\ufb01\ufb01\ufb01", AT_THE_FLOOR)?.text).toBe(
+			"fifififi",
+		);
 	});
 });
 
@@ -173,6 +194,7 @@ describe("the validate hook", () => {
 	it("sees the normalised form, which is what becomes the credential", async () => {
 		const seen: string[] = [];
 		const config = resolvePasswordConfig({
+			minimumLength: MINIMUM_LENGTH_FLOOR,
 			validate: async (plaintext) => {
 				seen.push(plaintext);
 			},
