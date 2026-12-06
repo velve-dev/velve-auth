@@ -1,4 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+	type IdentityMode,
+	identityModeMigration,
+} from "../src/core/db/migrations/identity-mode.js";
 import { DEFAULT_COOKIE_NAMES } from "../src/core/http/cookies.js";
 import { createTestClock, type TestClock } from "../src/testing/index.js";
 import { type MountedAuth, mountAuthInMode, TEST_ORIGIN } from "./auth-fixtures.js";
@@ -26,36 +30,60 @@ function as(caller: Caller, label: string, body: Readonly<Record<string, unknown
 	return { label, caller, body };
 }
 
+const EVERY_IDENTITY_MODE = Object.keys({
+	email: true,
+	username: true,
+	username_email: true,
+} satisfies Record<IdentityMode, true>) as IdentityMode[];
+
 let fresh = 0;
 function unused(): { email: string; username: string } {
 	fresh += 1;
 	return { email: `unused-${fresh}@example.com`, username: `unused${fresh}` };
 }
 
-/** every route that declares an account limit, each with the paths its handler can take */
-function scenarios(): Readonly<Record<string, readonly Scenario[]>> {
-	const known = { emailOrUsername: HOLDER.username };
-	const unknown = { emailOrUsername: "nobody@example.com" };
+/** the sign-up fields a mode takes of an account */
+function signUpFields(
+	mode: IdentityMode,
+	account: { email: string; username: string },
+): Record<string, string> {
+	if (mode === "email") {
+		return { email: account.email };
+	}
+	return mode === "username" ? { username: account.username } : { ...account };
+}
+
+/** the sign-in field a mode takes, naming the account by the form that mode resolves */
+function lookupField(mode: IdentityMode, identifier: string): Record<string, string> {
+	if (mode === "email") {
+		return { email: identifier };
+	}
+	return mode === "username" ? { username: identifier } : { emailOrUsername: identifier };
+}
+
+/** every route that declares an account limit in a mode, each with the paths its handler can take */
+function scenarios(mode: IdentityMode): Readonly<Record<string, readonly Scenario[]>> {
+	const known = lookupField(mode, mode === "email" ? HOLDER.email : HOLDER.username);
+	const unknown = lookupField(mode, mode === "username" ? "nobody" : "nobody@example.com");
+	const malformed =
+		mode === "username"
+			? { username: "no spaces allowed" }
+			: { ...signUpFields(mode, unused()), email: "not an address" };
+	const taken = signUpFields(mode, HOLDER);
+	const takenUsername =
+		mode === "username_email" ? { email: unused().email, username: HOLDER.username } : taken;
 	return {
 		"signUp.withPassword": [
-			as("nobody", "a free address", { ...unused(), password: PASSWORD }),
-			as("nobody", "a taken address", { ...HOLDER, password: PASSWORD }),
-			as("nobody", "a taken username", {
-				email: unused().email,
-				username: HOLDER.username,
-				password: PASSWORD,
-			}),
-			as("nobody", "a short password", { ...unused(), password: "x" }),
-			as("nobody", "a malformed address", {
-				email: "not an address",
-				username: "x1",
-				password: PASSWORD,
-			}),
+			as("nobody", "a free identifier", { ...signUpFields(mode, unused()), password: PASSWORD }),
+			as("nobody", "a taken identifier", { ...taken, password: PASSWORD }),
+			as("nobody", "a taken username", { ...takenUsername, password: PASSWORD }),
+			as("nobody", "a short password", { ...signUpFields(mode, unused()), password: "x" }),
+			as("nobody", "a malformed identifier", { ...malformed, password: PASSWORD }),
 		],
 		"signUp.withoutPassword": [
-			as("nobody", "a free address", unused()),
-			as("nobody", "a taken address", HOLDER),
-			as("nobody", "a malformed address", { email: "not an address", username: "x2" }),
+			as("nobody", "a free identifier", signUpFields(mode, unused())),
+			as("nobody", "a taken identifier", taken),
+			as("nobody", "a malformed identifier", malformed),
 		],
 		"signIn.password": [
 			as("nobody", "an unknown account", { ...unknown, password: PASSWORD }),
@@ -159,7 +187,8 @@ function scenarios(): Readonly<Record<string, readonly Scenario[]>> {
 	};
 }
 
-let mounted: MountedAuth<"username_email">;
+let mode: IdentityMode = "username_email";
+let mounted: MountedAuth<IdentityMode>;
 let clock: TestClock;
 let sessionToken = "";
 
@@ -176,7 +205,10 @@ function cookieValue(answer: Response, name: string): string | null {
 
 async function pendingSignIn(): Promise<string> {
 	const answer = await mounted.handler(
-		postTo("/sign-in/password", { emailOrUsername: HOLDER.username, password: PASSWORD }),
+		postTo("/sign-in/password", {
+			...lookupField(mode, mode === "email" ? HOLDER.email : HOLDER.username),
+			password: PASSWORD,
+		}),
 	);
 	const pending = cookieValue(answer, DEFAULT_COOKIE_NAMES.pending);
 	if (pending === null) {
@@ -200,19 +232,23 @@ async function cookieFor(caller: Caller): Promise<Record<string, string>> {
 	}
 }
 
-beforeAll(async () => {
+async function mountedIn(identityMode: IdentityMode): Promise<void> {
+	mode = identityMode;
 	clock = createTestClock();
-	mounted = await mountAuthInMode<"username_email">(
-		"account_bucket_every_route",
-		{ mode: "username_email" },
+	mounted = await mountAuthInMode<IdentityMode>(
+		`account_bucket_every_route_${identityMode}`,
+		{ mode: identityMode },
 		{
 			clock,
+			//mode username refuses to start without recovery codes, so every mode has them
+			recoveryCodes: { count: 10, groupSize: 5 },
 			webauthn: {
 				relyingPartyId: "app.example.com",
 				relyingPartyName: "Velve Auth tests",
 				origins: [TEST_ORIGIN],
 				userVerification: "required",
-				recovery: { waitingPeriodInSeconds: () => 0 },
+				//a passkey recovery begins at an address, so mode username serves none
+				...(identityMode === "username" ? {} : { recovery: { waitingPeriodInSeconds: () => 0 } }),
 			},
 			rateLimit: {
 				perIpAddress: { capacity: 1_000_000, refillPerSecond: 1_000_000 },
@@ -220,16 +256,24 @@ beforeAll(async () => {
 			},
 		},
 	);
+	//mountAuthInMode migrates the email mode's CHECK, so the schema takes this mode's instead
+	await mounted.connection.query(
+		`ALTER TABLE ${mounted.schema}.user DROP CONSTRAINT user_identity_mode`,
+		[],
+	);
+	await mounted.connection.query(
+		identityModeMigration(identityMode).sql.replaceAll("velve.", `${mounted.schema}.`),
+		[],
+	);
 	for (const account of [HOLDER, { email: "other@example.com", username: "other" }]) {
-		const signedUp = await mounted.handler(postTo("/sign-up", { ...account, password: PASSWORD }));
-		expect(signedUp.status, await signedUp.clone().text()).toBe(200);
-		await mounted.connection.query(
-			`UPDATE ${mounted.schema}.user SET email_verified_at = now() WHERE email = $1`,
-			[account.email],
+		const signedUp = await mounted.handler(
+			postTo("/sign-up", { ...signUpFields(mode, account), password: PASSWORD }),
 		);
+		expect(signedUp.status, await signedUp.clone().text()).toBe(200);
 		const [row] = await mounted.connection.query<{ id: string }>(
-			`SELECT id FROM ${mounted.schema}.user WHERE email = $1`,
-			[account.email],
+			`UPDATE ${mounted.schema}.user SET email_verified_at = CASE WHEN email IS NULL THEN NULL ELSE now() END
+			 WHERE email = $1 OR username = $2 RETURNING id`,
+			[account.email, account.username],
 		);
 		await mounted.reseal(row?.id ?? "");
 		if (account === HOLDER) {
@@ -237,45 +281,61 @@ beforeAll(async () => {
 		}
 	}
 	({ sessionToken } = await enrolTotp(mounted.handler, clock, sessionToken));
-}, 120_000);
+	//the setup sign-ups drew the availability bucket (E-3991); the scenarios start with it full
+	await mounted.connection.query(`DELETE FROM ${mounted.schema}.rate_bucket`, []);
+}
 
-afterAll(async () => {
-	await dropSchema(mounted.connection, mounted.schema);
-	await mounted.connection.close();
-});
+describe.each(EVERY_IDENTITY_MODE)(
+	"the account bucket of every route that declares one in mode %s",
+	(identityMode) => {
+		beforeAll(() => mountedIn(identityMode), 120_000);
 
-describe("the account bucket of every route that declares one", () => {
-	it("names every such route the widest configuration serves", () => {
-		const declaring = mounted.auth.routes
-			.filter((route) => route.rateLimit.perAccount !== "none")
-			.map((route) => route.name)
-			.sort();
+		afterAll(async () => {
+			await dropSchema(mounted.connection, mounted.schema);
+			await mounted.connection.close();
+		});
 
-		expect(declaring).toStrictEqual(Object.keys(scenarios()).sort());
-	});
+		it("names every such route the widest configuration of the mode serves", () => {
+			const served = new Set(mounted.auth.routes.map((route) => route.name));
+			const declaring = mounted.auth.routes
+				.filter((route) => route.rateLimit.perAccount !== "none")
+				.map((route) => route.name)
+				.sort();
 
-	it("is drawn on every path, so no answer is an internal error", async () => {
-		const routes = new Map(mounted.auth.routes.map((route) => [route.name, route]));
-		const answered: string[] = [];
-		for (const [name, paths] of Object.entries(scenarios())) {
-			const route = routes.get(name);
-			for (const scenario of paths) {
-				const before = mounted.log.lines.length;
-				const answer = await mounted.handler(
-					postTo(route?.path ?? "", scenario.body, await cookieFor(scenario.caller)),
-				);
-				const unconsumed = mounted.log.lines
-					.slice(before)
-					.some((line) => line.message === UNCONSUMED);
-				answered.push(
-					`${name} with ${scenario.label}: ${answer.status}${unconsumed ? " UNCONSUMED" : ""}`,
-				);
+			expect(declaring).toStrictEqual(
+				Object.keys(scenarios(mode))
+					.filter((name) => served.has(name))
+					.sort(),
+			);
+		});
+
+		it("is drawn on every path, so no answer is an internal error", async () => {
+			const routes = new Map(mounted.auth.routes.map((route) => [route.name, route]));
+			const answered: string[] = [];
+			for (const [name, paths] of Object.entries(scenarios(mode))) {
+				const route = routes.get(name);
+				if (route === undefined) {
+					continue;
+				}
+				for (const scenario of paths) {
+					const before = mounted.log.lines.length;
+					const answer = await mounted.handler(
+						postTo(route.path, scenario.body, await cookieFor(scenario.caller)),
+					);
+					const unconsumed = mounted.log.lines
+						.slice(before)
+						.some((line) => line.message === UNCONSUMED);
+					answered.push(
+						`${name} with ${scenario.label}: ${answer.status}${unconsumed ? " UNCONSUMED" : ""}`,
+					);
+				}
 			}
-		}
 
-		expect(
-			answered.filter((line) => / 500$| UNCONSUMED$/.test(line)),
-			answered.join("\n"),
-		).toStrictEqual([]);
-	}, 120_000);
-});
+			expect(answered.length).toBeGreaterThan(10);
+			expect(
+				answered.filter((line) => / 500$| UNCONSUMED$/.test(line)),
+				answered.join("\n"),
+			).toStrictEqual([]);
+		}, 120_000);
+	},
+);
