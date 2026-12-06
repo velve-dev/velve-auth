@@ -307,16 +307,9 @@ function isUniqueViolation(cause: unknown): boolean {
 	return fields.code === UNIQUE_VIOLATION || fields.sqlState === UNIQUE_VIOLATION;
 }
 
-//an answer that a name is taken tells what the availability route tells, so it draws that route's limit (E-3991)
-async function refuseATakenName(context: RequestContext): Promise<never> {
-	await context.enforceAddressRateLimitOf(USERNAME_AVAILABILITY_ROUTE, USERNAME_AVAILABILITY_LIMIT);
-	throw new VelveError("username_taken");
-}
-
 //a lost race on the name index must be told as a taken name (E-947)
 async function refuseTheNameIfItWasTheName(
 	environment: FlowEnvironment,
-	context: RequestContext,
 	columns: IdentityColumns,
 ): Promise<void> {
 	if (columns.usernameKey === null) {
@@ -324,7 +317,7 @@ async function refuseTheNameIfItWasTheName(
 	}
 	const named = await environment.services.users.findUserByUsernameKey(columns.usernameKey);
 	if (named !== null || columns.email === null) {
-		await refuseATakenName(context);
+		throw new VelveError("username_taken");
 	}
 }
 
@@ -347,7 +340,7 @@ async function cover(
 			if (!isUniqueViolation(failure)) {
 				throw failure;
 			}
-			await refuseTheNameIfItWasTheName(flow.environment, context, columns);
+			await refuseTheNameIfItWasTheName(flow.environment, columns);
 			collided = failure;
 		}
 	}
@@ -374,7 +367,7 @@ async function registerOrCover(
 		if (!isUniqueViolation(failure)) {
 			throw failure;
 		}
-		await refuseTheNameIfItWasTheName(flow.environment, context, columns);
+		await refuseTheNameIfItWasTheName(flow.environment, columns);
 		return cover(flow, context, columns, derived, {
 			kind: "taken",
 			owner: await addressOwner(flow.environment, columns.email),
@@ -389,6 +382,13 @@ export async function signUp(
 ): Promise<SignUpResult> {
 	const { environment } = flow;
 	const columns = await columnsDrawnBy(environment, context, attempt);
+	//a sign-up that names a username tells what the availability route tells, taken or free (E-3991)
+	if (columns.usernameKey !== null) {
+		await context.enforceAddressRateLimitOf(
+			USERNAME_AVAILABILITY_ROUTE,
+			USERNAME_AVAILABILITY_LIMIT,
+		);
+	}
 
 	//the kdf must run before any lookup or a taken address would skip the costliest step (S-TIM-6)
 	const derived =
@@ -404,7 +404,7 @@ export async function signUp(
 	if (columns.usernameKey !== null) {
 		const named = await environment.services.users.findUserByUsernameKey(columns.usernameKey);
 		if (named !== null) {
-			await refuseATakenName(context);
+			throw new VelveError("username_taken");
 		}
 	}
 

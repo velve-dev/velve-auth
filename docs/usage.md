@@ -342,9 +342,11 @@ case-folded form. By default the folded form must match `/^[a-z0-9_-]+$/` and be
 3 to 32 characters long, and `reservedNames` is empty. A pattern that does not
 match the whole name, or uses a refused flag, is a start error.
 `client.username.isAvailable({ username })` answers only whether a name is free
-and why not, with its own rate limit (10 a minute per network). A sign-up that
-answers `username_taken` draws the same limit, so names cannot be probed faster
-by signing up. `client.username.change({ newUsername })`
+and why not, with its own rate limit (10 a minute per network). Every sign-up
+that names a username draws the same limit before the name is looked up, free
+or taken, so names cannot be probed faster by signing up and an empty bucket
+answers both alike. In modes `"username"` and `"username_email"` a network can
+therefore sign up at most 10 accounts a minute. `client.username.change({ newUsername })`
 needs a fresh session.
 
 ## Plugins

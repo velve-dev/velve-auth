@@ -24,6 +24,8 @@ beforeAll(async () => {
 		postTo("/sign-up", { email: "taken@example.com", username: "taken", password: PASSWORD }),
 	);
 	expect(created.status).toBe(200);
+	//the sign-up above named a username and drew the bucket too, so the probe starts with it full
+	await mounted.connection.query(`DELETE FROM ${mounted.schema}.rate_bucket`, []);
 });
 
 afterAll(async () => {
