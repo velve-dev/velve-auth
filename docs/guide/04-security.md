@@ -229,8 +229,9 @@ as a lockout; see the first known limitation below.
 
 ## Known limitations
 
-Both are what remains after the 3.0.0 changes, and both are yours to narrow:
-the first with a proof of work or a passkey, the second with an `issuer`.
+The first two are what remains after the 3.0.0 changes, and both are yours to
+narrow: the first with a proof of work or a passkey, the second with an
+`issuer`. The last two are small and stay as they are.
 
 ### Blocking by rate limits
 
@@ -266,6 +267,14 @@ that tenant may sign in.
 No provider joins an existing account by email. A new provider identity whose
 address an account already has answers `identity_link_required`, and the owner
 links it from a signed-in session (S-LINK-2).
+
+### Username and length limits
+
+- `client.username.change` in a signed-in session can still tell whether a name
+  is taken. Its route limit bounds this to a few probes per account; the
+  availability check and sign-up share their own limit (E-3991).
+- A presented password must have at least 8 characters, so an imported
+  password shorter than that cannot sign in, and its user resets it.
 
 ## What your application must do
 
