@@ -1,5 +1,8 @@
 # Architecture
 
+In this chapter: the three layers of the code, what each module of `src/` holds,
+how a request moves through them, and what the other top-level folders are for.
+
 ## The layers
 
 Calls only go downward through three layers.
@@ -28,12 +31,12 @@ itself, because only it knows the account.
 
 ### Entry points
 
-Each subpath of the package has a folder; [usage](usage.md) lists what each
+Each subpath of the package has a folder; [usage](02-usage.md) lists what each
 exports. `src/index.ts` also holds the system clock and is the only place that
 writes to the console. `src/client` builds one function per route from a static
 copy of the route table.
 
-### `src/core`
+### Inside `src/core`
 
 - `auth`: assembles the instance: configuration, start checks, session and user
   routes, server methods, weakenings and maintenance.
@@ -76,7 +79,7 @@ what a caller learns.
 
 **Writing account data.** A transaction that writes several user-owned tables
 locks the account row first, checks the seal, makes the change and reseals, at
-`READ COMMITTED`. [CONTRIBUTING](../CONTRIBUTING.md#technical-constraints) gives
+`READ COMMITTED`. [CONTRIBUTING](../../CONTRIBUTING.md#technical-constraints) gives
 the lock order.
 
 **Reading a session.** One query reads the session, user and seal rows by token
@@ -92,22 +95,22 @@ hash and checks both deadlines, the token MAC and the session epoch.
 | Why the start refuses | `src/core/auth/startup.ts` |
 | Tables | `src/core/db/migrations/*.ts`, printed in `migrations/` |
 | Seal contents | `src/core/security-state/encoding.ts` |
-| An id in a comment | `docs/decisions.md` |
+| An id in a comment | `docs/decisions/` |
 
-## `migrations/`
+## The `migrations/` folder
 
 The SQL the runner executes, as plain files for review. A test checks each file
 against its TypeScript migration.
 
-## `test/`
+## The `test/` folder
 
-About 450 Vitest files run against a real PostgreSQL, named by area
+About 570 Vitest files run against a real PostgreSQL, named by area
 (`session-`, `oauth-` and so on). `pnpm test` runs the `unit` project, then the
 `*-race` and `*-concurrency` files one at a time. `pnpm test:release` runs
 `*.release.test.ts`. `test/__snapshots__` holds the committed copy of the
 shipped type declarations.
 
-## `tools/`
+## The `tools/` folder
 
 The static checks in the gate, each a `check-*.mjs` script:
 
@@ -122,14 +125,14 @@ The static checks in the gate, each a `check-*.mjs` script:
   other module imports a network built-in, reaches `fetch` or the global object
   other than by a named member, or loads code by a name chosen at run time.
 - `check:decision-refs`: every cited `S-`, `E-` or `L-` id has a line in
-  `docs/decisions.md`.
+  a file of `docs/decisions/`.
 - `check:sql-collapse`: no `--` comment swallows the rest of a statement.
 
 `check:release-tag`, `check:release-tier`, `check:published-version` and
 `dist-tag.mjs` serve the release. `start-dex.sh` starts the OIDC provider the
 tests sign in through.
 
-## `.github/workflows`
+## The `.github/workflows` folder
 
 - `ci.yml`: the gate on every push and pull request, on three Node and
   PostgreSQL pairs.
@@ -141,3 +144,5 @@ tests sign in through.
   environment that holds only the OIDC token publishes that tarball; after it, a
   job that holds only `contents: write` and runs no action writes the tag, and a
   job without write access checks the registry.
+
+Next: [Security](04-security.md)

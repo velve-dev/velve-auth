@@ -171,4 +171,4 @@ export function createVelveAuth<M extends IdentityMode>(config: VelveAuthConfig<
 	return assembleVelveAuth(config, SYSTEM_CLOCK, warnOnTheConsole);
 }
 
-export const VELVE_AUTH_VERSION = "2.0.2";
+export const VELVE_AUTH_VERSION = "3.0.0";

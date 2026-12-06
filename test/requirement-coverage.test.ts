@@ -1,19 +1,18 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { decisionFile } from "./decision-files.js";
 import { testFilesOtherThan, testSuiteCitations } from "./requirement-citations.js";
 
-const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
-const decisions = readFileSync(`${repositoryRoot}/docs/decisions.md`, "utf8");
+const decisions = decisionFile("security-requirements.md");
 
-const REQUIREMENTS_HEADING = "## Security requirements";
-const NEXT_HEADING = "\n## ";
+const REQUIREMENTS_HEADING = "# Security requirements";
+//the requirements are grouped under second-level headings, so only another chapter ends them
+const NEXT_HEADING = "\n# ";
 
 const REQUIREMENT_LINE = /^- \*\*(S-[A-Z]+-\d+)\*\* — /gm;
 
 class UnreadableDecisionsError extends Error {
 	constructor(what: string) {
-		super(`cannot read docs/decisions.md: ${what}`);
+		super(`cannot read docs/decisions/security-requirements.md: ${what}`);
 		this.name = "UnreadableDecisionsError";
 	}
 }
@@ -52,13 +51,13 @@ const NAMED_BY_NO_TEST: ReadonlyMap<string, string> = new Map([
 	],
 ]);
 
-describe("the requirements in docs/decisions.md", () => {
+describe("the requirements in docs/decisions/security-requirements.md", () => {
 	it("are read from their own section", () => {
 		expect(statedRequirements().length).toBeGreaterThan(100);
 	});
 
 	it("refuses to answer when the requirements section cannot be found", () => {
-		expect(() => section("## Something Else Entirely")).toThrow(UnreadableDecisionsError);
+		expect(() => section("# Something Else Entirely")).toThrow(UnreadableDecisionsError);
 	});
 });
 
@@ -86,7 +85,7 @@ describe("no stated requirement goes unnamed by the test suite", () => {
 		expect(stale).toEqual([]);
 	});
 
-	it("gives every listed requirement a reason and lists nothing docs/decisions.md does not state", () => {
+	it("gives every listed requirement a reason and lists nothing docs/decisions/ does not state", () => {
 		const stated = new Set(statedRequirements());
 		const listed = [...NAMED_BY_NO_TEST];
 

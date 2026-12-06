@@ -1,12 +1,15 @@
 # Overview
 
+In this chapter: what the library does and leaves out, the terms the other
+chapters use, and one password sign-in from request to session.
+
 `@velve/auth` is an authentication library for TypeScript and PostgreSQL. It
 answers one question: who is signed in. It runs inside your application's
 process, keeps its data in your PostgreSQL database, and talks to nothing else
 except the OAuth providers you configure.
 
-Read [architecture](architecture.md), [usage](usage.md) and
-[security](security.md) next. [decisions](decisions.md) explains the ids in code
+Read [usage](02-usage.md), [architecture](03-architecture.md) and
+[security](04-security.md) next. [decisions](../decisions/README.md) explains the ids in code
 comments.
 
 ## What it does
@@ -18,7 +21,7 @@ comments.
 - Email confirmation, address change, password reset and password change.
 - Verifiers for legacy password hashes (bcrypt, scrypt, PBKDF2, Firebase
   scrypt, older Argon2), rehashed to Argon2id on sign-in. There is no import
-  step for them yet.
+  step for them.
 - An HTTP handler for the Web `Request`/`Response` API, a server method for
   every route, and a typed browser client built from the same route table.
 - Plugins that add routes, tables and hooks without write access to the core
@@ -44,7 +47,7 @@ token in the cookie. It has an idle deadline (7 days by default) and an absolute
 one (30 days), and every request reads it from the database.
 
 **Actor.** A branded value that proves who is acting. See
-[the actor principle](security.md#the-actor-principle).
+[the actor principle](04-security.md#the-actor-principle).
 
 **Hash families.** Passwords use Argon2id, stored as an encrypted PHC string;
 legacy schemes are only verified. Lookup tokens (sessions, one-time tokens,
@@ -63,7 +66,7 @@ purpose and an expiry, and a single `DELETE … RETURNING` consumes it, so it
 works once.
 
 **Security state and seal.** One HMAC per account in `velve.security_state`
-over every way into the account. See [security](security.md#the-sealed-security-state).
+over every way into the account. See [security](04-security.md#the-sealed-security-state).
 
 **Key provider.** Hands out keys. `rootKeyProvider` derives eight versioned
 purpose keys from one root key with HKDF-SHA256.
@@ -96,3 +99,5 @@ sequenceDiagram
 
 Every failed check answers `invalid_credentials`. The real reason goes only to your
 log.
+
+Next: [Usage](02-usage.md)

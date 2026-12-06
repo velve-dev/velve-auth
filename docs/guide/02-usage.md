@@ -1,6 +1,11 @@
 # Usage
 
-## Installation
+In this chapter: installing and configuring the library, the HTTP handler, the
+browser client and the server methods, mails and links, factors, OAuth,
+usernames, plugins, error codes, legacy password hashes and the maintenance
+calls.
+
+## Installing the package
 
 ```sh
 pnpm add @velve/auth pg
@@ -27,7 +32,7 @@ Importing `@velve/auth` changes the process: through `@simplewebauthn/server`,
 helpers named `__…` to `globalThis`, shared with any other copy in your process.
 The other entry points change neither.
 
-## Configuration
+## Configuring the instance
 
 ```ts
 import { Pool } from "pg";
@@ -63,7 +68,7 @@ refuses the start with `keys_unusable`.
 | `recoveryCodes` | 10 codes in groups of 5 | required in mode `"username"` |
 | `session` | idle `7d`, absolute `30d`, freshness `15m` | deadlines, `cookieName` (starts with `__Host-`), `cookie.sameSite` |
 | `password` | Argon2id m=19456, t=2, p=1, `minimumLength` 15 | parameters (only upward), `acceptLegacy`, `minimumLength` ([password length](#password-length)), `validate`, `concurrentHashLimit` |
-| `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts; [security](security.md#rate-limits-and-enumeration-resistance) says how the account bucket is kept |
+| `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts; [security](04-security.md#rate-limits-and-enumeration-resistance) says how the account bucket is kept |
 | `trustedProxies` | none | CIDR ranges whose `X-Forwarded-For` is believed |
 | `webauthn` | off | `relyingPartyId`, `relyingPartyName`, `origins`, `userVerification` |
 | `oauth` | off | `providers`, `callbackBaseUrl`, `trustedProviders`, `storeTokens` |
@@ -228,7 +233,7 @@ await client.password.redeemReset({ token, newPassword });
 The other redeem calls are `client.email.redeemVerification`,
 `client.email.redeemChange` and `client.signIn.magicLink.redeem`, each taking
 `{ token }`. The first confirmation of an address ends every session of the
-account ([security](security.md#unconfirmed-addresses)); redeemed in a session
+account ([security](04-security.md#unconfirmed-addresses)); redeemed in a session
 of that account, the two `email` calls answer with a fresh one. A later
 change of address replaces only the confirming session; the account's other
 sessions stay, since the address is not a way in.
@@ -261,7 +266,7 @@ A request over the limit sends nothing and answers as if it had. That includes
 sign-up: the new account is created and signed in, but gets no confirmation
 mail; the user asks for it again later with `client.email.requestVerification`.
 
-## Factors
+## Managing factors
 
 Enrolling or removing a factor needs a fresh session, one that signed in within
 the last 15 minutes by default. In modes `"email"` and `"username_email"`,
@@ -321,7 +326,7 @@ and a wrong code both answer `invalid_recovery_code`, before the new password is
 derived, so neither costs a key derivation. `redeemReset` likewise refuses a link
 with no standing row before it derives.
 
-## OAuth
+## OAuth sign-in
 
 ```ts
 oauth: {
@@ -363,7 +368,7 @@ recovery codes do not count. Removing TOTP or the last passkey keeps the
 account's recovery codes, and they still reset the password; there is no call
 that removes them, only `client.factor.recovery.generate`, which replaces them.
 
-## Usernames
+## Username rules
 
 In modes `"username"` and `"username_email"`, `identity.username` sets the
 rules. A name is trimmed and NFKC-normalised, shown as entered and compared in a
@@ -378,7 +383,7 @@ answers both alike. In modes `"username"` and `"username_email"` a network can
 therefore sign up at most 10 accounts a minute. `client.username.change({ newUsername })`
 needs a fresh session.
 
-## Plugins
+## Writing plugins
 
 A plugin (`VelvePlugin`) has an `id` and can add:
 
@@ -418,7 +423,7 @@ guardrail, not a sandbox. For a database boundary set either
 `pluginDatabase` (a driver that logs in as a role without rights on the core
 tables). Any name conflict is a start error.
 
-## Errors
+## Error codes
 
 Every refusal has a stable code. `src/core/http/error-map.ts` lists each code
 with its HTTP status and message, and is the only place that decides what a
@@ -431,7 +436,7 @@ client narrows `error.code` to them. Every route declares `invalid_input`,
 route. A plugin code is `<id>.…` with its own
 4xx or 5xx status.
 
-## Migrating password hashes from another provider
+## Legacy password hashes
 
 The library verifies `argon2id`, `argon2i`, `argon2d`, `bcrypt`, `scrypt`,
 `pbkdf2-sha256`, `pbkdf2-sha512` and Firebase's `fbscrypt`, and only ever
@@ -445,11 +450,11 @@ SHA-512) stay within 2,000,000; a 64-byte PBKDF2-SHA256 hash at 600,000
 iterations is fine, one at 1,000,001 is not.
 
 The schema has columns for an import (`user.imported_from`, `imported_at`,
-`velve.import_mapping`, `velve.password_reset_required`), but there is no import
-step yet. A hash written into `velve.password_credential` by hand does not
+`velve.import_mapping`, `velve.password_reset_required`), but the library has no
+import step. A hash written into `velve.password_credential` by hand does not
 verify, because the stored value is encrypted and sealed.
 
-## Maintenance
+## Maintenance tasks
 
 ```ts
 await auth.migrate();                       // every deploy, before serving
@@ -491,3 +496,5 @@ whose accounts carry no seal, start with `sealing: "migrating"`, run
 `sealSecurityState()`, then switch to `"required"`.
 
 A separate migration job uses `runMigrations` from `@velve/auth/schema`.
+
+Next: [Architecture](03-architecture.md)
