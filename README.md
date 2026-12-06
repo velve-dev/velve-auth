@@ -97,8 +97,7 @@ yet that imports such hashes from another provider (see
 
 Velve Auth is young and has few users so far. It has not been independently
 audited. [Security](./docs/guide/04-security.md) describes what it protects against and
-its known limitations, [CHANGELOG.md](./CHANGELOG.md) what changed, and
-[ROADMAP.md](./ROADMAP.md) what comes next.
+its known limitations, and [CHANGELOG.md](./CHANGELOG.md) what changed.
 
 - Current version: 2.0.2.
 - The documented API follows semver. Nothing in it changes shape without a new major version.
