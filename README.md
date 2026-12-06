@@ -85,7 +85,7 @@ per route with every other such request. Behind a proxy, list the proxy in
 New passwords are always hashed with Argon2id. These legacy families are
 verified and rehashed to Argon2id after a successful sign-in. There is no step
 yet that imports such hashes from another provider (see
-[Usage](./docs/guide/02-usage.md#migrating-password-hashes-from-another-provider)):
+[Usage](./docs/guide/02-usage.md#legacy-password-hashes)):
 
 - Argon2 (`argon2id`, `argon2i`, `argon2d`)
 - bcrypt

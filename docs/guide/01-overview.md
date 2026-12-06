@@ -1,11 +1,14 @@
 # Overview
 
+In this chapter: what the library does and leaves out, the terms the other
+chapters use, and one password sign-in from request to session.
+
 `@velve/auth` is an authentication library for TypeScript and PostgreSQL. It
 answers one question: who is signed in. It runs inside your application's
 process, keeps its data in your PostgreSQL database, and talks to nothing else
 except the OAuth providers you configure.
 
-Read [architecture](03-architecture.md), [usage](02-usage.md) and
+Read [usage](02-usage.md), [architecture](03-architecture.md) and
 [security](04-security.md) next. [decisions](../decisions/README.md) explains the ids in code
 comments.
 
@@ -96,3 +99,5 @@ sequenceDiagram
 
 Every failed check answers `invalid_credentials`. The real reason goes only to your
 log.
+
+Next: [Usage](02-usage.md)

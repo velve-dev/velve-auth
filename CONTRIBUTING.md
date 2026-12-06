@@ -23,7 +23,7 @@ pnpm knip         dead code and unused exports
 pnpm gate         everything CI runs, in CI's order
 ```
 
-The `check:*` scripts are part of the gate; [architecture](docs/guide/03-architecture.md#tools) lists them. Run `pnpm gate` before you open a pull request.
+The `check:*` scripts are part of the gate; [architecture](docs/guide/03-architecture.md#the-tools-folder) lists them. Run `pnpm gate` before you open a pull request.
 
 ## Scope
 

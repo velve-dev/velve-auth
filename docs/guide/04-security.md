@@ -1,5 +1,9 @@
 # Security
 
+In this chapter: how the library stores secrets, keeps sessions, reads input,
+checks origins, limits requests and seals each account's ways in; what it
+leaves to your application; and its known limitations.
+
 ## Hashing and encryption
 
 - Passwords are hashed with Argon2id, by default m=19456 KiB, t=2, p=1, which
@@ -191,7 +195,7 @@ An attacker who also holds the root key can forge everything. Without a plugin
 anchor that keeps seal versions elsewhere, an account can be rolled back to an
 older state that was valid at the time.
 
-## Plugins
+## Plugin boundaries
 
 A plugin is trusted code in your process. The statement check on its SQL
 catches mistakes; it is not a wall against a hostile plugin. A hard read
@@ -210,14 +214,14 @@ limits what a plugin reaches:
   sign-up transaction, refuses by throwing and nothing is written. Any other
   `after…` hook comes after the write and cannot undo it: its throw is logged
   and the answer fails with `internal_error`
-  ([usage](02-usage.md#plugins) lists which).
+  ([usage](02-usage.md#writing-plugins) lists which).
 - A plugin's `revokeSession` can end any account's session. Each call names its
   actor and is logged, and it is announced to `beforeSessionRevoke` unless it
   runs inside a revocation hook or names a session that is not a library row.
 - An anchor whose answer throws while it is read counts as unavailable and
   raises `anchor_unavailable`.
 
-## What the library does not do
+## What it leaves out
 
 No deliberate account lockout, no minimum response time and no audit log.
 [overview](01-overview.md) lists the rest. The per-account ceiling can still act
@@ -228,7 +232,7 @@ as a lockout; see the first known limitation below.
 Both are what remains after the 3.0.0 changes, and both are yours to narrow:
 the first with a proof of work or a passkey, the second with an `issuer`.
 
-### Password sign-in can be blocked for one account
+### Blocking by rate limits
 
 Each network has its own account bucket on `POST /sign-in/password`, so one
 network cannot block the owner. Two ways remain. Someone in the owner's own
@@ -249,7 +253,7 @@ requests included; the answers still read as sent. Flooding the inbox stays
 bounded by the same ceiling. A proof of work, where configured, makes every one
 of those mail requests cost the sender.
 
-### Microsoft sign-in accepts every tenant
+### Microsoft sign-in tenants
 
 The built-in `microsoft` provider uses the multi-tenant `/common` endpoints and
 key set of `login.microsoftonline.com`. Its ID token must carry a `tid` claim,
@@ -283,3 +287,5 @@ links it from a signed-in session (S-LINK-2).
 version exists, and the patterns it expands here are the repository's own globs.
 `test/audit-exception.test.ts` fails once `braces` reaches what ships or leaves
 the advisory's range. The setting does nothing for a consumer.
+
+Next: [Lessons learned](05-lessons-learned.md)

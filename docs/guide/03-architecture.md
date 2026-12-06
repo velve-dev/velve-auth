@@ -1,5 +1,8 @@
 # Architecture
 
+In this chapter: the three layers of the code, what each module of `src/` holds,
+how a request moves through them, and what the other top-level folders are for.
+
 ## The layers
 
 Calls only go downward through three layers.
@@ -33,7 +36,7 @@ exports. `src/index.ts` also holds the system clock and is the only place that
 writes to the console. `src/client` builds one function per route from a static
 copy of the route table.
 
-### `src/core`
+### Inside `src/core`
 
 - `auth`: assembles the instance: configuration, start checks, session and user
   routes, server methods, weakenings and maintenance.
@@ -94,12 +97,12 @@ hash and checks both deadlines, the token MAC and the session epoch.
 | Seal contents | `src/core/security-state/encoding.ts` |
 | An id in a comment | `docs/decisions/` |
 
-## `migrations/`
+## The `migrations/` folder
 
 The SQL the runner executes, as plain files for review. A test checks each file
 against its TypeScript migration.
 
-## `test/`
+## The `test/` folder
 
 About 450 Vitest files run against a real PostgreSQL, named by area
 (`session-`, `oauth-` and so on). `pnpm test` runs the `unit` project, then the
@@ -107,7 +110,7 @@ About 450 Vitest files run against a real PostgreSQL, named by area
 `*.release.test.ts`. `test/__snapshots__` holds the committed copy of the
 shipped type declarations.
 
-## `tools/`
+## The `tools/` folder
 
 The static checks in the gate, each a `check-*.mjs` script:
 
@@ -129,7 +132,7 @@ The static checks in the gate, each a `check-*.mjs` script:
 `dist-tag.mjs` serve the release. `start-dex.sh` starts the OIDC provider the
 tests sign in through.
 
-## `.github/workflows`
+## The `.github/workflows` folder
 
 - `ci.yml`: the gate on every push and pull request, on three Node and
   PostgreSQL pairs.
@@ -141,3 +144,5 @@ tests sign in through.
   environment that holds only the OIDC token publishes that tarball; after it, a
   job that holds only `contents: write` and runs no action writes the tag, and a
   job without write access checks the registry.
+
+Next: [Security](04-security.md)
