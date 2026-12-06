@@ -449,7 +449,11 @@ for at least a day after the switch as well: the account and mail rate buckets
 and the proof of work's account failure counters are named under the key, and
 while the version just below the current one is still held, a request also
 counts against the ones named under it, so a rotation neither refills a bucket
-nor empties a counter. To upgrade an estate
+nor empties a counter. This covers only the version one below the current: two
+rotations within a bucket lifetime, or a jump of more than one version, still
+start the older buckets afresh. While the previous version is held, every
+account or mail draw and every proof-of-work account check costs one more HMAC
+and one more UPDATE; removing the old version ends that cost. To upgrade an estate
 whose accounts carry no seal, start with `sealing: "migrating"`, run
 `sealSecurityState()`, then switch to `"required"`.
 
