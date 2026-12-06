@@ -120,7 +120,7 @@ explains the ids in code comments:
 - [Architecture](./docs/architecture.md)
 - [Usage](./docs/usage.md)
 - [Security](./docs/security.md)
-- [Decisions](./docs/decisions.md)
+- [Decisions](./docs/decisions/README.md)
 - [Contributing](./CONTRIBUTING.md)
 
 To report a vulnerability, see [SECURITY.md](./SECURITY.md).

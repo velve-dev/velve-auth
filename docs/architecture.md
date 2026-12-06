@@ -92,7 +92,7 @@ hash and checks both deadlines, the token MAC and the session epoch.
 | Why the start refuses | `src/core/auth/startup.ts` |
 | Tables | `src/core/db/migrations/*.ts`, printed in `migrations/` |
 | Seal contents | `src/core/security-state/encoding.ts` |
-| An id in a comment | `docs/decisions.md` |
+| An id in a comment | `docs/decisions/` |
 
 ## `migrations/`
 
@@ -122,7 +122,7 @@ The static checks in the gate, each a `check-*.mjs` script:
   other module imports a network built-in, reaches `fetch` or the global object
   other than by a named member, or loads code by a name chosen at run time.
 - `check:decision-refs`: every cited `S-`, `E-` or `L-` id has a line in
-  `docs/decisions.md`.
+  a file of `docs/decisions/`.
 - `check:sql-collapse`: no `--` comment swallows the rest of a statement.
 
 `check:release-tag`, `check:release-tier`, `check:published-version` and

@@ -6,7 +6,7 @@ process, keeps its data in your PostgreSQL database, and talks to nothing else
 except the OAuth providers you configure.
 
 Read [architecture](architecture.md), [usage](usage.md) and
-[security](security.md) next. [decisions](decisions.md) explains the ids in code
+[security](security.md) next. [decisions](decisions/README.md) explains the ids in code
 comments.
 
 ## What it does

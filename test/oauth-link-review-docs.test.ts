@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SECURITY_OPTIONS } from "../src/core/auth/security-options.js";
+import { decisionsText } from "./decision-files.js";
 
 /**
  * The reading documents, the decisions file, the public weakening table and the comments say what
@@ -56,7 +57,7 @@ describe("the security guide on Microsoft sign-in", () => {
 
 describe("the decisions file", () => {
 	it("states S-LINK-2 as the link from the account's own session, not as an automatic link", () => {
-		const line = read("docs/decisions.md")
+		const line = decisionsText()
 			.split("\n")
 			.find((entry) => entry.startsWith("- **S-LINK-2**"));
 		expect(line).toBeDefined();
@@ -64,7 +65,7 @@ describe("the decisions file", () => {
 	});
 
 	it("keeps no rule for the automatic link the code no longer has", () => {
-		const rules = read("docs/decisions.md")
+		const rules = decisionsText()
 			.split("\n")
 			.filter((entry) => /^- \*\*E-\d+\*\* — An automatic link/.test(entry));
 		expect(rules).toStrictEqual([]);
