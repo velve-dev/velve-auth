@@ -343,6 +343,7 @@ const DOCUMENTED_WEAKENINGS: readonly (readonly [
 			},
 		},
 	],
+	["password", "a minimum length of eight", { password: { minimumLength: 8 } }],
 	["recoveryCodes", "nine codes", { recoveryCodes: { count: 9, groupSize: 5 } }],
 	["clock", "a settable clock", { clock: createTestClock() }],
 	["securityState", 'sealing "migrating"', { securityState: { sealing: "migrating" } }],
@@ -464,7 +465,7 @@ describe("the defaults the rows state are the defaults the code uses (S-DEFAULT-
 		}).toStrictEqual({
 			session: `idle ${session.idleTimeout}, absolute ${session.absoluteTimeout}, freshness ${session.freshnessWindow}, SameSite=Lax`,
 			rateLimit: `per address ${perIpAddress.capacity} @ 1 per 2 s, per account ${perAccount.capacity} @ 1 per 300 s`,
-			password: `argon2id m=${argon2id.memoryKiB}, t=${argon2id.iterations}, p=${argon2id.parallelism}`,
+			password: `argon2id m=${argon2id.memoryKiB}, t=${argon2id.iterations}, p=${argon2id.parallelism}, minimum length 15`,
 			sessionMetadata: SPECIFIED_DEFAULTS.sessionMetadata,
 			recoveryCodes: `${recoveryCodes.count} codes in groups of ${recoveryCodes.groupSize}`,
 			totp: `issuer required, tolerance ${SPECIFIED_DEFAULTS.totpToleranceInSteps} step`,

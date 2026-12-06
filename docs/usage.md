@@ -112,7 +112,8 @@ That is reasonable where the application requires a second factor of every
 account, so the password is not the only thing between an attacker and the
 account. The trade-off: a shorter password falls sooner to guessing, so where
 any account can sign in with the password alone, those accounts are protected
-by less than NIST asks.
+by less than NIST asks. A minimum below 15 is therefore a weakening: it is
+reported at start and listed in `auth.weakenings` as `password`.
 
 ## The HTTP handler
 
