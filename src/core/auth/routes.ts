@@ -8,7 +8,7 @@ import { type PendingAuthenticationService, toPendingToken } from "../factor/pen
 import type { AuthenticationFactor, PendingAuthentication, Session } from "../http/caller.js";
 import type { Clock, HttpEnvironment } from "../http/environment.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
-import type { RateLimitRule } from "../http/rate-limit.js";
+import type { BucketRule, RateLimitRule } from "../http/rate-limit.js";
 import { defineRoute, type RequestContext } from "../http/route.js";
 import { object, string } from "../http/validators.js";
 import type { IdentityConfiguration, UsernameRules } from "../identity/configuration.js";
@@ -128,15 +128,23 @@ export function addressAndAccount(services: RouteServices): RateLimitRule {
 	};
 }
 
-//an account named by its address and by its username draws half the limit under each, so once in all (E-3992)
+//each identifier form gets a whole share of the account limit and never more than the whole (E-3992)
+function identifierFormShareOf(perAccount: BucketRule): BucketRule {
+	const { capacity, refillPerSecond } = perAccount;
+	const share = Math.min(capacity, Math.max(1, Math.floor(capacity / 2)));
+	return {
+		capacity: share,
+		refillPerSecond: capacity > 0 ? refillPerSecond * (share / capacity) : refillPerSecond,
+	};
+}
+
+//an account named by its address and by its username draws a share under each, so about once in all (E-3992)
 export function addressAndEitherIdentifier(services: RouteServices): RateLimitRule {
 	const { perIpAddress, perAccount } = services.rateLimit;
 	return {
 		perIpAddress,
 		perAccount:
-			services.identity.mode === "username_email"
-				? { capacity: perAccount.capacity / 2, refillPerSecond: perAccount.refillPerSecond / 2 }
-				: perAccount,
+			services.identity.mode === "username_email" ? identifierFormShareOf(perAccount) : perAccount,
 	};
 }
 

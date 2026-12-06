@@ -90,10 +90,12 @@ request body.
   account has a ceiling of twenty such buckets: 100 attempts, then one every 15
   seconds, by default.
 - In mode `"username_email"` a password sign-in and a recovery-code reset take
-  the address or the username. Each form has half the account limit, so one
-  account gets the configured limit once across both. The buckets are not
-  keyed by the account the name resolves to, as that would tell whether an
-  address and a username belong together.
+  the address or the username. Each form gets a whole share of the account
+  limit: `max(1, floor(capacity / 2))` tokens, never more than the configured
+  capacity, and the refill scaled by the same factor. The default capacity of
+  5 gives each form 2 tokens, 4 in all; a capacity of 1 gives each form 1
+  token, 2 in all. The buckets are not keyed by the account the name resolves
+  to, as that would tell whether an address and a username belong together.
 - A refused request takes no token, from either bucket.
 - Every route that mails an address the caller names (reset, magic link,
   passkey recovery, sign-up) shares one mail bucket per recipient and client
