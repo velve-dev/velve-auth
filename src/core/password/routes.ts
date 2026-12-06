@@ -33,7 +33,7 @@ import type { SessionResolution } from "../session/service.js";
 import { createPasswordCredentialRepository, type PasswordCredentialRow } from "./credential.js";
 import { createPasswordEnvironmentReader, type PasswordEnvironmentReader } from "./environment.js";
 import { storedMemoryCeilingKiB } from "./limits.js";
-import { acceptSubmittedPassword } from "./policy.js";
+import { acceptPresentedPassword } from "./policy.js";
 import { CREATED_SCHEME } from "./scheme.js";
 import { refuseIfCredentialExists, replacePasswordOfSession } from "./set-credential.js";
 import { checkPassword, type PasswordEnvironment, type SealedRehash } from "./verify.js";
@@ -281,7 +281,7 @@ export function passwordRoutes(services: RouteServices) {
 			await askBeforeSignIn(services.pluginRuntime.hooks, "password", observedIn(context));
 
 			//an unusable password resolves no account and runs no KDF either way (S-DOS-2)
-			if (acceptSubmittedPassword(input.password, services.password) === null) {
+			if (acceptPresentedPassword(input.password, services.password) === null) {
 				throw new ConcealedError("password_mismatch");
 			}
 

@@ -111,7 +111,9 @@ request body.
   read as an IP address shares one bucket per route with every other such
   request, and the first is logged.
 - `X-Forwarded-For` is read only behind `trustedProxies`.
-- The password length (8 characters to 4096 bytes) is checked before any lookup.
+- The password length is checked before any lookup: a chosen password needs
+  `password.minimumLength` characters (15 by default, never under 8), a
+  presented one the floor of 8, and neither more than 4096 bytes.
   At most `min(4, hardware concurrency)` key derivations run at once, and
   `password.concurrentHashLimit` can lower that. A request that waits five
   seconds is refused with `rate_limited`.

@@ -13,7 +13,7 @@ import {
 	sealPhc,
 } from "./credential.js";
 import { MAXIMUM_CONFIGURABLE_MEMORY_KIB } from "./limits.js";
-import { type AcceptedPassword, acceptNewPassword, acceptSubmittedPassword } from "./policy.js";
+import { type AcceptedPassword, acceptNewPassword, acceptPresentedPassword } from "./policy.js";
 import { needsRewrite } from "./rehash.js";
 import { CREATED_SCHEME, type PasswordScheme } from "./scheme.js";
 import type { KdfSemaphore } from "./semaphore.js";
@@ -77,7 +77,7 @@ export async function checkPassword(
 	},
 	environment: PasswordEnvironment,
 ): Promise<PasswordCheck> {
-	const accepted = acceptSubmittedPassword(input.plaintext, environment.config);
+	const accepted = acceptPresentedPassword(input.plaintext, environment.config);
 	if (accepted === null) {
 		return { outcome: "unacceptable" };
 	}

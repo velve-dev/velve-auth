@@ -19,7 +19,8 @@ import { storedHashesFor } from "./password-fixtures.js";
 const FOURTEEN = "fourteen-chars";
 const FIFTEEN = "fifteen-letters";
 const TEN = "ten-chars!";
-const SIX = "short6";
+//a password below the default and above the floor, which an earlier system let users choose
+const NINE = "imported9";
 const RATES = {
 	perIpAddress: { capacity: 100_000, refillPerSecond: 100_000 },
 	perAccount: { capacity: 100_000, refillPerSecond: 100_000 },
@@ -30,7 +31,7 @@ let lenient: (request: Request) => Promise<Response>;
 let accounts = 0;
 
 beforeAll(async () => {
-	expect([FOURTEEN.length, FIFTEEN.length, TEN.length, SIX.length]).toStrictEqual([14, 15, 10, 6]);
+	expect([FOURTEEN.length, FIFTEEN.length, TEN.length, NINE.length]).toStrictEqual([14, 15, 10, 9]);
 	standard = await mountAuth("password_minimum_default", {
 		keys,
 		rateLimit: RATES,
@@ -116,7 +117,7 @@ describe("the default minimum length of 15", () => {
 	});
 
 	it.each(["bcrypt", "scrypt"] as const)(
-		"verifies an imported %s hash of a six-character password",
+		"verifies an imported %s hash of a nine-character password",
 		async (scheme) => {
 			const email = nextEmail();
 			expect((await standard.handler(postTo("/sign-up/passwordless", { email }))).status).toBe(200);
@@ -128,14 +129,14 @@ describe("the default minimum length of 15", () => {
 				memoryCeilingKiB: MAXIMUM_STORED_MEMORY_KIB,
 			}).write({
 				actor: actorOfTestUser(userId),
-				phc: (await storedHashesFor(SIX)).byScheme[scheme],
+				phc: (await storedHashesFor(NINE)).byScheme[scheme],
 				scheme,
 				setBySessionId: null,
 			});
 			await standard.reseal(userId);
 
 			const signedIn = await standard.handler(
-				postTo("/sign-in/password", { email, password: SIX }),
+				postTo("/sign-in/password", { email, password: NINE }),
 			);
 
 			expect(signedIn.status).toBe(200);

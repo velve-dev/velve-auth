@@ -32,6 +32,9 @@ export const ARGON2ID_VERSION = 0x13;
 
 //length limits follow NIST SP 800-63B with no composition rules
 export const MINIMUM_LENGTH_FLOOR = 8;
+
+//a password that is the only factor is asked for 15 characters by NIST SP 800-63B (E-3985)
+export const DEFAULT_MINIMUM_LENGTH = 15;
 export const MAXIMUM_LENGTH_CEILING_IN_BYTES = 4096;
 
 export const CONCURRENT_HASH_LIMIT_CEILING = 4;
@@ -60,7 +63,7 @@ export interface ResolvedPasswordConfig extends PasswordPolicy {
 
 export function resolvePasswordConfig(config: PasswordConfig = {}): ResolvedPasswordConfig {
 	const argon2id = config.argon2id ?? ARGON2ID_FLOOR;
-	const minimumLength = config.minimumLength ?? MINIMUM_LENGTH_FLOOR;
+	const minimumLength = config.minimumLength ?? DEFAULT_MINIMUM_LENGTH;
 	const maximumLengthInBytes = config.maximumLengthInBytes ?? MAXIMUM_LENGTH_CEILING_IN_BYTES;
 	const concurrentHashLimit = config.concurrentHashLimit ?? defaultConcurrentHashLimit();
 

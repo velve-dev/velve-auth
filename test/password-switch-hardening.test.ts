@@ -4,7 +4,7 @@ import { encodeStandardBase64 } from "../src/core/password/base64.js";
 import { resolvePasswordConfig } from "../src/core/password/config.js";
 import { MAXIMUM_STORED_MEMORY_KIB } from "../src/core/password/limits.js";
 import { parsePhc } from "../src/core/password/phc.js";
-import { type AcceptedPassword, acceptSubmittedPassword } from "../src/core/password/policy.js";
+import { type AcceptedPassword, acceptPresentedPassword } from "../src/core/password/policy.js";
 import { LEGACY_SCHEMES, type PasswordScheme } from "../src/core/password/scheme.js";
 import { verifyAgainstScheme } from "../src/core/password/verify-switch.js";
 import { randomBytes } from "../src/core/token/random.js";
@@ -19,7 +19,7 @@ const EVERY_SCHEME: readonly PasswordScheme[] = ["argon2id", ...LEGACY_SCHEMES];
 let stored: StoredHashes;
 
 function accepted(plaintext: string): AcceptedPassword {
-	const value = acceptSubmittedPassword(plaintext, DEFAULTS);
+	const value = acceptPresentedPassword(plaintext, DEFAULTS);
 	if (value === null) {
 		throw new Error("the length policy refused a fixture password");
 	}
@@ -231,10 +231,10 @@ describe("Argon2 version handling", () => {
 
 describe("the length policy is the same gate for every scheme", () => {
 	it("refuses a password of 4097 bytes whatever the stored scheme is", () => {
-		expect(acceptSubmittedPassword("a".repeat(4097), DEFAULTS)).toBeNull();
-		expect(acceptSubmittedPassword("a".repeat(4096), DEFAULTS)).not.toBeNull();
-		expect(acceptSubmittedPassword("1234567", DEFAULTS)).toBeNull();
-		expect(acceptSubmittedPassword("12345678", DEFAULTS)).not.toBeNull();
+		expect(acceptPresentedPassword("a".repeat(4097), DEFAULTS)).toBeNull();
+		expect(acceptPresentedPassword("a".repeat(4096), DEFAULTS)).not.toBeNull();
+		expect(acceptPresentedPassword("1234567", DEFAULTS)).toBeNull();
+		expect(acceptPresentedPassword("12345678", DEFAULTS)).not.toBeNull();
 	});
 
 	// L-7 fixes the ceiling in bytes and 3.3 normalises before deriving, so the ceiling applies to
@@ -248,6 +248,6 @@ describe("the length policy is the same gate for every scheme", () => {
 
 		expect(decomposed.length).toBeGreaterThan(4096);
 		expect(new TextEncoder().encode(normalised).length).toBe(2800);
-		expect(acceptSubmittedPassword(decomposed, DEFAULTS)).not.toBeNull();
+		expect(acceptPresentedPassword(decomposed, DEFAULTS)).not.toBeNull();
 	});
 });

@@ -62,7 +62,7 @@ refuses the start with `keys_unusable`.
 | `email.send` | required with addresses | receives every message; `message.kind` says which |
 | `recoveryCodes` | 10 codes in groups of 5 | required in mode `"username"` |
 | `session` | idle `7d`, absolute `30d`, freshness `15m` | deadlines, `cookieName` (starts with `__Host-`), `cookie.sameSite` |
-| `password` | Argon2id m=19456, t=2, p=1 | parameters (only upward), `acceptLegacy`, `minimumLength`, `validate`, `concurrentHashLimit` |
+| `password` | Argon2id m=19456, t=2, p=1, `minimumLength` 15 | parameters (only upward), `acceptLegacy`, `minimumLength` ([password length](#password-length)), `validate`, `concurrentHashLimit` |
 | `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts; [security](security.md#rate-limits-and-enumeration-resistance) says how the account bucket is kept |
 | `trustedProxies` | none | CIDR ranges whose `X-Forwarded-For` is believed |
 | `webauthn` | off | `relyingPartyId`, `relyingPartyName`, `origins`, `userVerification` |
@@ -76,15 +76,43 @@ Pass a `log` function in production, or you will not see why a sign-in failed.
 An option set weaker than its default is reported at start and listed in
 `auth.weakenings`.
 
-The defaults suit an account signed in with a single factor at NIST AAL1.
-`password.minimumLength` is 8, the floor; NIST SP 800-63B asks 15 of a password
-that is the only factor, so raise it where most accounts have no second one, at
-the cost of turning away some passwords users already pick. For sessions at
-AAL2, NIST suggests an absolute deadline of about 12 hours and an idle one of
+The defaults suit an account signed in with a single factor at NIST AAL1. For
+sessions at AAL2, NIST suggests an absolute deadline of about 12 hours and an idle one of
 about one hour:
 `session: { absoluteTimeout: "12h", idleTimeout: "1h", idleWriteInterval: "5m" }`
 (keep the write interval well below the idle deadline, or a session in use
 can still expire).
+
+## Password length
+
+A new password needs at least `password.minimumLength` characters, counted
+after NFKC normalisation, and at most `password.maximumLengthInBytes` bytes.
+The default minimum is 15, what NIST SP 800-63B asks of a password that is the
+only factor. An application can lower it to the floor of 8 and no further; a
+lower value is a start error.
+
+The minimum applies only where a password is chosen: sign-up, `password.set`,
+`password.change` and both resets. A shorter one is refused with
+`password_unacceptable`. It never applies to a password that is presented: a
+sign-in, the current password of a change, a stored hash and an imported hash
+are checked only against the floor of 8 and the byte ceiling. A user whose
+password has 8 to 14 characters keeps signing in with it and meets the
+minimum only when choosing a new one.
+
+To keep the minimum of 8:
+
+```ts
+createVelveAuth({
+  // ...
+  password: { minimumLength: 8 },
+});
+```
+
+That is reasonable where the application requires a second factor of every
+account, so the password is not the only thing between an attacker and the
+account. The trade-off: a shorter password falls sooner to guessing, so where
+any account can sign in with the password alone, those accounts are protected
+by less than NIST asks.
 
 ## The HTTP handler
 
