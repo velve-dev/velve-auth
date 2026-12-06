@@ -104,7 +104,7 @@ against its TypeScript migration.
 
 ## The `test/` folder
 
-About 450 Vitest files run against a real PostgreSQL, named by area
+About 570 Vitest files run against a real PostgreSQL, named by area
 (`session-`, `oauth-` and so on). `pnpm test` runs the `unit` project, then the
 `*-race` and `*-concurrency` files one at a time. `pnpm test:release` runs
 `*.release.test.ts`. `test/__snapshots__` holds the committed copy of the

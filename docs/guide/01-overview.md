@@ -21,7 +21,7 @@ comments.
 - Email confirmation, address change, password reset and password change.
 - Verifiers for legacy password hashes (bcrypt, scrypt, PBKDF2, Firebase
   scrypt, older Argon2), rehashed to Argon2id on sign-in. There is no import
-  step for them yet.
+  step for them.
 - An HTTP handler for the Web `Request`/`Response` API, a server method for
   every route, and a typed browser client built from the same route table.
 - Plugins that add routes, tables and hooks without write access to the core

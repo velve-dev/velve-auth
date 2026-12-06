@@ -450,8 +450,8 @@ SHA-512) stay within 2,000,000; a 64-byte PBKDF2-SHA256 hash at 600,000
 iterations is fine, one at 1,000,001 is not.
 
 The schema has columns for an import (`user.imported_from`, `imported_at`,
-`velve.import_mapping`, `velve.password_reset_required`), but there is no import
-step yet. A hash written into `velve.password_credential` by hand does not
+`velve.import_mapping`, `velve.password_reset_required`), but the library has no
+import step. A hash written into `velve.password_credential` by hand does not
 verify, because the stored value is encrypted and sealed.
 
 ## Maintenance tasks
