@@ -210,7 +210,7 @@ limits what a plugin reaches:
   sign-up transaction, refuses by throwing and nothing is written. Any other
   `after…` hook comes after the write and cannot undo it: its throw is logged
   and the answer fails with `internal_error`
-  ([usage](usage.md#plugins) lists which).
+  ([usage](02-usage.md#plugins) lists which).
 - A plugin's `revokeSession` can end any account's session. Each call names its
   actor and is logged, and it is announced to `beforeSessionRevoke` unless it
   runs inside a revocation hook or names a session that is not a library row.
@@ -220,7 +220,7 @@ limits what a plugin reaches:
 ## What the library does not do
 
 No deliberate account lockout, no minimum response time and no audit log.
-[overview](overview.md) lists the rest. The per-account ceiling can still act
+[overview](01-overview.md) lists the rest. The per-account ceiling can still act
 as a lockout; see the first known limitation below.
 
 ## Known limitations

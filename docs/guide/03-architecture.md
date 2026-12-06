@@ -28,7 +28,7 @@ itself, because only it knows the account.
 
 ### Entry points
 
-Each subpath of the package has a folder; [usage](usage.md) lists what each
+Each subpath of the package has a folder; [usage](02-usage.md) lists what each
 exports. `src/index.ts` also holds the system clock and is the only place that
 writes to the console. `src/client` builds one function per route from a static
 copy of the route table.
@@ -76,7 +76,7 @@ what a caller learns.
 
 **Writing account data.** A transaction that writes several user-owned tables
 locks the account row first, checks the seal, makes the change and reseals, at
-`READ COMMITTED`. [CONTRIBUTING](../CONTRIBUTING.md#technical-constraints) gives
+`READ COMMITTED`. [CONTRIBUTING](../../CONTRIBUTING.md#technical-constraints) gives
 the lock order.
 
 **Reading a session.** One query reads the session, user and seal rows by token

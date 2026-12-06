@@ -63,7 +63,7 @@ refuses the start with `keys_unusable`.
 | `recoveryCodes` | 10 codes in groups of 5 | required in mode `"username"` |
 | `session` | idle `7d`, absolute `30d`, freshness `15m` | deadlines, `cookieName` (starts with `__Host-`), `cookie.sameSite` |
 | `password` | Argon2id m=19456, t=2, p=1, `minimumLength` 15 | parameters (only upward), `acceptLegacy`, `minimumLength` ([password length](#password-length)), `validate`, `concurrentHashLimit` |
-| `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts; [security](security.md#rate-limits-and-enumeration-resistance) says how the account bucket is kept |
+| `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts; [security](04-security.md#rate-limits-and-enumeration-resistance) says how the account bucket is kept |
 | `trustedProxies` | none | CIDR ranges whose `X-Forwarded-For` is believed |
 | `webauthn` | off | `relyingPartyId`, `relyingPartyName`, `origins`, `userVerification` |
 | `oauth` | off | `providers`, `callbackBaseUrl`, `trustedProviders`, `storeTokens` |
@@ -228,7 +228,7 @@ await client.password.redeemReset({ token, newPassword });
 The other redeem calls are `client.email.redeemVerification`,
 `client.email.redeemChange` and `client.signIn.magicLink.redeem`, each taking
 `{ token }`. The first confirmation of an address ends every session of the
-account ([security](security.md#unconfirmed-addresses)); redeemed in a session
+account ([security](04-security.md#unconfirmed-addresses)); redeemed in a session
 of that account, the two `email` calls answer with a fresh one. A later
 change of address replaces only the confirming session; the account's other
 sessions stay, since the address is not a way in.

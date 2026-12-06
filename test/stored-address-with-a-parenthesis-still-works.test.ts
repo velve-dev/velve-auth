@@ -84,7 +84,7 @@ describe("an account a 2.x sign-up stored with a parenthesis in its address", ()
 	});
 
 	it("is found by the SQL the upgrade notes give", async () => {
-		const usage = readFileSync(new URL("../docs/usage.md", import.meta.url), "utf8");
+		const usage = readFileSync(new URL("../docs/guide/02-usage.md", import.meta.url), "utf8");
 		const query = /```sql\n(SELECT id, email FROM velve\.user[^`]*)```/.exec(usage)?.[1];
 		expect(query).toBeDefined();
 		const rows = await mounted.connection.query<{ id: string }>(

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const run = promisify(execFile);
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
-const usage = readFileSync(`${repositoryRoot}docs/usage.md`, "utf8");
+const usage = readFileSync(`${repositoryRoot}docs/guide/02-usage.md`, "utf8");
 
 interface GlobalChanges {
 	reflect: string[];
@@ -30,12 +30,13 @@ async function changesFromImporting(entry: string): Promise<GlobalChanges> {
 	return JSON.parse(stdout) as GlobalChanges;
 }
 
-/** The note in docs/usage.md, the paragraph that starts with the import of the package. */
+/** The note in docs/guide/02-usage.md, the paragraph that starts with the import of the package. */
 function importNote(): string {
 	const start = usage.indexOf("Importing `@velve/auth` changes the process");
-	expect(start, "docs/usage.md has no note on what importing the package changes").toBeGreaterThan(
-		-1,
-	);
+	expect(
+		start,
+		"docs/guide/02-usage.md has no note on what importing the package changes",
+	).toBeGreaterThan(-1);
 	return usage.slice(start, usage.indexOf("\n\n", start)).replace(/\s+/g, " ");
 }
 

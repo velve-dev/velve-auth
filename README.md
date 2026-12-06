@@ -85,7 +85,7 @@ per route with every other such request. Behind a proxy, list the proxy in
 New passwords are always hashed with Argon2id. These legacy families are
 verified and rehashed to Argon2id after a successful sign-in. There is no step
 yet that imports such hashes from another provider (see
-[Usage](./docs/usage.md#migrating-password-hashes-from-another-provider)):
+[Usage](./docs/guide/02-usage.md#migrating-password-hashes-from-another-provider)):
 
 - Argon2 (`argon2id`, `argon2i`, `argon2d`)
 - bcrypt
@@ -96,7 +96,7 @@ yet that imports such hashes from another provider (see
 ## Status
 
 Velve Auth is young and has few users so far. It has not been independently
-audited. [Security](./docs/security.md) describes what it protects against and
+audited. [Security](./docs/guide/04-security.md) describes what it protects against and
 its known limitations, [CHANGELOG.md](./CHANGELOG.md) what changed, and
 [ROADMAP.md](./ROADMAP.md) what comes next.
 
@@ -116,10 +116,10 @@ who want to work on Velve for the long term, so if that is you, get in touch.
 Four guides, about 20 minutes to read together, plus the decision log that
 explains the ids in code comments:
 
-- [Overview](./docs/overview.md)
-- [Architecture](./docs/architecture.md)
-- [Usage](./docs/usage.md)
-- [Security](./docs/security.md)
+- [Overview](./docs/guide/01-overview.md)
+- [Architecture](./docs/guide/03-architecture.md)
+- [Usage](./docs/guide/02-usage.md)
+- [Security](./docs/guide/04-security.md)
 - [Decisions](./docs/decisions/README.md)
 - [Contributing](./CONTRIBUTING.md)
 

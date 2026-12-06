@@ -29,21 +29,21 @@ function sectionOf(document: string, heading: string): string {
 
 describe("the usage guide on OAuth", () => {
 	it("no longer says a sign-in joins an existing account automatically", () => {
-		expect(read("docs/usage.md")).not.toMatch(/joins an existing account\s+automatically/);
+		expect(read("docs/guide/02-usage.md")).not.toMatch(/joins an existing account\s+automatically/);
 	});
 
 	it("names identity_link_required and the link from a signed-in session as the way in", () => {
-		expect(read("docs/usage.md")).toContain("identity_link_required");
+		expect(read("docs/guide/02-usage.md")).toContain("identity_link_required");
 	});
 
 	it("names the start refusal of a provider with a jwksUri and no issuer, and what to add", () => {
-		const usage = read("docs/usage.md");
+		const usage = read("docs/guide/02-usage.md");
 		expect(usage).toContain("oauth_provider_issuer_missing");
 	});
 });
 
 describe("the security guide on Microsoft sign-in", () => {
-	const microsoft = sectionOf(read("docs/security.md"), "### Microsoft sign-in");
+	const microsoft = sectionOf(read("docs/guide/04-security.md"), "### Microsoft sign-in");
 
 	it("does not describe an automatic link that no longer exists", () => {
 		expect(microsoft).not.toMatch(/[Aa]utomatic linking/);

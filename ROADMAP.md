@@ -14,10 +14,10 @@ installation from starting or change how it answers.
 - **Key the password sign-in bucket on account and address.** Today it is keyed
   on the account alone, so anyone who knows an email address or username can
   block password sign-in for that account
-  ([security](./docs/security.md#password-sign-in-can-be-blocked-for-one-account)).
+  ([security](./docs/guide/04-security.md#password-sign-in-can-be-blocked-for-one-account)).
 - **Check the Microsoft ID token issuer against the tenant.** Today the
   `microsoft` provider accepts tokens from every tenant
-  ([security](./docs/security.md#microsoft-sign-in-accepts-every-tenant)).
+  ([security](./docs/guide/04-security.md#microsoft-sign-in-accepts-every-tenant)).
 - **Reduce the scope, so the library stays maintainable.** Fewer built-in OAuth
   providers than today's fourteen, and a smaller plugin system or none.
 - **Trim the decision-id comments in the source.** Keep an id where the reason
