@@ -99,11 +99,12 @@ The simplest rule was the only one that held.
 
 ## Disabling an account
 
-**What went wrong.** `user.disable` kept the account's state in flight. A
-pending sign-in waiting for its second factor, a held-back reset, a mailed link
-and a waiting passkey recovery all survived a disable, and after `user.enable`
-they could be completed as if nothing had happened. The recovery switch, new
-in 3.0, had the same gap when it was first reviewed.
+**What went wrong.** `user.disable` kept the account's state in flight. In
+2.x, a pending sign-in waiting for its second factor and a mailed link survived
+a disable, and after `user.enable` they could be completed as if nothing had
+happened. Two features new in 3.0, the held-back reset and the waiting passkey
+recovery, had the same gap, and so did the recovery switch; all three were
+found in review before the release.
 
 **Why.** Disabling was implemented as a flag that session resolution checks.
 Everything that was not yet a session lived in other tables, and nobody had
@@ -121,19 +122,18 @@ the disable path in the same change.
 **What went wrong.** Four separate defects:
 
 - Without `connectionAddress`, the HTTP handler could not see the client
-  address, so every request shared one bucket per route. A burst of 30
-  requests, then one every two seconds, from anyone kept everyone out of that
-  route. Earlier READMEs did not pass the option.
+  address, so every request shared one bucket per route, and a modest steady
+  request rate from anyone kept the route closed for everyone. Earlier READMEs
+  did not pass the option.
 - The account bucket of password sign-in was drawn even when the request was
-  refused, and it was keyed on the account alone. A stranger who sent one
-  request every few minutes kept the owner's correct password answered with
-  429.
+  refused, and it was keyed on the account alone, so a stranger's low, steady
+  rate kept the owner's correct password answered with 429.
 - In mode `username_email` the address and the username each had a full
   account bucket, which doubled the guesses per account. The first fix halved
   the capacity, which turned the default of 5 into 2.5; the bucket column
   stores whole tokens, so every password sign-in in that mode answered 500
-  under the default configuration. That fix was caught in review and never shipped. Its tests had
-  used only even or very large capacities.
+  under the default configuration. That fix was caught in review and never
+  shipped. Its tests had used only even or very large capacities.
 - The account bucket key is an HMAC under the token pepper. Rotating the key
   started every bucket and every proof-of-work failure counter afresh, so a
   rotation was a free reset for an attacker.
@@ -221,8 +221,8 @@ route declares `invalid_input`, `request_too_large` and `internal_error`
 
 ## One recipient per mail
 
-**What went wrong.** On the branch for an unknown address, the reset, magic-link
-and recovery requests handed the caller's raw input to the application's send
+**What went wrong.** On the branch for an unknown address, the reset and
+magic-link requests handed the caller's raw input to the application's send
 callback as `to`. Text with a line break, a comma or angle brackets could add
 headers or recipients in a mailer that trusts its `to` field. A first strict
 fix would have refused every address 2.x had stored with such characters, and
@@ -266,9 +266,9 @@ only an identity whose trusted provider verified that same address survives it
 ## Plugin guardrails
 
 **What went wrong.** The check on plugin SQL was meant to keep a plugin on its
-own tables. An escape string (`E'\''`) made the scanner misjudge where the
-string ended, so a second statement went unseen: `RESET ROLE`, then a delete of
-every session. Plugin routes received the caller's session token and could set
+own tables. An escape-string form the scanner misread let a second statement
+through, and with it a plugin could leave its database role and change the
+core tables. Plugin routes received the caller's session token and could set
 cookies. Hook events carried factor lists the core shared between sessions, and
 the system clock was a shared mutable object, so one plugin could change what
 the core read afterwards.
@@ -299,11 +299,11 @@ and every action it runs, and that was not reviewed with the same care as the
 code.
 
 **The rule now.** A push to `main` publishes through trusted publishing
-(E-3540) from the `npm-publish` environment, which only `main` may deploy to.
-Every action is pinned to a commit. The gate and the release tier run in jobs
-of their own (E-3542), and the job that holds the token only publishes the
-tarball they packed. `test/publish-environment.test.ts` holds the workflow to
-this shape.
+(E-3540). The gate and the release tier run in one verify job that holds no
+token (E-3542). Only the publish job holds it, restricted to `main` by the
+`npm-publish` environment, and it only publishes the tarball the verify job
+packed. Every action is pinned to a commit. `test/publish-environment.test.ts`
+holds the workflow to this shape.
 
 ## Server-side fetches
 
@@ -311,8 +311,7 @@ this shape.
 certificate chain. For some attestation formats, the WebAuthn verifier the
 library uses fetched the revocation list a certificate in that chain named. The
 certificate comes from the client, so any registration could make the server
-request a URL the client chose, from inside your network. This was the most
-severe finding of the review.
+request a URL the client chose, from inside your network.
 
 **Why.** The library had a rule and a check that only one module makes outbound
 requests (E-1844). The check covered the library's own code, not what a
@@ -361,9 +360,9 @@ revocation list (S-INTEG-13).
 ## What we would do differently
 
 - **A smaller scope with fewer modes.** Three identity modes, four ways to
-  sign in, three second factors, fourteen OAuth providers and a plugin system multiplied every rule. Most
-  defects above sit where two features meet. A library that does less has fewer
-  such places.
+  sign in, three second factors, fourteen OAuth providers and a plugin system
+  multiplied every rule. Most defects above sit where two features meet. A
+  library that does less has fewer such places.
 - **Fewer options.** Every option is a second code path and a second set of
   tests, and several defects lived only in one configuration. Where a value
   must be configurable, a floor and a ceiling should come with it.
@@ -374,6 +373,6 @@ revocation list (S-INTEG-13).
 - **An external audit before 1.0.** The library was never independently
   audited. Every release before 3.0.0 shipped on the project's own reviews, and
   most defects in this chapter shipped with them. An outside review before the
-  first stable release would have been cheaper than the one that came after.
+  first stable release would have found most of them before they shipped.
 
 Next: [Leaving Velve Auth](06-leaving-velve-auth.md)
