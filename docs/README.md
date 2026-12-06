@@ -12,7 +12,7 @@ see how one library answered the same questions. No successor is promised.
 
 ## What is here
 
-The guide explains the library in six chapters, about 40 minutes to read
+The guide explains the library in six chapters, about an hour to read
 together:
 
 1. [Overview](guide/01-overview.md): what the library does and leaves out, and
