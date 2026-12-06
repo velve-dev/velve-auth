@@ -1,6 +1,15 @@
 # Contributing
 
-Thanks for helping with Velve Auth. A change that breaks these rules is not merged.
+`@velve/auth` is legacy: 3.0.0 is the final release, and the repository will be
+archived on 2027-02-05.
+
+- Pull requests that add features or refactor code are not accepted.
+- A security vulnerability goes to [SECURITY.md](SECURITY.md), never to a public
+  issue.
+- Until the archive date, another defect in 3.0.x can be reported as an issue,
+  with no promise of a fix.
+
+What follows is for anyone who reads, builds or tests the code.
 
 ## Setup
 
@@ -23,11 +32,7 @@ pnpm knip         dead code and unused exports
 pnpm gate         everything CI runs, in CI's order
 ```
 
-The `check:*` scripts are part of the gate; [architecture](docs/guide/03-architecture.md#the-tools-folder) lists them. Run `pnpm gate` before you open a pull request.
-
-## Scope
-
-The library answers one question: who is signed in. No roles, permissions, organisations, teams or profile data. A request for any of those is declined.
+The `check:*` scripts are part of the gate; [architecture](docs/guide/03-architecture.md#the-tools-folder) lists them. `pnpm gate` runs them all.
 
 ## Code style
 
@@ -47,17 +52,6 @@ The library answers one question: who is signed in. No roles, permissions, organ
 - A redemption learns its account by consuming a row of `one_time_token`, `pending_authentication`, `oauth_flow` or `webauthn_challenge`, so it consumes that row first and locks the account after.
 - `velve.one_time_token` comes before `velve.user` in every transaction: tokens are minted in a transaction of their own, and no transaction that holds the account lock touches that table. The one exception is sign-up, which mints the `email_verify` token in the transaction that creates the account row; no other transaction can see that row yet. `check:token-after-lock` enforces this.
 - There are exactly six core dependencies: `@noble/hashes`, `@noble/ciphers`, `bcryptjs`, `otpauth`, `@simplewebauthn/server`, `jose`. Adding another needs a decision recorded in `docs/decisions/design-decisions.md`.
-
-## Changes
-
-- Never work on `main`. Use a branch per change and open a pull request.
-- Conventional Commits with a scope and an imperative English subject: `fix(oauth): reject a reused state`. Say what changed and why. One self-contained change per commit.
-- Every change comes with tests for the behaviour it adds or fixes. For a security requirement, write the failing test first.
-- Update the documentation in `docs/` in the same change, and `docs/decisions/` when you decide something worth keeping.
-- A new decision takes the next free number above the highest `E-` id in `docs/decisions/design-decisions.md` and adds one line there in the form `- **E-<number>** — <the rule, in one present-tense sentence>`.
-- A check must tell "found nothing" from "found a fault" and from "could not read its input". Before you trust a new check, plant a fault and show that it fails.
-- Write in English everywhere.
-- Use whatever tools you like. You are responsible for every line you submit and should be able to explain it. Pull requests nobody has read are not merged.
 
 ## Secrets
 
