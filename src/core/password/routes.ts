@@ -1,6 +1,6 @@
 import type { SignInLookup } from "../auth/config.js";
 import type { SignInResult } from "../auth/results.js";
-import type { RouteServices } from "../auth/routes.js";
+import { addressAndEitherIdentifier, type RouteServices } from "../auth/routes.js";
 import { actorOfResolvedSession } from "../db/actor.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import { observedIn } from "../flows/environment.js";
@@ -33,7 +33,7 @@ import type { SessionResolution } from "../session/service.js";
 import { createPasswordCredentialRepository, type PasswordCredentialRow } from "./credential.js";
 import { createPasswordEnvironmentReader, type PasswordEnvironmentReader } from "./environment.js";
 import { storedMemoryCeilingKiB } from "./limits.js";
-import { acceptSubmittedPassword } from "./policy.js";
+import { acceptPresentedPassword } from "./policy.js";
 import { CREATED_SCHEME } from "./scheme.js";
 import { refuseIfCredentialExists, replacePasswordOfSession } from "./set-credential.js";
 import { checkPassword, type PasswordEnvironment, type SealedRehash } from "./verify.js";
@@ -273,7 +273,7 @@ export function passwordRoutes(services: RouteServices) {
 		caller: "anonymous",
 		freshness: "not_required",
 		originCheck: "checked",
-		rateLimit: addressAndAccount(services),
+		rateLimit: addressAndEitherIdentifier(services),
 		handler: async (input, context): Promise<SignInResult> => {
 			const identifier = lookupIn(input);
 			//the rate limit token is spent first so even the cheapest attempt costs something (E-1196)
@@ -281,7 +281,7 @@ export function passwordRoutes(services: RouteServices) {
 			await askBeforeSignIn(services.pluginRuntime.hooks, "password", observedIn(context));
 
 			//an unusable password resolves no account and runs no KDF either way (S-DOS-2)
-			if (acceptSubmittedPassword(input.password, services.password) === null) {
+			if (acceptPresentedPassword(input.password, services.password) === null) {
 				throw new ConcealedError("password_mismatch");
 			}
 

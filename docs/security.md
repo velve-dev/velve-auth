@@ -51,7 +51,8 @@ up outside the database and keep every version stored rows still use.
 - A name that appears twice in the query, in a form or in one JSON object, at
   any depth, is refused with `invalid_input` rather than one value chosen.
 - The handler stops reading a body past 64 KiB and answers 413
-  `request_too_large`. A NUL byte or a lone surrogate in any string answers
+  `request_too_large`, and an OAuth provider answer past 256 KiB as
+  `oauth_provider_error`. A NUL byte or a lone surrogate in any string answers
   `invalid_input`.
 - A mail goes only to one normalised address. One that 2.x stored with list
   syntax such as `(` or `,` still signs in, but is never mailed: its link is
@@ -88,6 +89,13 @@ request body.
   account spends their own tokens and not the owner's. Across all networks the
   account has a ceiling of twenty such buckets: 100 attempts, then one every 15
   seconds, by default.
+- In mode `"username_email"` a password sign-in and a recovery-code reset take
+  the address or the username. Each form gets a whole share of the account
+  limit: `max(1, floor(capacity / 2))` tokens, never more than the configured
+  capacity, and the refill scaled by the same factor. The default capacity of
+  5 gives each form 2 tokens, 4 in all; a capacity of 1 gives each form 1
+  token, 2 in all. The buckets are not keyed by the account the name resolves
+  to, as that would tell whether an address and a username belong together.
 - A refused request takes no token, from either bucket.
 - Every route that mails an address the caller names (reset, magic link,
   passkey recovery, sign-up) shares one mail bucket per recipient and client
@@ -103,7 +111,9 @@ request body.
   read as an IP address shares one bucket per route with every other such
   request, and the first is logged.
 - `X-Forwarded-For` is read only behind `trustedProxies`.
-- The password length (8 characters to 4096 bytes) is checked before any lookup.
+- The password length is checked before any lookup: a chosen password needs
+  `password.minimumLength` characters (15 by default, never under 8), a
+  presented one the floor of 8, and neither more than 4096 bytes.
   At most `min(4, hardware concurrency)` key derivations run at once, and
   `password.concurrentHashLimit` can lower that. A request that waits five
   seconds is refused with `rate_limited`.
@@ -111,7 +121,7 @@ request body.
   the account exists, using a dummy hash for an unknown name, and answers
   `invalid_credentials` for every kind of failure.
 - Sign-up with a taken address answers like a new sign-up and emails the owner
-  a sign-in link instead. Reset and change requests answer the same for unknown
+  a notice without a link instead. Reset and change requests answer the same for unknown
   addresses.
 - The real reason of a refusal goes only to your `log`. An unexpected error is
   logged by its class, its own code and the `at` lines of its stack, never by
@@ -152,6 +162,9 @@ also has TOTP or a passkey, it spends the code, writes nothing else and answers
 code. Where the codes are the only second factor, the reset goes through at once,
 and its session holds only the password: it checked only the code, so it cannot
 change the ways in.
+A passkey challenge started as a second factor belongs to the pending sign-in
+that started it. A second pending sign-in of the same account can neither finish
+it nor spend it (E-3994).
 At a passkey sign-in, a due passkey recovery takes over the account only after
 the passkey's assertion verified. A cancel sent after the waiting period is too
 late and activates the recovery without an assertion (S-INTEG-12); it gives the
@@ -168,7 +181,8 @@ an account, or revive a revoked session.
   session epoch. Every change checks and recomputes it under the account lock,
   and every sign-in, factor check, session resolution and redemption checks it.
 - Session, one-time token, pending and challenge rows carry a MAC under
-  `token-mac` that binds their hash to owner and purpose.
+  `token-mac` that binds their hash to owner and purpose, and a second-factor
+  challenge's MAC also binds the pending sign-in it belongs to.
 - A broken seal answers like an ordinary failure and calls
   `securityState.alarm`. Only `maintenance.resealSecurityState` accepts it again.
 - An account holds at most 20 passkeys and 10 identities by default.

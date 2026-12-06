@@ -126,6 +126,14 @@ async function proofOfWorkHeaderFor(mount: WidestMount): Promise<Record<string, 
 	return { [PROOF_OF_WORK_HEADER]: writtenSolution(issued.challenge, nonce) };
 }
 
+let setupSignUps = 0;
+
+//every sign-up that names a username draws the availability bucket of its address (E-3991), so each setup account comes from its own
+function setupSignUpAddress(): string {
+	setupSignUps += 1;
+	return `198.18.${Math.floor(setupSignUps / 256) % 256}.${setupSignUps % 256}`;
+}
+
 export async function signUpOn(mount: WidestMount): Promise<SignedUpAccount> {
 	const name = `u${randomBytes(6).toString("hex")}`;
 	const request = jsonPost("/sign-up", {
@@ -136,7 +144,8 @@ export async function signUpOn(mount: WidestMount): Promise<SignedUpAccount> {
 	for (const [header, value] of Object.entries(await proofOfWorkHeaderFor(mount))) {
 		request.headers.set(header, value);
 	}
-	const answer = await mount.handler(request);
+	const address = setupSignUpAddress();
+	const answer = await toWebHandler(mount.auth, { connectionAddress: () => address })(request);
 	const sessionCookie = `${DEFAULT_COOKIE_NAMES.session}=${sessionTokenIn(answer)}`;
 	const [row] = await mount.connection.query<{ user_id: string; id: string }>(
 		`SELECT s.user_id, s.id FROM ${mount.schema}.session s

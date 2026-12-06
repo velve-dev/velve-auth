@@ -46,6 +46,14 @@ export function isKeyShaped(key: unknown): boolean {
 	return algorithmOf(key) !== null && Array.isArray((key as KeyShape).usages);
 }
 
+//a provider of its own must not start the library with a key weaker than the derived 32 bytes (E-3972)
+export function hasFullKeyLength(key: CryptoKey, expected: "AES-GCM" | "HMAC"): boolean {
+	const algorithm = algorithmOf(key);
+	return (
+		algorithm !== null && algorithm.name === expected && (algorithm.length ?? 0) >= MINIMUM_KEY_BITS
+	);
+}
+
 //a key shorter than the derived 32 bytes would carry every seal and token mac (E-3296)
 function isHmacSha256OfFullLength(key: CryptoKey): boolean {
 	const algorithm = algorithmOf(key);

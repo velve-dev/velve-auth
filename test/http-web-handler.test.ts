@@ -276,7 +276,8 @@ describe("web handler", () => {
 		]);
 	});
 
-	it("says so when a route declares an account bucket it never consumes", async () => {
+	//a route that never draws the account bucket it declares fails closed (E-3990)
+	it("answers internal_error when a route declares an account bucket it never consumes", async () => {
 		const uncounted = defineRoute({
 			name: "test.uncounted",
 			method: "POST",
@@ -295,18 +296,15 @@ describe("web handler", () => {
 			{ connectionAddress: () => "192.0.2.1" },
 		)(requestTo("/test/uncounted"));
 
-		expect(response.status).toBe(200);
+		expect(response.status).toBe(500);
 		expect(rateLimitRequests).toEqual([]);
-		expect(logs).toEqual([
-			{
-				level: "warn",
-				message: "route declares an account rate limit it never consumed",
-				fields: { route: "test.uncounted" },
-			},
+		expect(logs.map((entry) => [entry.level, entry.message])).toEqual([
+			["error", "route declares an account rate limit it never consumed"],
+			["error", "request rejected"],
 		]);
 	});
 
-	it("says so as well when the handler throws without consuming the bucket", async () => {
+	it("answers internal_error as well when the handler throws without consuming the bucket", async () => {
 		const rejecting = defineRoute({
 			...COLLIDING_DECLARATION,
 			name: "test.rejecting",
@@ -322,10 +320,10 @@ describe("web handler", () => {
 			{ connectionAddress: () => "192.0.2.1" },
 		)(requestTo("/test/rejecting"));
 
-		expect(response.status).toBe(401);
-		expect(logs.map((entry) => entry.message)).toEqual([
-			"route declares an account rate limit it never consumed",
-			"request rejected",
+		expect(response.status).toBe(500);
+		expect(logs.map((entry) => [entry.level, entry.message])).toEqual([
+			["error", "route declares an account rate limit it never consumed"],
+			["error", "request rejected"],
 		]);
 	});
 

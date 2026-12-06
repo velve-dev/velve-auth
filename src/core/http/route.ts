@@ -38,6 +38,8 @@ export interface RequestContext extends PluginRequestContext {
 	readonly cookies: CookieWriter;
 	/** whether the recipient's mail bucket, which every mailing route shares, still holds a token */
 	admitsMailTo(normalisedAddress: string): Promise<boolean>;
+	/** draws the caller's address bucket of another route, for an answer that tells what that route tells */
+	enforceAddressRateLimitOf(routeName: string, rule: RateLimitRule): Promise<void>;
 }
 
 export interface RouteDeclaration<

@@ -3,7 +3,11 @@ import type { Clock } from "../http/environment.js";
 import { ConcealedError } from "../http/error-map.js";
 import type { FailureScope, ProofOfWorkGate } from "../http/proof-of-work.js";
 import type { KeyProvider } from "../keys/provider.js";
-import { accountFailureCounterKey, addressFailureCounterKey } from "../limit/bucket-key.js";
+import {
+	accountFailureCounterKeyUnder,
+	addressFailureCounterKey,
+	peppersOf,
+} from "../limit/bucket-key.js";
 import { type CounterKeys, createFailureCounters } from "../limit/failure-counter.js";
 import { createProofOfWorkChallenges, type ProofOfWorkChallenge } from "./challenge.js";
 import {
@@ -36,9 +40,19 @@ async function counterKeysOf(
 	scope: FailureScope,
 ): Promise<CounterKeys> {
 	const address = addressFailureCounterKey(routeName, scope.ipAddress);
-	return scope.accountIdentifier === null
-		? [address]
-		: [address, await accountFailureCounterKey(keys, routeName, scope.accountIdentifier)];
+	if (scope.accountIdentifier === null) {
+		return [address];
+	}
+	//a rotation of the token pepper must not empty every account counter (E-3993)
+	const { current, previous } = await peppersOf(keys);
+	const account = await accountFailureCounterKeyUnder(current, routeName, scope.accountIdentifier);
+	return previous === null
+		? [address, account]
+		: [
+				address,
+				account,
+				await accountFailureCounterKeyUnder(previous, routeName, scope.accountIdentifier),
+			];
 }
 
 function signInRouteNamed(routeName: string): SignInRouteGuardedAfterFailures {

@@ -132,11 +132,13 @@ describe("one_time_token is reached from one file (S-TOKEN-1)", () => {
 		const written = statementsIn(sweep);
 
 		expect(written).toHaveLength(1);
-		expect(written[0]).toMatch(/^\s*DELETE\b/i);
+		// The database counts the deleted rows, so the DELETE sits in a CTE the count reads (E-3970).
+		expect(written[0]).toMatch(/^\s*WITH swept AS \(\s*DELETE\b/i);
 		const predicates = predicatesIn(written[0] ?? "").map((predicate) => predicate.trim());
 		expect(predicates).toHaveLength(1);
-		// The column is interpolated, so what is pinned is the comparison, not the name.
-		expect(predicates[0]?.endsWith("<= now()")).toBe(true);
+		// The column is interpolated, so what is pinned is the comparison, not the name; a rate
+		// bucket's grace is subtracted from the database clock (E-3971).
+		expect(predicates[0]).toMatch(/<= now\(\)\$\{graceOf\(table\)\}$/);
 		expect(written[0]).toContain("/* no owner predicate: S-OWNER-2");
 		expect(written[0]).not.toContain("purpose");
 		expect(written[0]).not.toContain("user_id");
@@ -189,7 +191,7 @@ describe("consumption is the statement section 3.7 prescribes (S-REPLAY-2)", () 
 		expect(consume).toContain("/* no owner predicate: S-TOKEN-4 */");
 	});
 
-	it("carries the marker on no other statement of this repository, and is one of twenty-two overall", () => {
+	it("carries the marker on no other statement of this repository, and is one of twenty-four overall", () => {
 		const carrying = sources.filter((source) => /no owner predicate/.test(source.text));
 		const markers = sources.flatMap((source) => source.text.match(/no owner predicate/g) ?? []);
 
@@ -213,7 +215,8 @@ describe("consumption is the statement section 3.7 prescribes (S-REPLAY-2)", () 
 		//the maintenance step lists every account and counts every seal row by key version (E-3177)
 		//a recovery registration learns its account from the challenge it removes (E-3765)
 		//a spent challenge and a failure counter belong to no account (E-3660, E-3667)
-		expect(markers, perFile).toHaveLength(22);
+		//a bucket or failure counter named before a token-pepper rotation is reached by its digest alone (E-3993)
+		expect(markers, perFile).toHaveLength(24);
 		expect(
 			carrying.map((source) => source.path),
 			perFile,

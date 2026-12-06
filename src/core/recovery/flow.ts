@@ -15,7 +15,8 @@ import {
 	type WebAuthnService,
 } from "../factor/webauthn/service.js";
 import {
-	mailableAddressOf,
+	isMailableAddress,
+	mailableAddressDrawnBy,
 	mintArtefact,
 	movesOfSpentToken,
 	ownerAMailedLinkMayReach,
@@ -76,8 +77,7 @@ export async function requestPasskeyRecovery(
 	context: RequestContext,
 	input: { readonly email: string },
 ): Promise<void> {
-	const address = mailableAddressOf(input.email);
-	await context.enforceAccountRateLimit(address);
+	const address = await mailableAddressDrawnBy(context, input.email);
 
 	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
 	if (!(await context.admitsMailTo(address))) {
@@ -136,6 +136,10 @@ async function candidateHmacsOf(
 //a disabled, switched-off or already recovering account must cost what a wrong code costs (S-ENUM-10)
 function refuseUnlessTheAccountMayBeRecovered(read: SecurityStateRead): void {
 	if (read.disabled || read.recoveryDisabled || read.passkeyRecovery !== null) {
+		throw new ConcealedError("passkey_recovery_refused_for_account");
+	}
+	//the owner can stop a recovery only through its started notice, so none starts that no notice reaches (E-3982)
+	if (read.email !== null && !isMailableAddress(read.email)) {
 		throw new ConcealedError("passkey_recovery_refused_for_account");
 	}
 }

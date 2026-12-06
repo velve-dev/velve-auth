@@ -8,13 +8,17 @@ import { type PendingAuthenticationService, toPendingToken } from "../factor/pen
 import type { AuthenticationFactor, PendingAuthentication, Session } from "../http/caller.js";
 import type { Clock, HttpEnvironment } from "../http/environment.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
-import type { RateLimitRule } from "../http/rate-limit.js";
+import type { BucketRule, RateLimitRule } from "../http/rate-limit.js";
 import { defineRoute, type RequestContext } from "../http/route.js";
 import { object, string } from "../http/validators.js";
 import type { IdentityConfiguration, UsernameRules } from "../identity/configuration.js";
 import { comparisonFormOf } from "../identity/fold.js";
 import { normaliseUsername } from "../identity/normalise.js";
-import { usernameAvailability } from "../identity/resolution.js";
+import {
+	USERNAME_AVAILABILITY_LIMIT,
+	USERNAME_AVAILABILITY_ROUTE,
+	usernameAvailability,
+} from "../identity/resolution.js";
 import type { KeyProvider } from "../keys/index.js";
 import type { OAuthConfig } from "../oauth/config.js";
 import type { ResolvedPasswordConfig } from "../password/config.js";
@@ -121,6 +125,26 @@ export function addressAndAccount(services: RouteServices): RateLimitRule {
 	return {
 		perIpAddress: services.rateLimit.perIpAddress,
 		perAccount: services.rateLimit.perAccount,
+	};
+}
+
+//each identifier form gets a whole share of the account limit and never more than the whole (E-3992)
+function identifierFormShareOf(perAccount: BucketRule): BucketRule {
+	const { capacity, refillPerSecond } = perAccount;
+	const share = Math.min(capacity, Math.max(1, Math.floor(capacity / 2)));
+	return {
+		capacity: share,
+		refillPerSecond: capacity > 0 ? refillPerSecond * (share / capacity) : refillPerSecond,
+	};
+}
+
+//an account named by its address and by its username draws a share under each, so about once in all (E-3992)
+export function addressAndEitherIdentifier(services: RouteServices): RateLimitRule {
+	const { perIpAddress, perAccount } = services.rateLimit;
+	return {
+		perIpAddress,
+		perAccount:
+			services.identity.mode === "username_email" ? identifierFormShareOf(perAccount) : perAccount,
 	};
 }
 
@@ -317,11 +341,6 @@ export async function changeReplacingTheSession<T>(
 const UNLIMITED: RateLimitRule = { perIpAddress: "none", perAccount: "none" };
 
 //username availability carries its own tight bucket of ten requests a minute (S-ENUM-8)
-const USERNAME_AVAILABILITY_LIMIT: RateLimitRule = {
-	perIpAddress: { capacity: 10, refillPerSecond: 10 / 60 },
-	perAccount: "none",
-};
-
 function resolutionOfContext(services: RouteServices, session: Session): SessionResolution {
 	const resolved = services.resolutions.get(session);
 	if (resolved === undefined) {
@@ -603,7 +622,7 @@ function isUniqueViolation(cause: unknown): boolean {
 /** the one place the enumeration protection ends, bounded hard and offered only with usernames */
 export function usernameRoutes(services: RouteServices, rules: UsernameRules) {
 	const isAvailable = defineRoute({
-		name: "username.isAvailable",
+		name: USERNAME_AVAILABILITY_ROUTE,
 		method: "GET",
 		path: "/username/available",
 		input: object({ username: string() }),

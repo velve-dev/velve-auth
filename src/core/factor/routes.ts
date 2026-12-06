@@ -530,7 +530,10 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 		originCheck: "checked",
 		rateLimit: addressOnly(services),
 		handler: async (_input, context): Promise<WebAuthnAuthenticationChallenge> =>
-			webauthn.authenticate.start({ pending: heldPendingState(context).resolution }),
+			webauthn.authenticate.start({
+				pending: heldPendingState(context).resolution,
+				pendingToken: toPendingToken(heldPendingState(context).token),
+			}),
 	});
 
 	const authenticateFinish = defineRoute({
@@ -558,6 +561,7 @@ function webAuthnRoutes(services: RouteServices, webauthn: WebAuthnService) {
 					checked: resolution,
 					...(await webauthn.authenticate.finish({
 						pending: resolution,
+						pendingToken: toPendingToken(held.token),
 						challengeToken: input.challengeToken,
 						response: input.response,
 					})),

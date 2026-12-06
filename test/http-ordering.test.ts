@@ -28,7 +28,11 @@ const observedRoute = defineRoute({
 		perIpAddress: { capacity: 10, refillPerSecond: 1 },
 		perAccount: { capacity: 5, refillPerSecond: 0.01 },
 	},
-	handler: async (input) => ({ echoed: input.value }),
+	//a route that declares an account limit draws it, or its answer fails closed (E-3990)
+	handler: async (input, context) => {
+		await context.enforceAccountRateLimit(input.value);
+		return { echoed: input.value };
+	},
 });
 
 const declaredButUncountedRoute = defineRoute({
@@ -134,7 +138,7 @@ describe("ordering — S-CSRF-1, 3.11 last bullet", () => {
 		]);
 	});
 
-	it("never consumes the declared account bucket unless the route asks for it", async () => {
+	it("never consumes the declared account bucket unless the route asks for it, and then fails closed", async () => {
 		const { environment, rateLimitRequests } = createHarness({
 			routes: [declaredButUncountedRoute],
 		});
@@ -143,7 +147,7 @@ describe("ordering — S-CSRF-1, 3.11 last bullet", () => {
 			{ connectionAddress: () => "192.0.2.1" },
 		)(requestTo("/test/declared-but-uncounted", { body: { identifier: "someone@example.com" } }));
 
-		expect(response.status).toBe(200);
+		expect(response.status).toBe(500);
 		expect(rateLimitRequests).toEqual([]);
 	});
 

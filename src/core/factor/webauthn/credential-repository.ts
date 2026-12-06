@@ -52,7 +52,6 @@ export interface WebAuthnCredentialInsert {
 export interface WebAuthnAssertionRecord {
 	readonly verified: StoredWebAuthnCredential;
 	readonly signCount: number;
-	readonly isBackupEligible: boolean;
 	readonly isCurrentlyBackedUp: boolean;
 }
 
@@ -215,9 +214,9 @@ WHERE id = $1::uuid AND user_id = $2
 RETURNING ${SELECTED_COLUMNS}`;
 
 	//the stored counter only rises and the statement itself is the compare and set (E-3050)
-	//backup flags are refreshed on every sign-in so a synced passkey stops reading as device bound
+	//the backup state is refreshed on every sign-in and the eligibility stays as registered (E-3977)
 	const recordAssertionStatement = `UPDATE ${table}
-SET sign_count = GREATEST(sign_count, $3), backup_eligible = $4, backup_state = $5, last_used_at = now()
+SET sign_count = GREATEST(sign_count, $3), backup_state = $4, last_used_at = now()
 WHERE id = $1::uuid AND user_id = $2
 RETURNING ${SELECTED_COLUMNS}`;
 
@@ -277,12 +276,11 @@ RETURNING ${SELECTED_COLUMNS}`;
 			return row === null ? null : presentedCredential(row);
 		},
 
-		async recordAssertion({ verified, signCount, isBackupEligible, isCurrentlyBackedUp }) {
+		async recordAssertion({ verified, signCount, isCurrentlyBackedUp }) {
 			const row = await single(recordAssertionStatement, [
 				verified.id,
 				verified.userId,
 				signCount,
-				isBackupEligible,
 				isCurrentlyBackedUp,
 			]);
 			return row === null ? null : storedCredential(row);

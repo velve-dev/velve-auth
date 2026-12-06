@@ -34,7 +34,11 @@ export type TokenRowContent =
 			/** the sealed new password a mailed reset holds back for its second factor, null on every other row */
 			readonly newPassword?: SealedNewPasswordDigest | null;
 	  }
-	| { readonly ceremony: string }
+	| {
+			readonly ceremony: string;
+			/** the pending token hash a second-factor challenge is bound to, null on every other challenge */
+			readonly pendingSha256?: Uint8Array | null;
+	  }
 	| { readonly payload: OneTimeTokenPayload | null };
 
 /** what a pending row's MAC binds of the new password it holds, the ciphertext's SHA-256 and its key version */
@@ -202,8 +206,14 @@ function canonicalUuidOf(uuid: string): string {
 
 //the purpose field must tell a session epoch from an attempt count (S-INTEG-9)
 function contentField(content: TokenRowContent): Uint8Array {
+	//a challenge bound to no pending sign-in encodes as it did before the binding existed (E-3994)
 	if ("ceremony" in content) {
-		return textField(content.ceremony);
+		return concatenated([
+			textField(content.ceremony),
+			...(content.pendingSha256 === undefined || content.pendingSha256 === null
+				? []
+				: [bytesField(content.pendingSha256)]),
+		]);
 	}
 	if (!("factors" in content)) {
 		return optionalTextField(canonicalPayloadOf(content.payload));

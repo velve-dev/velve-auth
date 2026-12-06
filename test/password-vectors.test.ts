@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { encodeStandardBase64 } from "../src/core/password/base64.js";
 import { resolvePasswordConfig } from "../src/core/password/config.js";
 import { MAXIMUM_STORED_MEMORY_KIB } from "../src/core/password/limits.js";
-import { type AcceptedPassword, acceptSubmittedPassword } from "../src/core/password/policy.js";
+import { type AcceptedPassword, acceptPresentedPassword } from "../src/core/password/policy.js";
 import { deriveScrypt } from "../src/core/password/verifiers/scrypt.js";
 import { verifyAgainstScheme } from "../src/core/password/verify-switch.js";
 
@@ -30,7 +30,7 @@ function asPassword(plaintext: string): AcceptedPassword {
 }
 
 function throughPolicy(plaintext: string): AcceptedPassword {
-	const value = acceptSubmittedPassword(plaintext, DEFAULTS);
+	const value = acceptPresentedPassword(plaintext, DEFAULTS);
 	if (value === null) {
 		throw new Error("the length policy refused a vector password");
 	}

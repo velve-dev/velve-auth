@@ -3,6 +3,8 @@ import type { Driver } from "../db/driver.js";
 import { createOneTimeTokenRepository } from "../db/repositories/token.js";
 import type { HttpEnvironment } from "../http/environment.js";
 import { ConcealedError, VelveError } from "../http/error-map.js";
+import type { RequestContext } from "../http/route.js";
+import { comparisonFormOf } from "../identity/fold.js";
 import { normaliseEmail } from "../identity/normalise.js";
 import { equalsInConstantTime } from "../keys/constant-time.js";
 import type { KeyProvider } from "../keys/provider.js";
@@ -25,7 +27,7 @@ import type {
 	OneTimeTokenPurpose,
 	OneTimeTokenSubject,
 } from "../token/purpose.js";
-import { toSecretToken } from "../token/secret-token.js";
+import { hashSecretToken, toSecretToken } from "../token/secret-token.js";
 
 export interface MintedArtefact extends IssuedOneTimeToken {
 	readonly purpose: OneTimeTokenPurpose;
@@ -139,7 +141,25 @@ export interface ArtefactMailer extends ArtefactStore {
 }
 
 /** the one address a mailed request names, normalised, or invalid_input for anything else */
-export function mailableAddressOf(text: string): string {
+/** whether the text is one address a mail may be sent to as written */
+export function isMailableAddress(text: string): boolean {
+	const normalised = normaliseEmail(text);
+	return normalised.accepted && normalised.value === text;
+}
+
+//a malformed address still draws the bucket its text names, so no refused path skips the account limit (E-3990)
+export async function mailableAddressDrawnBy(
+	context: Pick<RequestContext, "enforceAccountRateLimit">,
+	text: string,
+): Promise<string> {
+	const normalised = normaliseEmail(text);
+	await context.enforceAccountRateLimit(
+		normalised.accepted ? normalised.value : comparisonFormOf(text),
+	);
+	return mailableAddressOf(text);
+}
+
+function mailableAddressOf(text: string): string {
 	const normalised = normaliseEmail(text);
 	if (!normalised.accepted) {
 		throw new VelveError("invalid_input");
@@ -159,8 +179,7 @@ export class UnmailableRecipient extends Error {
 
 //a mailer reads a line break as a header and a comma as a recipient, so only one normalised address is handed over (E-3961)
 function refuseARecipientThatIsNotOneAddress(to: string): void {
-	const normalised = normaliseEmail(to);
-	if (!normalised.accepted || normalised.value !== to) {
+	if (!isMailableAddress(to)) {
 		throw new UnmailableRecipient();
 	}
 }
@@ -202,6 +221,20 @@ export async function sendNoticeOrSkip(
 			errorClass: failure.name,
 			errorCode: failure.code,
 		});
+	}
+}
+
+//a link with no standing row is refused before any costly step, and only its redemption decides whether it holds (E-3979)
+export async function refuseUnlessTheLinkStands(
+	driver: Driver,
+	store: ArtefactStore,
+	attempt: { readonly token: string; readonly purpose: OneTimeTokenPurpose },
+): Promise<void> {
+	const row = await createOneTimeTokenRepository({ driver, schema: store.schema }).readOneTimeToken(
+		{ tokenSha256: hashSecretToken(toSecretToken(attempt.token)), purposes: [attempt.purpose] },
+	);
+	if (row === null) {
+		throw new ConcealedError("token_not_found");
 	}
 }
 

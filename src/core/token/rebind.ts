@@ -59,6 +59,7 @@ interface StoredTokenRow {
 	readonly new_password_key_version?: number | null;
 	readonly purpose?: string;
 	readonly payload_text?: string | null;
+	readonly pending_sha256?: Uint8Array | null;
 }
 
 /** how one table stores what its MAC is taken over */
@@ -157,7 +158,7 @@ function challengeBindingOf(row: StoredTokenRow, tokenHash: Uint8Array): TokenBi
 		purpose: "webauthn_challenge",
 		ownerId: row.user_id,
 		tokenSha256: tokenHash,
-		content: { ceremony: row.purpose },
+		content: { ceremony: row.purpose, pendingSha256: row.pending_sha256 ?? null },
 	};
 }
 
@@ -191,7 +192,7 @@ const SHAPES: Readonly<Record<TokenTable, TableShape>> = {
 	},
 	webauthn_challenge: {
 		hashColumn: "challenge_sha256",
-		contentColumns: () => "t.purpose",
+		contentColumns: () => "t.purpose, t.pending_sha256",
 		guardsAttempts: false,
 		bindingOf: challengeBindingOf,
 	},

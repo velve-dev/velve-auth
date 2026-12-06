@@ -52,13 +52,17 @@ it outside the database:
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 ```
 
+A `KeyProvider` of your own must answer every purpose with a key of at least
+256 bits: AES-GCM for the `-enc` purposes, HMAC for the others. A shorter key
+refuses the start with `keys_unusable`.
+
 | Option | Default | Meaning |
 |---|---|---|
 | `database`, `identity.mode`, `keys`, `origins` | required | driver, `"email"` / `"username"` / `"username_email"`, key provider, allowed origins |
 | `email.send` | required with addresses | receives every message; `message.kind` says which |
 | `recoveryCodes` | 10 codes in groups of 5 | required in mode `"username"` |
 | `session` | idle `7d`, absolute `30d`, freshness `15m` | deadlines, `cookieName` (starts with `__Host-`), `cookie.sameSite` |
-| `password` | Argon2id m=19456, t=2, p=1 | parameters (only upward), `acceptLegacy`, `minimumLength`, `validate`, `concurrentHashLimit` |
+| `password` | Argon2id m=19456, t=2, p=1, `minimumLength` 15 | parameters (only upward), `acceptLegacy`, `minimumLength` ([password length](#password-length)), `validate`, `concurrentHashLimit` |
 | `rateLimit` | 30 per address, 5 per account | token buckets, and `globalPerRoute` for flood alerts; [security](security.md#rate-limits-and-enumeration-resistance) says how the account bucket is kept |
 | `trustedProxies` | none | CIDR ranges whose `X-Forwarded-For` is believed |
 | `webauthn` | off | `relyingPartyId`, `relyingPartyName`, `origins`, `userVerification` |
@@ -71,6 +75,45 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 Pass a `log` function in production, or you will not see why a sign-in failed.
 An option set weaker than its default is reported at start and listed in
 `auth.weakenings`.
+
+The defaults suit an account signed in with a single factor at NIST AAL1. For
+sessions at AAL2, NIST suggests an absolute deadline of about 12 hours and an idle one of
+about one hour:
+`session: { absoluteTimeout: "12h", idleTimeout: "1h", idleWriteInterval: "5m" }`
+(keep the write interval well below the idle deadline, or a session in use
+can still expire).
+
+## Password length
+
+A new password needs at least `password.minimumLength` characters, counted
+after NFKC normalisation, and at most `password.maximumLengthInBytes` bytes.
+The default minimum is 15, what NIST SP 800-63B asks of a password that is the
+only factor. An application can lower it to the floor of 8 and no further; a
+lower value is a start error.
+
+The minimum applies only where a password is chosen: sign-up, `password.set`,
+`password.change` and both resets. A shorter one is refused with
+`password_unacceptable`. It never applies to a password that is presented: a
+sign-in, the current password of a change, a stored hash and an imported hash
+are checked only against the floor of 8 and the byte ceiling. A user whose
+password has 8 to 14 characters keeps signing in with it and meets the
+minimum only when choosing a new one.
+
+To keep the minimum of 8:
+
+```ts
+createVelveAuth({
+  // ...
+  password: { minimumLength: 8 },
+});
+```
+
+That is reasonable where the application requires a second factor of every
+account, so the password is not the only thing between an attacker and the
+account. The trade-off: a shorter password falls sooner to guessing, so where
+any account can sign in with the password alone, those accounts are protected
+by less than NIST asks. A minimum below 15 is therefore a weakening: it is
+reported at start and listed in `auth.weakenings` as `password`.
 
 ## The HTTP handler
 
@@ -108,6 +151,10 @@ if (current === null) return new Response(null, { status: 401 });
 current.user.id;          // the account
 current.session.factors;  // ["password"], ["password", "totp"], ["webauthn"], ...
 ```
+
+A passkey sign-in records `["webauthn"]` and counts as one factor, whatever the
+authenticator verified locally. A magic-link sign-in records `[]`: the mailbox
+is not a factor.
 
 ## The client
 
@@ -155,6 +202,10 @@ await auth.signIn.password({
 
 `auth.user.findById`, `findByEmail`, `findByUsername`, `disable`, `enable` and
 `delete` have no HTTP route. Call them after your own authorization check.
+`disable` keeps the account's sessions, which resolve to nothing until
+`enable`. It ends every pending sign-in, retires every mailed reset, sign-in and
+recovery link, and withdraws a passkey recovery waiting out its period, so none
+begun before it completes after `enable`. Both write a `warn` line with the account id to your `log`.
 
 ## Emails and links
 
@@ -178,22 +229,30 @@ The other redeem calls are `client.email.redeemVerification`,
 `client.email.redeemChange` and `client.signIn.magicLink.redeem`, each taking
 `{ token }`. The first confirmation of an address ends every session of the
 account ([security](security.md#unconfirmed-addresses)); redeemed in a session
-of that account, the two `email` calls answer with a fresh one.
+of that account, the two `email` calls answer with a fresh one. A later
+change of address replaces only the confirming session; the account's other
+sessions stay, since the address is not a way in.
+A change link whose address the current rules would no longer accept as
+written, such as one mailed before an upgrade that refuses it, answers
+`invalid_token` and leaves the address as it was.
 
 `to` is always one normalised address. A request that names text which does not
 normalise to one address, such as a list, a line break or one of
-`( ) < > [ ] : ; \ , "`, answers `invalid_input` and sends nothing.
+`( ) < > [ ] : ; \ , " |`, or that starts with `-`, answers `invalid_input` and
+sends nothing.
 
 2.x stored addresses holding those characters. Such an account still signs in
 by its address and can change it, and no new address ever holds one, but
 nothing is mailed to it: a confirmation resend answers `address_not_mailable`
 (409) and spends its link, and a notice to it, such as the one to the old
 address after a change, is skipped and logged as `notice_not_sent` with
-`errorClass: "UnmailableRecipient"`. After the upgrade, this finds those
-accounts so you can ask their owners to change the address:
+`errorClass: "UnmailableRecipient"`. A passkey recovery does not start for it
+and answers `passkey_recovery_failed`, as no notice could tell the owner. After
+the upgrade, this finds those accounts so you can ask their owners to change the
+address (put your `schema` in place of `velve`):
 
 ```sql
-SELECT id, email FROM velve.user WHERE email ~ '[][()<>:;\\,"]'
+SELECT id, email FROM velve.user WHERE email ~ '[][()<>:;\\,"|]' OR email LIKE '-%'
 ```
 
 Each address takes a limited number of mails from one network (5, then one
@@ -246,7 +305,10 @@ reads answers `invalid_input` if it holds a NUL byte or a lone surrogate.
 
 A passkey sign-in uses `client.signIn.passkey.start({})` and `finish`. During a
 pending sign-in, `client.factor.recovery.verify({ code })` replaces the TOTP
-code.
+code. An assertion whose backup eligibility differs from the one registered
+answers `webauthn_credential_rejected`; a passkey's backup state is updated at
+every sign-in, its eligibility never. A ceremony run in a frame of another
+site (`crossOrigin: true` in its client data) is refused.
 
 A user who lost the password can reset it with a recovery code, without email:
 `client.password.redeemResetWithRecoveryCode({ username, recoveryCode, newPassword })`,
@@ -255,7 +317,9 @@ sets the password, ends the account's sessions and signs the caller in with
 `status: "password_reset"`. On an account that also has TOTP or a passkey it
 answers `status: "second_factor_required"` instead, as `redeemReset` does, and
 `client.factor.totp.verify` or the passkey finishes the reset. An unknown account
-and a wrong code both answer `invalid_recovery_code`.
+and a wrong code both answer `invalid_recovery_code`, before the new password is
+derived, so neither costs a key derivation. `redeemReset` likewise refuses a link
+with no standing row before it derives.
 
 ## OAuth
 
@@ -275,6 +339,7 @@ returns `authorizationUrl`; send the browser there. The provider calls back to
 A generic OIDC provider (one with a `jwksUri`) needs `issuer`, the value from its
 discovery document; without it the start fails with `oauth_provider_issuer_missing`.
 For `microsoft` the ID token's `iss` must be the issuer its own `tid` names.
+A provider answer larger than 256 KiB is refused as `oauth_provider_error`.
 
 A signed-in user manages linked providers with `client.identity.list`,
 `client.identity.link.start({ provider, redirectPath })` and
@@ -294,7 +359,9 @@ the first confirmation of its account's address.
 
 An account always keeps one way in: a password, a passkey or a linked identity.
 Removing the last one answers `last_sign_in_method`. A confirmed address and
-recovery codes do not count.
+recovery codes do not count. Removing TOTP or the last passkey keeps the
+account's recovery codes, and they still reset the password; there is no call
+that removes them, only `client.factor.recovery.generate`, which replaces them.
 
 ## Usernames
 
@@ -304,7 +371,11 @@ case-folded form. By default the folded form must match `/^[a-z0-9_-]+$/` and be
 3 to 32 characters long, and `reservedNames` is empty. A pattern that does not
 match the whole name, or uses a refused flag, is a start error.
 `client.username.isAvailable({ username })` answers only whether a name is free
-and why not, with its own rate limit. `client.username.change({ newUsername })`
+and why not, with its own rate limit (10 a minute per network). Every sign-up
+that names a username draws the same limit before the name is looked up, free
+or taken, so names cannot be probed faster by signing up and an empty bucket
+answers both alike. In modes `"username"` and `"username_email"` a network can
+therefore sign up at most 10 accounts a minute. `client.username.change({ newUsername })`
 needs a fresh session.
 
 ## Plugins
@@ -317,7 +388,11 @@ A plugin (`VelvePlugin`) has an `id` and can add:
   `route_name_segment_reserved`. They always run the origin check and cannot
   replace a core route. The handler gets a
   `PluginRequestContext`: `session`, `ipAddress`, `userAgent`, `plugin` and
-  `enforceAccountRateLimit`, but no token and no cookie writer.
+  `enforceAccountRateLimit`, but no token and no cookie writer. A route that
+  declares a `perAccount` limit must call `enforceAccountRateLimit` on every
+  path, refusals included; one that answers without it answers 500
+  `internal_error` and logs `route declares an account rate limit it never
+  consumed`.
 - `migrations` that create tables named `<id>_…`. `migrate()` applies them after
   the core migrations.
 - `hooks`: `beforeSignIn`, `afterSignIn`, `beforeUserCreate`,
@@ -361,8 +436,13 @@ route. A plugin code is `<id>.…` with its own
 The library verifies `argon2id`, `argon2i`, `argon2d`, `bcrypt`, `scrypt`,
 `pbkdf2-sha256`, `pbkdf2-sha512` and Firebase's `fbscrypt`, and only ever
 creates Argon2id. After a successful sign-in with an older hash it rehashes in
-the background, after the answer is sent. `password.acceptLegacy` lists the
-legacy schemes still accepted, all seven by default.
+the background, after the answer is sent, except after a bcrypt match with a
+password longer than 72 bytes: bcrypt proved only the first 72, so the hash
+stays bcrypt. `password.acceptLegacy` lists the
+legacy schemes still accepted, all seven by default. A PBKDF2 hash verifies
+only while its iterations times its output blocks (32 bytes for SHA-256, 64 for
+SHA-512) stay within 2,000,000; a 64-byte PBKDF2-SHA256 hash at 600,000
+iterations is fine, one at 1,000,001 is not.
 
 The schema has columns for an import (`user.imported_from`, `imported_at`,
 `velve.import_mapping`, `velve.password_reset_required`), but there is no import
@@ -381,8 +461,9 @@ await auth.maintenance.resealSecurityState({ userId, reason: "ticket 4711" });
 - `migrate()` applies core and plugin migrations, records them in
   `velve.schema_migration`, and checks that the key ring holds every key
   version stored rows use.
-- `sweep()` deletes expired rows from seven tables. There is no timer; call it
-  from your scheduler.
+- `sweep()` deletes expired rows from eight tables. There is no timer; call it
+  from your scheduler. No SQL for the sweep is exported, so a database job
+  cannot run it without the library.
 - `sealSecurityState()` seals accounts without a seal, rewrites envelopes into
   their bound form, and moves seals and token MACs to the current key version.
   Its report counts what it sealed, rekeyed or refused.
@@ -392,7 +473,20 @@ await auth.maintenance.resealSecurityState({ userId, reason: "ticket 4711" });
 
 To rotate the root key, add the new key under a higher version, set
 `currentVersion` to it on every process, run `sealSecurityState()`, and remove
-the old version once the report shows no rows under it. To upgrade an estate
+the old version once the report shows no rows under it. Keep the old version
+for about five days after the switch as well: the account and mail rate buckets
+and the proof of work's account failure counters are named under the key, and
+while the version just below the current one is still held, a request also
+counts against the ones named under it, so a rotation neither refills a bucket
+nor empties a counter. A rate bucket refills within a day, but a failure
+counter holds up to 100 failures and forgets one an hour, so it can take more
+than 100 hours to empty; removing the old version sooner starts those counters
+afresh, and a sign-in that should still ask for a proof stops asking. This
+covers only the version one below the current: two rotations within that time,
+or a jump of more than one version, still start the older buckets and counters
+afresh. While the previous version is held, every
+account or mail draw and every proof-of-work account check costs one more HMAC
+and one more UPDATE; removing the old version ends that cost. To upgrade an estate
 whose accounts carry no seal, start with `sealing: "migrating"`, run
 `sealSecurityState()`, then switch to `"required"`.
 

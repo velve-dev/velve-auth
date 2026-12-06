@@ -2,6 +2,7 @@ import type { Actor } from "../src/core/db/actor.js";
 import {
 	createPendingAuthenticationService,
 	type PendingResolution,
+	type PendingToken,
 } from "../src/core/factor/pending/index.js";
 import type { WebAuthnConfig } from "../src/core/factor/webauthn/config.js";
 import {
@@ -116,10 +117,16 @@ export async function enrol(
  * The second factor's subject is the intermediate state, not a session, so the cases build a real
  * `velve.pending_authentication` row and resolve it exactly as the flow will.
  */
+/** a pending sign-in as the second-factor routes hold it, the resolution with the token it was resolved from */
+interface HeldSecondFactor {
+	readonly pending: PendingResolution;
+	readonly pendingToken: PendingToken;
+}
+
 export async function beginSecondFactor(
 	fixture: WebAuthnFixture,
 	actor: Actor,
-): Promise<PendingResolution> {
+): Promise<HeldSecondFactor> {
 	const pendingAuthentications = createPendingAuthenticationService({
 		driver: fixture.connection,
 		keys: testKeyProvider(),
@@ -133,5 +140,5 @@ export async function beginSecondFactor(
 	if (resolved === null) {
 		throw new Error("the pending authentication did not resolve");
 	}
-	return resolved;
+	return { pending: resolved, pendingToken: token };
 }

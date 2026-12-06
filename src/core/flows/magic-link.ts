@@ -4,7 +4,7 @@ import type { RequestContext } from "../http/route.js";
 import { askBeforeSignIn, createSessionUnderHooks, tellAfterSignIn } from "../plugin/sign-in.js";
 import { recordSealLater } from "../security-state/runtime.js";
 import {
-	mailableAddressOf,
+	mailableAddressDrawnBy,
 	mintArtefact,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
@@ -32,8 +32,7 @@ export async function requestMagicLink(
 	context: RequestContext,
 	input: { readonly email: string },
 ): Promise<void> {
-	const address = mailableAddressOf(input.email);
-	await context.enforceAccountRateLimit(address);
+	const address = await mailableAddressDrawnBy(context, input.email);
 
 	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
 	if (!(await context.admitsMailTo(address))) {

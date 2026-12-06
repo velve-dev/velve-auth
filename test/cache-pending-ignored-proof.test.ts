@@ -265,6 +265,11 @@ async function observe(
  * whether two identical requests are byte-identical at all.
  */
 async function compare(route: Route, pendingToken: string): Promise<Comparison> {
+	//every sign-up that names a username draws the availability bucket (E-3991); each comparison starts with it full
+	await mounted.connection.query(
+		`DELETE FROM ${mounted.schema}.rate_bucket WHERE bucket_key LIKE 'ip|username.isAvailable|%'`,
+		[],
+	);
 	await mounted.handler(requestFor(route, null));
 	const withPending = await observe(route, pendingCookieHeader(pendingToken), pendingToken);
 	const withoutCookie = await observe(route, null, pendingToken);

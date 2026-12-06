@@ -43,6 +43,11 @@ export function scryptCostIsAcceptable(
 	);
 }
 
+//every output block repeats the iterations, so the budget caps iterations times blocks (E-3973)
+export function pbkdf2WorkIsAcceptable(iterations: number, outputBlocks: number): boolean {
+	return iterations * outputBlocks <= MAXIMUM_STORED_PBKDF2_ITERATIONS;
+}
+
 export function pbkdf2CostIsAcceptable(iterations: number): boolean {
 	return iterations >= 1 && iterations <= MAXIMUM_STORED_PBKDF2_ITERATIONS;
 }

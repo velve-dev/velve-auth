@@ -1,6 +1,6 @@
 import type { EmailConfig } from "../auth/config.js";
 import type { SignInResult, SignUpResult } from "../auth/results.js";
-import type { RouteServices } from "../auth/routes.js";
+import { addressAndEitherIdentifier, type RouteServices } from "../auth/routes.js";
 import type { IdentityMode } from "../db/migrations/identity-mode.js";
 import { ConcealedError } from "../http/error-map.js";
 import { guardedByProofOfWork } from "../http/proof-of-work.js";
@@ -160,7 +160,7 @@ function routesInEveryMode(environment: FlowEnvironment, email: EmailConfig | un
 		caller: "anonymous",
 		freshness: "not_required",
 		originCheck: "checked",
-		rateLimit: addressAndAccount(services),
+		rateLimit: addressAndEitherIdentifier(services),
 		handler: async (input, context): Promise<RedeemResetResult> =>
 			redeemResetWithRecoveryCode(environment, context, {
 				identifier: lookupIn(input),

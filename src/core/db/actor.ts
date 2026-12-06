@@ -68,6 +68,11 @@ export function actorOfRecoverySwitch(userId: string): Actor {
 	return userId as Actor;
 }
 
+//disabling an account has no route and runs on the application's own authorisation decision (E-3989)
+export function actorOfAccountSwitch(userId: string): Actor {
+	return userId as Actor;
+}
+
 //the authenticator allowlist has no route and runs on the application's own authorisation decision (E-3849)
 export function actorOfAuthenticatorAllowlist(userId: string): Actor {
 	return userId as Actor;

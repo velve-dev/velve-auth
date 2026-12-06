@@ -7,7 +7,6 @@ import {
 	actorOfRedeemedOneTimeToken,
 } from "../db/actor.js";
 import type { Driver } from "../db/driver.js";
-import { lockAccountRow } from "../db/lock.js";
 import type { IssueAuthorisation } from "../db/repositories/session.js";
 import { newPasswordBindingOf } from "../factor/pending/binding.js";
 import {
@@ -50,12 +49,13 @@ import { sessionRowsOn } from "../session/rows.js";
 import type { SessionIssuePath } from "../session/service.js";
 import { randomUuid } from "../token/random.js";
 import {
-	mailableAddressOf,
+	mailableAddressDrawnBy,
 	mintArtefact,
 	ownerAMailedLinkMayReach,
 	redeemOrRefuse,
 	refuseATokenWrittenBack,
 	refuseUnlessTheAddressIsStillTheAccounts,
+	refuseUnlessTheLinkStands,
 	sendOrUndo,
 	subjectOfAddress,
 } from "./artefact.js";
@@ -64,7 +64,12 @@ import {
 	confirmUnderTheLock,
 	movesOfAMailboxProof,
 } from "./confirmation.js";
-import { type DerivedPassword, derivePassword, writePassword } from "./credential.js";
+import {
+	type DerivedPassword,
+	derivePassword,
+	refuseAnUnacceptableLength,
+	writePassword,
+} from "./credential.js";
 import {
 	type FlowEnvironment,
 	mailerOf,
@@ -84,8 +89,7 @@ export async function requestReset(
 	context: RequestContext,
 	input: { readonly email: string },
 ): Promise<void> {
-	const address = mailableAddressOf(input.email);
-	await context.enforceAccountRateLimit(address);
+	const address = await mailableAddressDrawnBy(context, input.email);
 
 	//a refused mail answers as a sent one, so the answer tells nothing of the inbox (E-3859)
 	if (!(await context.admitsMailTo(address))) {
@@ -333,7 +337,13 @@ export async function redeemReset(
 	context: RequestContext,
 	input: { readonly token: string; readonly newPassword: string },
 ): Promise<RedeemResetResult> {
-	//the policy, validate and the kdf need only the input and run before the token is spent (S-DOS-2)
+	refuseAnUnacceptableLength(input.newPassword, environment.services.password);
+	//an invented link costs no kdf (E-3979)
+	await refuseUnlessTheLinkStands(environment.services.driver, environment.services, {
+		token: input.token,
+		purpose: "password_reset",
+	});
+	//validate and the kdf run only for a standing link and before the token is spent (E-3979)
 	const derived = await derivePassword(
 		input.newPassword,
 		environment.services.password,
@@ -559,11 +569,7 @@ export async function redeemResetWithRecoveryCode(
 ): Promise<RedeemResetResult> {
 	//an attempt the account bucket refuses must derive nothing (S-RATE-7)
 	await context.enforceAccountRateLimit(comparisonFormOf(input.identifier));
-	const derived = await derivePassword(
-		input.newPassword,
-		environment.services.password,
-		environment.semaphore,
-	);
+	refuseAnUnacceptableLength(input.newPassword, environment.services.password);
 	const { driver, schema, identity, keys } = environment.services;
 
 	const found = await findUserByIdentifier({
@@ -588,17 +594,16 @@ export async function redeemResetWithRecoveryCode(
 					.filter((peppered) => peppered !== null)
 					.map((peppered) => peppered.codeHmac);
 
-	if (found === null) {
-		//an unknown account still locks and consumes as a known one does (S-TIM-6)
-		await driver.transaction(async (transaction) => {
-			await lockAccountRow(transaction, schema, userId);
-			await createRecoveryCodeRepository({ driver: transaction, schema }).consumeCode({
-				userId,
-				candidateHmacs: candidates,
-			});
-		});
+	//a code no account holds costs no kdf and no lock, whether the address has an account or not (E-3979)
+	const held = await codes.holdsOneOf({ userId, candidateHmacs: candidates });
+	if (found === null || !held) {
 		throw new ConcealedError("recovery_code_not_found");
 	}
+	const derived = await derivePassword(
+		input.newPassword,
+		environment.services.password,
+		environment.semaphore,
+	);
 	const replaced = await driver.transaction((transaction) =>
 		replacePassword(environment, context, {
 			transaction,

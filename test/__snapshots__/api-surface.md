@@ -1966,6 +1966,8 @@ interface RequestContext extends PluginRequestContext {
   readonly sessionToken: string | null;
   /** whether the recipient's mail bucket, which every mailing route shares, still holds a token */
   admitsMailTo(normalisedAddress: string): Promise<boolean>;
+  /** draws the caller's address bucket of another route, for an answer that tells what that route tells */
+  enforceAddressRateLimitOf(routeName: string, rule: RateLimitRule): Promise<void>;
 }
 interface RouteDeclaration<Name extends string, Path extends string, Input$1, Output$1, Code extends AnyErrorCode> {
   readonly caller: CallerRequirement;

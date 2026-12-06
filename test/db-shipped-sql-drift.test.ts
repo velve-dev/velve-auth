@@ -1,18 +1,18 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { migrationChecksum } from "../src/core/db/migration.js";
-import { identityModeMigration } from "../src/core/db/migrations/identity-mode.js";
+import { type Migration, migrationChecksum } from "../src/core/db/migration.js";
+import type { IdentityMode } from "../src/core/db/migrations/identity-mode.js";
 import { coreMigrations } from "../src/core/db/migrations/index.js";
-import { initialSchema } from "../src/core/db/migrations/initial-schema.js";
-import { passkeyRecoverySchema } from "../src/core/db/migrations/passkey-recovery.js";
-import { pendingPasswordResetSchema } from "../src/core/db/migrations/pending-password-reset.js";
-import { proofOfWorkSchema } from "../src/core/db/migrations/proof-of-work.js";
-import { recoveryDisabledSchema } from "../src/core/db/migrations/recovery-disabled.js";
-import { securityStateSchema } from "../src/core/db/migrations/security-state.js";
-import { tokenMacSchema } from "../src/core/db/migrations/token-mac.js";
-import { verifiedAttestationSchema } from "../src/core/db/migrations/verified-attestation.js";
 
+//the expected files come from the registry, so a migration without its printed file cannot pass unnoticed
 const migrationsDirectory = new URL("../migrations/", import.meta.url);
+
+//the record is exhaustive over the identity modes, so a new mode cannot be left out of the plans read here
+const EVERY_IDENTITY_MODE = Object.keys({
+	email: true,
+	username: true,
+	username_email: true,
+} satisfies Record<IdentityMode, true>) as IdentityMode[];
 
 function shippedFiles(): string[] {
 	return readdirSync(migrationsDirectory)
@@ -24,66 +24,67 @@ function shippedFile(name: string): string {
 	return readFileSync(new URL(name, migrationsDirectory), "utf8");
 }
 
-const everyShippedMigration = [
-	initialSchema,
-	identityModeMigration("email"),
-	identityModeMigration("username"),
-	identityModeMigration("username_email"),
-	securityStateSchema,
-	tokenMacSchema,
-	pendingPasswordResetSchema,
-	recoveryDisabledSchema,
-	passkeyRecoverySchema,
-	verifiedAttestationSchema,
-	proofOfWorkSchema,
-];
+function fileNameOf(migration: Migration): string {
+	return `${String(migration.version).padStart(4, "0")}_${migration.name}.sql`;
+}
+
+/** every migration of every identity mode's plan, by the name of the file that prints it */
+function registeredMigrations(): ReadonlyMap<string, Migration> {
+	const byFile = new Map<string, Migration>();
+	for (const mode of EVERY_IDENTITY_MODE) {
+		for (const migration of coreMigrations(mode)) {
+			const name = fileNameOf(migration);
+			const seen = byFile.get(name);
+			if (seen !== undefined && seen.sql !== migration.sql) {
+				throw new Error(`two plans carry ${name} with different SQL`);
+			}
+			byFile.set(name, migration);
+		}
+	}
+	return byFile;
+}
 
 describe("the SQL the operator reads and the SQL the runner executes", () => {
-	it("has a file on disk for every migration the library carries", () => {
-		expect(shippedFiles()).toEqual([
-			"0001_initial_schema.sql",
-			"0002_identity_email.sql",
-			"0002_identity_username.sql",
-			"0002_identity_username_email.sql",
-			"0003_security_state.sql",
-			"0004_token_mac.sql",
-			"0005_pending_password_reset.sql",
-			"0006_recovery_disabled.sql",
-			"0007_passkey_recovery.sql",
-			"0008_verified_attestation.sql",
-			"0009_proof_of_work.sql",
-		]);
+	it("reads at least the plan of every identity mode out of the registry", () => {
+		const names = [...registeredMigrations().keys()];
+
+		expect(names).toContain("0001_initial_schema.sql");
+		expect(names.filter((name) => name.startsWith("0002_"))).toHaveLength(
+			EVERY_IDENTITY_MODE.length,
+		);
 	});
 
-	it("has a migration in the library for every file on disk", () => {
-		const embedded = new Set(everyShippedMigration.map((migration) => migration.sql));
+	it("has exactly one file on disk per registered migration, and no other", () => {
+		expect(shippedFiles()).toStrictEqual([...registeredMigrations().keys()].sort());
+	});
 
-		for (const name of shippedFiles()) {
-			expect({ name, embedded: embedded.has(shippedFile(name)) }).toEqual({
-				name,
-				embedded: true,
-			});
-		}
+	it("has a byte-identical file on disk for every registered migration", () => {
+		const differing = [...registeredMigrations()]
+			.filter(([name, migration]) => {
+				const path = new URL(name, migrationsDirectory);
+				return !existsSync(path) || readFileSync(path, "utf8") !== migration.sql;
+			})
+			.map(([name]) => name);
+
+		expect(differing).toStrictEqual([]);
+	});
+
+	it("has a registered migration with the same SQL for every file on disk", () => {
+		const registered = registeredMigrations();
+		const unregistered = shippedFiles().filter(
+			(name) => registered.get(name)?.sql !== shippedFile(name),
+		);
+
+		expect(unregistered).toStrictEqual([]);
 	});
 
 	it("hashes each pair to the same checksum", () => {
-		const pairs: readonly [string, string][] = [
-			["0001_initial_schema.sql", initialSchema.sql],
-			["0002_identity_email.sql", identityModeMigration("email").sql],
-			["0002_identity_username.sql", identityModeMigration("username").sql],
-			["0002_identity_username_email.sql", identityModeMigration("username_email").sql],
-			["0003_security_state.sql", securityStateSchema.sql],
-			["0004_token_mac.sql", tokenMacSchema.sql],
-			["0005_pending_password_reset.sql", pendingPasswordResetSchema.sql],
-			["0006_recovery_disabled.sql", recoveryDisabledSchema.sql],
-			["0007_passkey_recovery.sql", passkeyRecoverySchema.sql],
-			["0008_verified_attestation.sql", verifiedAttestationSchema.sql],
-			["0009_proof_of_work.sql", proofOfWorkSchema.sql],
-		];
-
-		for (const [name, embedded] of pairs) {
+		for (const [name, migration] of registeredMigrations()) {
+			if (!existsSync(new URL(name, migrationsDirectory))) {
+				continue;
+			}
 			expect(migrationChecksum({ version: 0, name, sql: shippedFile(name) })).toBe(
-				migrationChecksum({ version: 0, name, sql: embedded }),
+				migrationChecksum({ version: 0, name, sql: migration.sql }),
 			);
 		}
 	});
@@ -96,10 +97,14 @@ describe("the SQL the operator reads and the SQL the runner executes", () => {
 		);
 	});
 
-	it("ships a plan whose version numbers are the file prefixes", () => {
-		expect(coreMigrations("email").map((migration) => migration.version)).toEqual([
-			1, 2, 3, 4, 5, 6, 7, 8, 9,
-		]);
+	it("ships plans numbered one after another from 1", () => {
+		for (const mode of EVERY_IDENTITY_MODE) {
+			const versions = coreMigrations(mode).map((migration) => migration.version);
+			expect(versions).toStrictEqual(versions.map((_version, index) => index + 1));
+		}
+	});
+
+	it("ships the plan in the order its migrations were written", () => {
 		expect(coreMigrations("username").map((migration) => migration.name)).toEqual([
 			"initial_schema",
 			"identity_username",
@@ -110,6 +115,7 @@ describe("the SQL the operator reads and the SQL the runner executes", () => {
 			"passkey_recovery",
 			"verified_attestation",
 			"proof_of_work",
+			"webauthn_challenge_pending",
 		]);
 	});
 });

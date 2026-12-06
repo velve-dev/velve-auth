@@ -21,7 +21,7 @@ import {
 	scryptCostIsAcceptable,
 } from "../src/core/password/limits.js";
 import { integerParameter, parsePhc } from "../src/core/password/phc.js";
-import { type AcceptedPassword, acceptSubmittedPassword } from "../src/core/password/policy.js";
+import { type AcceptedPassword, acceptPresentedPassword } from "../src/core/password/policy.js";
 import { type PasswordScheme, schemeOfStoredHash } from "../src/core/password/scheme.js";
 import { verifyAgainstScheme } from "../src/core/password/verify-switch.js";
 import {
@@ -39,7 +39,7 @@ const WRONG_PASSWORD = drawTestPassword();
 let stored: StoredHashes;
 
 function accepted(plaintext: string): AcceptedPassword {
-	const value = acceptSubmittedPassword(plaintext, DEFAULTS);
+	const value = acceptPresentedPassword(plaintext, DEFAULTS);
 	if (value === null) {
 		throw new Error("the length policy refused a fixture password");
 	}

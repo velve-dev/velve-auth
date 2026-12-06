@@ -226,16 +226,19 @@ async function countFailedSignIn(
 		);
 }
 
-function warnOnUnconsumedAccountBucket(
+//a path that never drew the account bucket it declares would run unbounded, so it fails closed (E-3990)
+function refusalOfAnUndrawnAccountBucket(
 	route: RouteMetadata,
 	accountBucket: AccountBucket,
 	environment: HttpEnvironment,
-): void {
-	if (route.rateLimit.perAccount !== "none" && !accountBucket.wasConsumed()) {
-		write(environment, "warn", "route declares an account rate limit it never consumed", {
-			route: route.name,
-		});
+): VelveError | null {
+	if (route.rateLimit.perAccount === "none" || accountBucket.wasConsumed()) {
+		return null;
 	}
+	write(environment, "error", "route declares an account rate limit it never consumed", {
+		route: route.name,
+	});
+	return new VelveError("internal_error");
 }
 
 //one inbox takes a bounded number of mails however many networks name it, counted like an account (E-3859)
@@ -290,6 +293,13 @@ async function createRequestContext(
 		plugin: environment.pluginContextOf(route),
 		enforceAccountRateLimit: accountBucket.consume,
 		admitsMailTo: (normalisedAddress) => admitsMailTo(route, call, environment, normalisedAddress),
+		enforceAddressRateLimitOf: (routeName, rule) =>
+			rule.perIpAddress === "none"
+				? Promise.resolve()
+				: consumeBucket(environment, routeName, rule.perIpAddress, {
+						kind: "ip_address",
+						ipAddress: call.ipAddress,
+					}),
 	};
 	deferredByContext.set(context, deferred);
 	return context;
@@ -366,17 +376,21 @@ export async function runRoute<Output>(
 		return context;
 	};
 
+	//the account bucket bounds failed attempts, so it is checked after a throw as well
+	const undrawn = () =>
+		handlerReached ? refusalOfAnUndrawnAccountBucket(route, accountBucket, environment) : null;
+	let output: Output;
 	try {
-		const output = await invocationOf(route)(await call.readInput(), resolveContext);
-		return { output, cookies: cookies.collect() };
+		output = await invocationOf(route)(await call.readInput(), resolveContext);
 	} catch (cause) {
 		await countFailedSignIn(route, call, environment, accountBucket, cause);
-		throw cause;
+		throw undrawn() ?? cause;
 	} finally {
-		//the account bucket bounds failed attempts, so it is checked after a throw as well
-		if (handlerReached) {
-			warnOnUnconsumedAccountBucket(route, accountBucket, environment);
-		}
 		startAfterAnswer(deferred, route.name, environment);
 	}
+	const refusal = undrawn();
+	if (refusal !== null) {
+		throw refusal;
+	}
+	return { output, cookies: cookies.collect() };
 }

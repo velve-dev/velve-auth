@@ -207,9 +207,9 @@ describe("completing a second factor with webauthn", () => {
 		const account = await createAccount(fixture);
 		const { authenticator } = await enrol(fixture, account, "key");
 
-		const started = await fixture.service.authenticate.start({
-			pending: await beginSecondFactor(fixture, account),
-		});
+		const started = await fixture.service.authenticate.start(
+			await beginSecondFactor(fixture, account),
+		);
 
 		expect(started.publicKeyOptions.allowCredentials).toEqual([
 			{ id: authenticator.credentialId, transports: ["internal"], type: "public-key" },
@@ -220,9 +220,7 @@ describe("completing a second factor with webauthn", () => {
 	it("says the factor is not enrolled when the account has no authenticator", async () => {
 		const account = await createAccount(fixture);
 
-		const refused = fixture.service.authenticate.start({
-			pending: await beginSecondFactor(fixture, account),
-		});
+		const refused = fixture.service.authenticate.start(await beginSecondFactor(fixture, account));
 
 		await expect(refused).rejects.toMatchObject({ code: "factor_not_enrolled" });
 	});
@@ -231,10 +229,10 @@ describe("completing a second factor with webauthn", () => {
 		const account = await createAccount(fixture);
 		const { authenticator } = await enrol(fixture, account, "key");
 
-		const pending = await beginSecondFactor(fixture, account);
-		const started = await fixture.service.authenticate.start({ pending });
+		const held = await beginSecondFactor(fixture, account);
+		const started = await fixture.service.authenticate.start(held);
 		const verified = await fixture.service.authenticate.finish({
-			pending,
+			...held,
 			challengeToken: started.challengeToken,
 			response: await authenticator.assert({ challenge: started.challengeToken }),
 		});
@@ -248,10 +246,10 @@ describe("completing a second factor with webauthn", () => {
 		const stolen = await enrol(fixture, a, "a-key");
 		await enrol(fixture, b, "b-key");
 
-		const pending = await beginSecondFactor(fixture, b);
-		const started = await fixture.service.authenticate.start({ pending });
+		const held = await beginSecondFactor(fixture, b);
+		const started = await fixture.service.authenticate.start(held);
 		const refused = fixture.service.authenticate.finish({
-			pending,
+			...held,
 			challengeToken: started.challengeToken,
 			response: await stolen.authenticator.assert({ challenge: started.challengeToken }),
 		});
@@ -265,11 +263,9 @@ describe("completing a second factor with webauthn", () => {
 		const own = await enrol(fixture, a, "a-key");
 		await enrol(fixture, b, "b-key");
 
-		const forB = await fixture.service.authenticate.start({
-			pending: await beginSecondFactor(fixture, b),
-		});
+		const forB = await fixture.service.authenticate.start(await beginSecondFactor(fixture, b));
 		const refused = fixture.service.authenticate.finish({
-			pending: await beginSecondFactor(fixture, a),
+			...(await beginSecondFactor(fixture, a)),
 			challengeToken: forB.challengeToken,
 			response: await own.authenticator.assert({ challenge: forB.challengeToken }),
 		});
@@ -292,10 +288,10 @@ describe("the sign counter and the backup flags", () => {
 		authenticator: VirtualAuthenticator,
 		overrides: { signCount?: number; backupState?: boolean; backupEligible?: boolean } = {},
 	) {
-		const pending = await beginSecondFactor(fixture, account);
-		const started = await fixture.service.authenticate.start({ pending });
+		const held = await beginSecondFactor(fixture, account);
+		const started = await fixture.service.authenticate.start(held);
 		return fixture.service.authenticate.finish({
-			pending,
+			...held,
 			challengeToken: started.challengeToken,
 			response: await authenticator.assert({
 				challenge: started.challengeToken,

@@ -59,7 +59,7 @@ async function standingResetTokensOf(userId: string): Promise<number> {
 }
 
 describe("a mailed reset on a disabled account", () => {
-	it("leaves the token spent, so it resets nothing once the account is enabled", async () => {
+	it("refuses the token while disabled and after the enable, so it resets nothing", async () => {
 		const email = "reset-disabled@example.com";
 		const { userId, token } = await accountWithAResetToken(email);
 		expect(await standingResetTokensOf(userId)).toBe(1);
@@ -68,7 +68,8 @@ describe("a mailed reset on a disabled account", () => {
 		const whileDisabled = await mounted.handler(postTo(ROUTE, { token, newPassword: REPLACEMENT }));
 
 		expect(whileDisabled.status).toBe(400);
-		expect(await standingResetTokensOf(userId)).toBe(0);
+		//the disable retired the link, which is refused as it stands rather than spent (E-3989)
+		expect(await standingResetTokensOf(userId)).toBe(1);
 
 		await mounted.auth.user.enable({ userId });
 		const afterEnable = await mounted.handler(postTo(ROUTE, { token, newPassword: REPLACEMENT }));

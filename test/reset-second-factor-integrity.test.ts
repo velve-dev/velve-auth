@@ -15,6 +15,7 @@ import { configFor, confirmAddressUnder, createLogSink } from "./auth-fixtures.j
 import { openConnectionPool } from "./connection-pool-fixtures.js";
 import { dropSchema, type MigratedSchema, openMigratedSchema } from "./db-fixtures.js";
 import { postTo } from "./flows-fixtures.js";
+import { resealDirectly } from "./security-state-fixtures.js";
 import { secretBytesOfBase32, testKeyRing } from "./totp-fixtures.js";
 
 /**
@@ -276,10 +277,9 @@ describe("a change of the account between the reset and its completion", () => {
 		const account = await signUp();
 		const secret = await enrolTotp(account);
 		const pendingToken = await redeemHeldBack(account.email);
-		//a change that keeps the epoch, as a change of factors now ends the pending reset too (S-FIX-9)
+		//a reseal that keeps the epoch and the pending reset, as a change of factors (S-FIX-9) and a disable (E-3975) end it
 		interception.act = async () => {
-			await auth.user.disable({ userId: account.userId, reason: "a race in the review" });
-			await auth.user.enable({ userId: account.userId });
+			await resealDirectly(migrated.connection, migrated.schema, keys, account.userId);
 		};
 
 		const refused = await handler(

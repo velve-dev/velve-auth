@@ -158,7 +158,7 @@ async function signIn(on: Bench, authenticator: VirtualAuthenticator) {
 }
 
 async function secondFactor(on: Bench, actor: Actor, authenticator: VirtualAuthenticator) {
-	const pending = await beginSecondFactor(
+	const held = await beginSecondFactor(
 		{
 			connection: on.connection,
 			schema: on.schema,
@@ -168,10 +168,10 @@ async function secondFactor(on: Bench, actor: Actor, authenticator: VirtualAuthe
 		},
 		actor,
 	);
-	const started = await on.service.authenticate.start({ pending });
+	const started = await on.service.authenticate.start(held);
 	const response = await authenticator.assert({ challenge: started.challengeToken });
 	return on.service.authenticate.finish({
-		pending,
+		...held,
 		challengeToken: started.challengeToken,
 		response,
 	});

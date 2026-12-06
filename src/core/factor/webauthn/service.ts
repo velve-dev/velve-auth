@@ -36,6 +36,7 @@ import { componentsAfter } from "../../security-state/sealing.js";
 import type { TokenBindingRefusalReport } from "../../token/binding.js";
 import type { FactorChange } from "../change.js";
 import type { PendingResolution } from "../pending/index.js";
+import { hashPendingToken, type PendingToken } from "../pending/token.js";
 import { attestationObjectToVerify, attestedAaguidOf } from "./attestation.js";
 import {
 	createWebAuthnChallenges,
@@ -123,9 +124,13 @@ export interface WebAuthnService {
 	};
 	/** the second factor after a password, acting on the intermediate state and not a session */
 	authenticate: {
-		start(input: { pending: PendingResolution }): Promise<WebAuthnAuthenticationChallenge>;
+		start(input: {
+			pending: PendingResolution;
+			pendingToken: PendingToken;
+		}): Promise<WebAuthnAuthenticationChallenge>;
 		finish(input: {
 			pending: PendingResolution;
+			pendingToken: PendingToken;
 			challengeToken: string;
 			response: AuthenticationResponseJSON;
 		}): Promise<VerifiedWebAuthnAssertion>;
@@ -311,6 +316,7 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 		challengeToken: string;
 		purpose: "register" | "authenticate";
 		userId: string | null;
+		pendingSha256?: Uint8Array;
 	}): Promise<void> {
 		if (!(await challenges.consume(input))) {
 			throw new ConcealedError("challenge_not_found");
@@ -338,12 +344,13 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 	}
 
 	async function issueAuthenticationChallenge(
-		subject: string | null,
+		subject: { userId: string; pendingSha256: Uint8Array } | null,
 		allowCredentials: CredentialDescriptor[] | undefined,
 	): Promise<WebAuthnAuthenticationChallenge> {
 		const { challengeToken, challengeBytes } = await challenges.issue({
 			purpose: "authenticate",
-			userId: subject,
+			userId: subject?.userId ?? null,
+			...(subject === null ? {} : { pendingSha256: subject.pendingSha256 }),
 		});
 		const publicKeyOptions = await generateAuthenticationOptions({
 			rpID: settings.relyingPartyId,
@@ -539,10 +546,13 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 			credentialId: input.stored.credentialId,
 			publicKey: input.stored.publicKey,
 		});
+		//backup eligibility is fixed when a credential is created, so an assertion that reports another is refused (E-3977)
+		if ((credentialDeviceType === "multiDevice") !== input.stored.presented.isBackupEligible) {
+			throw new ConcealedError("backup_eligibility_changed");
+		}
 		const recorded = await credentials.recordAssertion({
 			verified: input.stored,
 			signCount: newCounter,
-			isBackupEligible: credentialDeviceType === "multiDevice",
 			isCurrentlyBackedUp: credentialBackedUp,
 		});
 		if (recorded === null) {
@@ -670,15 +680,20 @@ export function createWebAuthnService(options: WebAuthnServiceOptions): WebAuthn
 		},
 
 		authenticate: {
-			async start({ pending }) {
-				return issueAuthenticationChallenge(pending.userId, await enrolledDescriptorsOf(pending));
+			//the challenge is bound to the pending sign-in that starts it, not to the whole account (E-3994)
+			async start({ pending, pendingToken }) {
+				return issueAuthenticationChallenge(
+					{ userId: pending.userId, pendingSha256: hashPendingToken(pendingToken) },
+					await enrolledDescriptorsOf(pending),
+				);
 			},
 
-			async finish({ pending, challengeToken, response }) {
+			async finish({ pending, pendingToken, challengeToken, response }) {
 				await consumeChallengeOrReject({
 					challengeToken,
 					purpose: "authenticate",
 					userId: pending.userId,
+					pendingSha256: hashPendingToken(pendingToken),
 				});
 				const stored = await credentials.findOwnedCredentialByCredentialId({
 					credentialId: credentialIdBytes(response.id),

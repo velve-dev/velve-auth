@@ -22,6 +22,9 @@ const INVISIBLE_OR_SEPARATING = /[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}]/u;
 //a mailer reads these as the syntax of an address list, so one address never holds them (E-3961)
 const ADDRESS_LIST_SYNTAX = /[(),:;<>[\\\]"]/;
 
+//a sendmail-style transport reads a leading hyphen as an option and a pipe as a command (E-3981)
+const TRANSPORT_SYNTAX = /^-|\|/;
+
 function accept<Value>(value: Value): Normalisation<Value, never> {
 	return { accepted: true, value };
 }
@@ -54,7 +57,10 @@ export function normaliseEmailForLookup(candidate: string): Normalisation<string
 
 export function normaliseEmail(candidate: string): Normalisation<string, EmailRejection> {
 	const normalised = normaliseEmailForLookup(candidate);
-	if (normalised.accepted && ADDRESS_LIST_SYNTAX.test(normalised.value)) {
+	if (
+		normalised.accepted &&
+		(ADDRESS_LIST_SYNTAX.test(normalised.value) || TRANSPORT_SYNTAX.test(normalised.value))
+	) {
 		return reject("malformed");
 	}
 	return normalised;

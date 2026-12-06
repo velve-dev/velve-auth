@@ -78,6 +78,7 @@ const MERGED_GROUPS: Readonly<Record<string, readonly ConcealedReason[]>> = {
 		"rp_id_mismatch",
 		"origin_mismatch",
 		"user_not_verified",
+		"backup_eligibility_changed",
 		"user_disabled_on_webauthn_assertion",
 		"session_issue_missed_on_passkey_sign_in",
 		"session_issue_missed_on_passkey_second_factor",
