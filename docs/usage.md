@@ -474,13 +474,17 @@ await auth.maintenance.resealSecurityState({ userId, reason: "ticket 4711" });
 To rotate the root key, add the new key under a higher version, set
 `currentVersion` to it on every process, run `sealSecurityState()`, and remove
 the old version once the report shows no rows under it. Keep the old version
-for at least a day after the switch as well: the account and mail rate buckets
+for about five days after the switch as well: the account and mail rate buckets
 and the proof of work's account failure counters are named under the key, and
 while the version just below the current one is still held, a request also
 counts against the ones named under it, so a rotation neither refills a bucket
-nor empties a counter. This covers only the version one below the current: two
-rotations within a bucket lifetime, or a jump of more than one version, still
-start the older buckets afresh. While the previous version is held, every
+nor empties a counter. A rate bucket refills within a day, but a failure
+counter holds up to 100 failures and forgets one an hour, so it can take more
+than 100 hours to empty; removing the old version sooner starts those counters
+afresh, and a sign-in that should still ask for a proof stops asking. This
+covers only the version one below the current: two rotations within that time,
+or a jump of more than one version, still start the older buckets and counters
+afresh. While the previous version is held, every
 account or mail draw and every proof-of-work account check costs one more HMAC
 and one more UPDATE; removing the old version ends that cost. To upgrade an estate
 whose accounts carry no seal, start with `sealing: "migrating"`, run
