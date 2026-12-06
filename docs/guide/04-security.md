@@ -229,9 +229,9 @@ as a lockout; see the first known limitation below.
 
 ## Known limitations
 
-The first two are what remains after the 3.0.0 changes, and both are yours to
-narrow: the first with a proof of work or a passkey, the second with an
-`issuer`. The last two are small and stay as they are.
+Three limitations remain after the 3.0.0 changes. You can narrow the rate-limit
+blocking with a proof of work or a passkey, and the Microsoft tenant rule with
+an `issuer`. The username and length limits are small and stay as they are.
 
 ### Blocking by rate limits
 
@@ -273,8 +273,9 @@ links it from a signed-in session (S-LINK-2).
 - `client.username.change` in a signed-in session can still tell whether a name
   is taken. Its route limit bounds this to a few probes per account; the
   availability check and sign-up share their own limit (E-3991).
-- A presented password must have at least 8 characters, so an imported
-  password shorter than that cannot sign in, and its user resets it.
+- A password of 8 to 14 characters chosen before 3.0.0 keeps signing in: the
+  minimum of 15 applies only when a password is chosen, so it stays until its
+  owner changes it.
 
 ## What your application must do
 
