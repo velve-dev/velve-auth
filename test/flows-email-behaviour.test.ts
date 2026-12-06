@@ -134,7 +134,10 @@ describe("S-ENUM-3 and S-ENUM-4: a taken address answers as a free one", () => {
 		mounted.email.clear();
 
 		const taken = await post("/sign-up", { email: VICTIM, password: "another password here" });
-		const free = await post("/sign-up", { email: "free@example.com", password: "another long one!!" });
+		const free = await post("/sign-up", {
+			email: "free@example.com",
+			password: "another long one!!",
+		});
 
 		expect(taken.status).toBe(free.status);
 		expect([...taken.headers.keys()].sort()).toStrictEqual([...free.headers.keys()].sort());
